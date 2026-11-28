@@ -76,6 +76,23 @@ describe("Sections", function()
     -- no "Right Here" without a position; the six other rows (Later's 991 too) all lack yards
     assert.same({ true, true, true, true, true, true }, missing)
   end)
+
+  -- 0.5.0: an object giver's name (Contract A place field 6) reaches the row's giver
+  it("a row's giver place keeps an object's name", function()
+    local data = H.data()
+    local r = data.quests[4763]
+    r[11] = { 2, 9999, r[11][3], r[11][4], r[11][5], "Wanted Poster" }
+    local odb = ns.DB.new(data)
+    local c = Candidates.build(odb, S18)
+    local row
+    for _, sec in ipairs(Sections.build(odb, S18, c, ZoneScore.rank(odb, S18, c))) do
+      for _, rw in ipairs(sec.rows) do if rw.questID == 4763 then row = rw end end
+    end
+    assert.same({ mapID = 1439, x = 37.4, y = 40.1, kind = 2, id = 9999, name = "Wanted Poster" }, row.giver)
+    -- an NPC giver's row place is as before (its name is looked up by id)
+    local npcRow = find(build(S18), "here").rows[1]
+    assert.same({ mapID = 1439, x = 37.4, y = 40.1, kind = 1, id = 3649 }, npcRow.giver)
+  end)
 end)
 
 -- Level fit (0.3.0): the recommended sections hold yellow and green quests only; orange, soon

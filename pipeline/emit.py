@@ -113,11 +113,14 @@ def _coord(v):
 
 
 def _place(p: dict | None) -> list | None:
-    """{kind, id, map_id, x, y} -> {kind, id, mapID, x, y}."""
+    """{kind, id, map_id, x, y[, name]} -> [kind, id, mapID, x, y[, name]] (name: objects only)."""
     if p is None:
         return None
-    return [_enum(KIND, p.get("kind"), "place kind"), p.get("id"), p.get("map_id"), _coord(p.get("x")),
-            _coord(p.get("y"))]
+    out = [_enum(KIND, p.get("kind"), "place kind"), p.get("id"), p.get("map_id"), _coord(p.get("x")),
+           _coord(p.get("y"))]
+    if p.get("kind") == "object" and p.get("name"):
+        out.append(p["name"])  # field 6: only object places carry a name (NPCs are named by NPCs.lua)
+    return out
 
 
 def _point(p: dict) -> list:

@@ -5,8 +5,10 @@ ns.Settings = Settings_
 
 local PANEL_NAME = "Leveling Advisor"
 
+-- markerIcon: the raid target marker that Shift+click puts on an NPC (1 Star .. 8 Skull; 7 Cross).
+-- taskBox: the waypoint task box (UI/TaskBox.lua); its dragged spot is taskBoxPos (default nil).
 Settings_.DEFAULTS = { elite = true, dungeons = true, pinsAll = true, recorder = true, minimap = true,
-  giverRibbon = true, guide = true }
+  giverRibbon = true, guide = true, markerIcon = 7, taskBox = true }
 
 -- Kept per character (LevelingAdvisorCharDB.settings, made on the first write);
 -- every other key is per account (LevelingAdvisorDB.settings).
@@ -20,6 +22,7 @@ local OPTIONS = {
   { key = "minimap", label = "Show minimap button" },
   { key = "giverRibbon", label = "Mark recommended quests at quest givers" },
   { key = "guide", label = "Guide: set a waypoint to the next step automatically" },
+  { key = "taskBox", label = "Show what to do at the waypoint" },
 }
 
 local listeners = {}
@@ -85,16 +88,64 @@ local function addCheckbox(frame, index, opt)
   return cb
 end
 
+-- The marker picker: the 8 raid target icons in a row, the one in use
+-- (Mark.marker) highlighted; a click picks markerIcon.
+local MARKER_SIZE, MARKER_GAP = 20, 8
+local MARKER_LABEL_H = 20 -- the label above the icons
+
+-- Built under the checkboxes at y = top. Returns the row (row:refresh() moves the
+-- highlight) and the height it takes; nothing without UI/Mark.lua.
+local function addMarkerRow(frame, top)
+  local Mark = ns.UI and ns.UI.Mark
+  if type(Mark) ~= "table" or type(Mark.icon) ~= "function" then return nil, 0 end
+  local label = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+  label:SetPoint("TOPLEFT", frame, "TOPLEFT", 20, top)
+  label:SetText("Marker for Shift+click")
+  local row = { buttons = {} }
+  -- behind the chosen icon, a little larger: a gold frame around it
+  row.highlight = frame:CreateTexture(nil, "BACKGROUND")
+  row.highlight:SetSize(MARKER_SIZE + 6, MARKER_SIZE + 6)
+  row.highlight:SetColorTexture(1.0, 0.82, 0.0, 0.45)
+  for i = 1, 8 do
+    local b = CreateFrame("Button", nil, frame)
+    b:SetSize(MARKER_SIZE, MARKER_SIZE)
+    b:SetPoint("TOPLEFT", frame, "TOPLEFT", 20 + (i - 1) * (MARKER_SIZE + MARKER_GAP), top - MARKER_LABEL_H)
+    b:SetNormalTexture(Mark.icon(i))
+    b:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
+    b:SetScript("OnClick", function() Settings_.set("markerIcon", i) end)
+    row.buttons[i] = b
+  end
+  function row:refresh()
+    local b = self.buttons[Mark.marker()]
+    self.highlight:ClearAllPoints()
+    self.highlight:SetPoint("CENTER", b, "CENTER", 0, 0)
+    self.highlight:Show()
+  end
+  row:refresh()
+  Settings_.onChange(function(key)
+    if key == "markerIcon" then row:refresh() end
+  end)
+  return row, MARKER_LABEL_H + MARKER_SIZE + 8
+end
+
 local function buildPanel()
   local frame = CreateFrame("Frame", nil, nil)
   frame.name = PANEL_NAME
   local boxes = {}
   for i, opt in ipairs(OPTIONS) do boxes[i] = addCheckbox(frame, i, opt) end
+  local top = -16 - #OPTIONS * 30 - 8
+  -- fail-soft: without the picker the panel still has its checkboxes
+  local ok, markers, height = pcall(addMarkerRow, frame, top)
+  if not ok then
+    geterrorhandler()(markers)
+    markers, height = nil, 0
+  end
   local about = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  about:SetPoint("TOPLEFT", frame, "TOPLEFT", 16, -16 - #OPTIONS * 30 - 12)
+  about:SetPoint("TOPLEFT", frame, "TOPLEFT", 16, top - height - 4)
   about:SetText(Settings_.aboutLine())
   frame:SetScript("OnShow", function()
     for i, opt in ipairs(OPTIONS) do boxes[i]:SetChecked(Settings_.get(opt.key)) end
+    if markers then markers:refresh() end
     about:SetText(Settings_.aboutLine())
   end)
   return frame

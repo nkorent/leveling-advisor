@@ -25,12 +25,15 @@ function QuestInfo.marker(state)
   return MARKERS[state] or MARKERS.available
 end
 
--- An NPC place's name, or nil (kind 1 with a record in the data).
-function QuestInfo.npcName(db, place)
-  if type(place) ~= "table" or place.kind ~= 1 then return nil end
+-- A place's name, or nil: an NPC's from the data (kind 1), an object's own name (kind 2).
+function QuestInfo.placeName(db, place)
+  if type(place) ~= "table" then return nil end
+  if place.kind == 2 then return place.name end
+  if place.kind ~= 1 then return nil end
   local npc = method(db, "npc", place.id)
   return type(npc) == "table" and npc[1] or nil
 end
+QuestInfo.npcName = QuestInfo.placeName -- older callers
 
 function QuestInfo.zoneName(db, mapID)
   local z = mapID and method(db, "zone", mapID)
@@ -473,14 +476,16 @@ local function hasXY(p)
 end
 
 local function labelFor(db, prefix, place)
-  local who = QuestInfo.npcName(db, place)
+  local who = QuestInfo.placeName(db, place)
   return who and (prefix .. ": " .. who) or prefix
 end
 
 -- Pure. Returns { mapID, mapName, points, others, complete, questID, objectiveText }
--- or nil when no point of the quest has coordinates. An objective point carries its
--- objective (Contract A field 26, DB-decoded) and is labelled with its name. No
--- player position (no player dot).
+-- or nil when no point of the quest has coordinates. A giver or turn-in point carries
+-- its place (the one its label names); a giver and turn-in close together share one
+-- point of kind "giver" with merged = true, which also carries the giver's place
+-- (giverPlace). An objective point carries its objective (Contract A field 26,
+-- DB-decoded) and is labelled with its name. No player position (no player dot).
 function QuestInfo.miniMap(db, q, state)
   if type(q) ~= "table" then return nil end
   local cand = {}
@@ -514,12 +519,12 @@ function QuestInfo.miniMap(db, q, state)
   end
   if giver and turnin and math.abs(giver.x - turnin.x) <= MERGE_DISTANCE
     and math.abs(giver.y - turnin.y) <= MERGE_DISTANCE then
-    points[#points + 1] = { kind = "giver", x = giver.x, y = giver.y,
-      label = labelFor(db, "Quest giver and turn-in", turnin) }
+    points[#points + 1] = { kind = "giver", merged = true, x = giver.x, y = giver.y, place = turnin,
+      giverPlace = giver, label = labelFor(db, "Quest giver and turn-in", turnin) }
   else
-    if giver then points[#points + 1] = { kind = "giver", x = giver.x, y = giver.y,
+    if giver then points[#points + 1] = { kind = "giver", x = giver.x, y = giver.y, place = giver,
       label = labelFor(db, "Quest giver", giver) } end
-    if turnin then points[#points + 1] = { kind = "turnin", x = turnin.x, y = turnin.y,
+    if turnin then points[#points + 1] = { kind = "turnin", x = turnin.x, y = turnin.y, place = turnin,
       label = labelFor(db, "Turn in", turnin) } end
   end
   local others, otherIdx = {}, {}
@@ -560,6 +565,36 @@ function QuestInfo.miniMap(db, q, state)
   local _, complete = QuestInfo.place(db, q, state)
   mm.complete = complete and true or false
   return mm
+end
+
+local function nonEmpty(s)
+  return type(s) == "string" and s ~= "" and s or nil
+end
+
+-- Pure. The NPC a Shift+click on a mini map point marks (design 2026-11-28, Calls
+-- settled 8), or nil: a giver or turn-in point at an NPC gives its name; a kill or
+-- talk-to objective (kind 1) its NPC; an item objective (kind 3) its drop source when
+-- that is exactly one NPC. Objects, other objectives and unknown names give nil, and
+-- so does a merged giver and turn-in point whose giver is someone else (the world
+-- map's rule for a pin that merges two NPCs).
+function QuestInfo.markName(db, point)
+  if type(point) ~= "table" then return nil end
+  if point.kind == "giver" or point.kind == "turnin" then
+    local place = point.place
+    if type(place) ~= "table" or place.kind ~= 1 then return nil end
+    if point.merged then
+      local giver = point.giverPlace
+      if not (type(giver) == "table" and giver.kind == place.kind and giver.id == place.id) then return nil end
+    end
+    return nonEmpty(QuestInfo.placeName(db, place))
+  end
+  local o = point.kind == "objective" and point.objective or nil
+  if type(o) ~= "table" then return nil end
+  if o.kind == 1 then return nonEmpty(o.name) end
+  if o.kind == 3 and o.fromKind == 1 and type(o.from) == "table" and #o.from == 1 and not o.fromMore then
+    return nonEmpty(o.from[1])
+  end
+  return nil
 end
 
 ---------------------------------------------------------------------------

@@ -50,6 +50,15 @@ describe("Nav.showQuest", function()
     assert.equal(0, #pinsFor(ns, 1439))
   end)
 
+  it("Show on Map passes the quest's task", function()
+    local ns, env = ui.load({ state = "S18", chardb = NO_GUIDE })
+    ns.UI.Nav.showQuest(4763) -- a giver
+    assert.same({ actions = { { 4763, "pickup" } } }, ns.MapPins.task())
+    env.C_SuperTrack.SetSuperTrackedQuestID = nil -- no super-track: the waypoint
+    ns.UI.Nav.showQuest(966) -- in the log: an objective
+    assert.same({ actions = { { 966, "objective" } } }, ns.MapPins.task())
+  end)
+
   it("adds the focus pin when the waypoint fails", function()
     local ns, env, fake, out = ui.load({ state = "S18" })
     ns.Settings.set("pinsAll", false)
@@ -84,6 +93,13 @@ describe("Nav.showQuest", function()
     assert.same({ 1439 }, fake.openedMaps)
     assert.equal(PREFIX .. "Tracking The Tower of Althalaxx on the map.", out[#out])
     assert.same({}, env.errors)
+  end)
+
+  it("Show on Map for a quest in the log fills the box", function()
+    local ns, _, fake = ui.load({ state = "S18", chardb = NO_GUIDE })
+    assert.is_true(ns.UI.Nav.showQuest(966))
+    assert.equal(966, fake.superTrackedQuest)
+    assert.same({ actions = { { 966, "objective" } } }, ns.MapPins.task())
   end)
 
   it("falls back to a waypoint without the quest super-track API", function()

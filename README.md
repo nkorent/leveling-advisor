@@ -19,6 +19,8 @@ Status: working addon with a full in-game book. It has a bookmark tab on the Map
 - **Right-click menu.** Right-click any quest to show it on the map, link it to chat, or ignore it.
 - **At the quest giver.** When a quest giver offers a quest the advisor recommends, a small "Recommended — take it" ribbon under the quest page says why (its list, zone route step or dungeon) and roughly how much XP it gives.
 - **Map pins.** Small gold-rimmed shields with ! (pick up) or ? (turn in) mark recommended quests on the world map; hover for details, click for a waypoint.
+- **Shift+click marker.** Shift+click a quest giver, turn-in or enemy marker on the map (or the book's mini map) to put a raid marker on that NPC (X by default, changeable in the settings). It also sets the waypoint, works only when the NPC is close enough for the game to see it, and not in combat. Marking needs an English game client for now.
+- **Waypoint box.** A small box above the quest tracker shows what to do at your waypoint or for the quest you show on the map ("Talk to …", "Kill … 3/10", "Look for …"). Click ✖ to mark the NPC when you are near. Drag it to move it; `/advisor box reset` puts it back.
 
 ## Install
 

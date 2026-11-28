@@ -17,6 +17,9 @@
 --            confirmed on the 1.60.1 client)
 --   db, chardb  the saved variables found at ADDON_LOADED
 --   globals  extra env globals (set before the addon files load)
+--   wrap     { [globalName] = fn(original) -> replacement }: replaces a global of the env
+--            (the fake's own, or a globals entry) with a wrapper of it, before the addon
+--            files load; e.g. a CreateFrame that errors for one template name
 --   without  list of global names removed from the fake env
 --   questMap "tabs" (QuestMapFrame with QuestsTab and MapLegendTab), "plain"
 --            (QuestMapFrame without native tabs) or nil (no QuestMapFrame)
@@ -48,13 +51,29 @@
 --   widgets, named(name), find(pred), findAll(pred)
 --   text(s)       the first visible widget whose text is s, else the first one
 --   visible(w)    w and every parent are shown
---   click(w, button), enter(w), leave(w), type(editBox, s)
+--   click(w, button)  runs the PreClick, OnClick and PostClick scripts, as the client does
+--                 for a button (args: button or "LeftButton", down = false)
+--   enter(w), leave(w)  run OnEnter / OnLeave; the mouse is over w (w:IsMouseOver()) from
+--                 enter until leave or w:Hide(), and hiding w under the mouse runs its
+--                 OnLeave, as the client does
+--   type(editBox, s)
 --   flush()       runs queued C_Timer callbacks
 --   combat(bool)  the InCombatLockdown result
+--   blocked       the actions the client would block: { widget = w, method = name } for each
+--                 ui.PROTECTED_METHODS call on a protected frame while combat(true); the
+--                 call is not applied (see "Secure frames" below)
+--   shift         IsShiftKeyDown() (default false)
+--   unit          { exists, dead, name, secret } for the "target" unit: UnitExists,
+--                 UnitIsDead and UnitName("target") read it (nil: no target; other units:
+--                 false / nil). secret = true: UnitName returns an opaque secret value
+--                 (a userdata; concatenating it raises) and issecretvalue(it) is true
+--   raid          { inRaid, leader, assistant }: IsInRaid(), UnitIsGroupLeader("player"),
+--                 UnitIsGroupAssistant("player") (nil: solo)
 --   tooltip       GameTooltip: { owner, anchor, lines = {{text, r, g, b}}, itemID, shown }
 --   setState(state)
 --   waypoints, superTracked, superTrackedQuest, openedMaps   map API results
---                 (UiMapPoint, C_Map.SetUserWaypoint, C_SuperTrack, OpenWorldMap)
+--                 (UiMapPoint, C_Map.SetUserWaypoint, C_SuperTrack, OpenWorldMap); as on
+--                 the client, SetSuperTrackedUserWaypoint(true) clears superTrackedQuest
 --   userWaypoint  what C_Map.GetUserWaypoint returns: { uiMapID, position = { x, y } } (0-1,
 --                 a Vector2D with GetXY), set by C_Map.SetUserWaypoint or
 --   setUserWaypoint(mapID, x, y)  a waypoint the player places by hand (nil clears it)
@@ -84,6 +103,17 @@
 -- ScrollBox lists hand their row frames back in reversed order on every
 -- SetDataProvider (a pool gives no order guarantee), so stale per-frame state
 -- shows up.
+--
+-- Secure frames: a frame made with a template list that names
+-- SecureActionButtonTemplate is protected: IsProtected() returns true, true (other
+-- frames false, false; an InsecureActionButtonTemplate button is not protected).
+-- Every frame keeps attributes: GetAttribute(name) reads what SetAttribute(name,
+-- value) wrote (one-argument form only), and SetAttribute runs
+-- OnAttributeChanged(self, name, value). The template's secure OnClick is not
+-- modelled (no action runs); specs check the attributes and the insecure
+-- PreClick / PostClick scripts. While fake.combat(true), the ui.PROTECTED_METHODS of
+-- a protected frame are not applied and each call is appended to fake.blocked, like
+-- the client's "Interface action failed" for addon code in combat.
 local addon = require("spec.helpers.addon")
 local load_addon = require("spec.helpers.load_addon")
 local mapcanvas = require("spec.helpers.mapcanvas")
@@ -206,9 +236,31 @@ function W:Hide()
   if not self.shown then return end
   self.shown = false
   run(self, "OnHide")
+  -- the client sends OnLeave to a frame hidden under the mouse
+  if rawget(self, "mouseOver") then
+    rawset(self, "mouseOver", nil)
+    run(self, "OnLeave", false)
+  end
 end
 function W:SetShown(v) if v then self:Show() else self:Hide() end end
+-- Protected (and explicitly so): frames made with a secure template (see the top).
+function W:IsProtected()
+  local p = rawget(self, "protected") == true
+  return p, p
+end
+function W:SetAttribute(name, value)
+  local a = rawget(self, "attributes")
+  if not a then a = {}; rawset(self, "attributes", a) end
+  a[name] = value
+  run(self, "OnAttributeChanged", name, value)
+end
+function W:GetAttribute(name)
+  local a = rawget(self, "attributes")
+  return a and a[name]
+end
 function W:IsShown() return self.shown end
+-- The mouse is over the widget from fake.enter until fake.leave or Hide.
+function W:IsMouseOver() return rawget(self, "mouseOver") == true end
 function W:IsVisible()
   local w = self
   while w do
@@ -563,6 +615,11 @@ for kind, api in pairs(ui.API) do
   KIND_MT[kind] = { __index = methods }
 end
 
+-- What addon code may not call on a protected frame in combat (the Global
+-- Constraints of the 0.5.0 plan): fake.blocked records each such call.
+ui.PROTECTED_METHODS = { "Show", "Hide", "SetShown", "SetPoint", "ClearAllPoints", "SetAllPoints",
+  "SetSize", "SetWidth", "SetHeight", "SetAttribute", "SetParent" }
+
 -- Atlases confirmed on the 1.60.1 client (design spec, platform facts; the
 -- diagnostic census): GetAtlasInfo knows only these unless opts.atlases adds more.
 ui.ATLASES = {
@@ -574,9 +631,35 @@ ui.ATLASES = {
 -- The fake client.
 ---------------------------------------------------------------------------
 local function newClient(opts)
-  local fake = { widgets = {}, scrollBoxes = {} }
+  local fake = { widgets = {}, scrollBoxes = {}, blocked = {}, shift = false }
   local env -- set by ui.load
   local combat = false
+
+  -- Per kind: the kind's methods with ui.PROTECTED_METHODS guarded by combat.
+  local protectedMT = {}
+  local function protect(w)
+    local mt = protectedMT[w.kind]
+    if not mt then
+      local methods = {}
+      for k, fn in pairs(KIND_MT[w.kind].__index) do methods[k] = fn end
+      for _, name in ipairs(ui.PROTECTED_METHODS) do
+        local fn = methods[name]
+        if fn then
+          methods[name] = function(self, ...)
+            if combat then
+              fake.blocked[#fake.blocked + 1] = { widget = self, method = name }
+              return
+            end
+            return fn(self, ...)
+          end
+        end
+      end
+      mt = { __index = methods }
+      protectedMT[w.kind] = mt
+    end
+    w.protected = true
+    setmetatable(w, mt)
+  end
 
   local applyTemplates -- forward
 
@@ -700,6 +783,8 @@ local function newClient(opts)
         w.GetDataProvider = function(self) return self.dataProvider end
       elseif t == SIDE_TAB and opts.sideTabTemplate then
         sideTab(w)
+      elseif t == "SecureActionButtonTemplate" then
+        protect(w)
       end
     end
   end
@@ -747,11 +832,20 @@ local function newClient(opts)
   end
   function fake.click(w, button)
     if w.enabled == false then return end
+    button = button or "LeftButton"
     if w.kind == "CheckButton" then w.checked = not w.checked end
-    run(w, "OnClick", button or "LeftButton", false)
+    run(w, "PreClick", button, false)
+    run(w, "OnClick", button, false)
+    run(w, "PostClick", button, false)
   end
-  function fake.enter(w) run(w, "OnEnter", false) end
-  function fake.leave(w) run(w, "OnLeave", false) end
+  function fake.enter(w)
+    rawset(w, "mouseOver", true)
+    run(w, "OnEnter", false)
+  end
+  function fake.leave(w)
+    rawset(w, "mouseOver", nil)
+    run(w, "OnLeave", false)
+  end
   -- Typing changes the text without SetText and reports user input.
   function fake.type(box, s)
     box.text = s
@@ -765,6 +859,25 @@ local function newClient(opts)
   g.UISpecialFrames = {}
   g.CreateFrame = createFrame
   g.InCombatLockdown = function() return combat end
+  -- Input and units (fake.shift, fake.unit, fake.raid; see the top).
+  local SECRET = newproxy(true)
+  getmetatable(SECRET).__tostring = function() return "<secret value>" end
+  local function target(unit, key)
+    if unit ~= "target" or type(fake.unit) ~= "table" then return nil end
+    return fake.unit[key]
+  end
+  local function raid(key) return type(fake.raid) == "table" and fake.raid[key] == true end
+  g.IsShiftKeyDown = function() return fake.shift == true end
+  g.UnitExists = function(unit) return target(unit, "exists") == true end
+  g.UnitIsDead = function(unit) return target(unit, "dead") == true end
+  g.UnitName = function(unit)
+    if target(unit, "secret") then return SECRET end
+    return target(unit, "name")
+  end
+  g.issecretvalue = function(v) return rawequal(v, SECRET) end
+  g.IsInRaid = function() return raid("inRaid") end
+  g.UnitIsGroupLeader = function(unit) return unit == "player" and raid("leader") end
+  g.UnitIsGroupAssistant = function(unit) return unit == "player" and raid("assistant") end
   local atlases = {}
   for _, a in ipairs(ui.ATLASES) do atlases[a] = true end
   for _, a in ipairs(opts.atlases or {}) do atlases[a] = true end
@@ -856,7 +969,11 @@ local function newClient(opts)
     g.C_Map.GetMapArtBackgroundAtlas = function() return nil end
   end
   g.C_SuperTrack = {
-    SetSuperTrackedUserWaypoint = function(v) fake.superTracked = v end,
+    -- like the client: super-tracking the user waypoint stops tracking a quest
+    SetSuperTrackedUserWaypoint = function(v)
+      fake.superTracked = v
+      if v then fake.superTrackedQuest = nil end
+    end,
     SetSuperTrackedQuestID = function(id) fake.superTrackedQuest = id end,
     GetSuperTrackedQuestID = function() return fake.superTrackedQuest or 0 end,
   }
@@ -972,7 +1089,8 @@ local function newClient(opts)
   -- The quest log by questID: fake.setLog(questID, { choices = {{name, texture,
   -- count, quality, isUsable, itemID}}, rewards = {...}, money = n, xp = n,
   -- objectives = {{text, type, finished, numFulfilled, numRequired}} (what
-  -- C_QuestLog.GetQuestObjectives returns; nil when absent) }).
+  -- C_QuestLog.GetQuestObjectives returns; nil when absent), complete = true (what
+  -- C_QuestLog.IsComplete returns: every objective done) }).
   -- Installed on demand: a bare C_QuestLog would change the Adapter's reads.
   function fake.setLog(questID, rec)
     local log = fake.log or {}
@@ -981,6 +1099,7 @@ local function newClient(opts)
     env.C_QuestLog = env.C_QuestLog or {}
     env.C_QuestLog.GetLogIndexForQuestID = function(id) return log[id] and 1 or nil end
     env.C_QuestLog.GetQuestObjectives = function(id) return log[id] and log[id].objectives end
+    env.C_QuestLog.IsComplete = function(id) return log[id] ~= nil and log[id].complete == true end
     env.GetNumQuestLogChoices = function(id, isChoice)
       assert(id, "the selected-quest form errors in this build")
       return #(log[id] and log[id].choices or {})
@@ -1039,6 +1158,7 @@ function ui.load(opts)
   for k, v in pairs(fake.globals) do extra[k] = v end
   for k, v in pairs(opts.globals or {}) do extra[k] = v end
   local env, out = addon.env(extra)
+  for k, fn in pairs(opts.wrap or {}) do env[k] = fn(env[k]) end
   for _, k in ipairs(opts.without or {}) do env[k] = nil end
   fake.bind(env)
   env._G = env

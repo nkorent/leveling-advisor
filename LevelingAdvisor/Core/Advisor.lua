@@ -72,6 +72,25 @@ function Advisor.actionDone(questID, kind, state)
   return false
 end
 
+-- Whether one route action looks done in the live quest log (C_QuestLog), which
+-- moves before the next compute: a quest flagged completed is done; a pickup is
+-- done once the quest is in the log, an objective once the quest is complete,
+-- a turn-in only once flagged. Fail-soft: without the API nothing is done.
+function Advisor.liveActionDone(questID, kind)
+  local Q = C_QuestLog
+  if type(Q) ~= "table" or questID == nil then return false end
+  if ns.Util.call(Q.IsQuestFlaggedCompleted, questID) then return true end
+  if kind == "pickup" then
+    local i = ns.Util.call(Q.GetLogIndexForQuestID, questID)
+    return type(i) == "number" and i > 0
+  end
+  if kind == "objective" then return ns.Util.call(Q.IsComplete, questID) == true end
+  return false
+end
+
+-- Settings that only change how the UI looks or where it sits: no compute for them.
+Advisor.UI_ONLY_SETTINGS = { markerIcon = true, taskBox = true, taskBoxPos = true }
+
 local function check(db, questID, state)
   local E = ns.Eligibility
   if type(state) ~= "table" or type(E) ~= "table" or type(E.check) ~= "function" then return nil end
@@ -223,7 +242,10 @@ function Advisor.init(deps)
   ns.Events.on("PLAYER_LEVEL_UP", request("level"))
   ns.Events.on("ZONE_CHANGED_NEW_AREA", request("zone"))
   ns.Events.on("PLAYER_REGEN_ENABLED", function() Advisor.scheduler:onCombatEnd() end)
-  ns.Settings.onChange(request("settings"))
+  local settingsChanged = request("settings")
+  ns.Settings.onChange(function(key)
+    if not Advisor.UI_ONLY_SETTINGS[key] then settingsChanged() end
+  end)
 
   -- Local quest recorder (in addition to the scheduler wiring above).
   local rec = ns.Recorder.new(ns.db.recorder, deps.recorderApi or ns.Recorder.realApi())

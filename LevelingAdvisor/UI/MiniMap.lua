@@ -27,6 +27,88 @@ local function disc(parent, size, color, layer)
   return t
 end
 
+-- Shift+click marking (UI/Mark.lua; design 2026-11-28 section 2): while the mouse
+-- is over a marker that names an NPC (QuestInfo.markName) and Shift is held, Mark
+-- lays a cover over it; the cover's click targets and marks the NPC and runs the
+-- marker's own click.
+local function markApi()
+  local M = UI.Mark
+  if type(M) == "table" and type(M.shiftEnter) == "function" then return M end
+  return nil
+end
+
+-- The NPC a Shift+click on the marker marks, or nil.
+local function markName(point)
+  local M = markApi()
+  if not M then return nil end
+  local name = QuestInfo.markName(ns.Advisor and ns.Advisor.db, point)
+  if name and M.markable(name) then return name end
+  return nil
+end
+
+local function hideTooltipOf(owner)
+  if type(GameTooltip) == "table" and method(GameTooltip, "GetOwner") == owner then method(GameTooltip, "Hide") end
+end
+
+-- The marker's tooltip, owned by owner: the marker, or the cover over it. A
+-- markable marker's tooltip ends with the Shift+click line.
+local function showTooltip(mm, b, owner)
+  if type(GameTooltip) ~= "table" or not b.point then return end
+  GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+  if b.point.kind == "objective" then
+    local model = mm.model
+    local live = QuestInfo.liveObjectives(model and model.questID)
+    for i, l in ipairs(QuestInfo.objectiveTooltip(b.point, model, live)) do
+      if i == 1 then GameTooltip:SetText(l[1], l[2], l[3], l[4]) else GameTooltip:AddLine(l[1], l[2], l[3], l[4]) end
+    end
+  else
+    GameTooltip:SetText(b.point.label .. " " .. Style.coords(b.point.x, b.point.y), 1, 1, 1)
+  end
+  local name = markName(b.point)
+  if name then GameTooltip:AddLine(markApi().tooltipLine(name)) end
+  GameTooltip:Show()
+end
+
+local function clickMarker(mm, b)
+  local p = b.point
+  if p and mm.mapID then
+    local model = mm.model
+    local id = model and model.questID
+    local task
+    if id ~= nil then
+      if p.kind == "objective" then
+        task = { actions = { { id, "objective" } },
+          objectiveIndex = type(p.objective) == "table" and p.objective.index or nil }
+      elseif p.kind == "giver" or p.kind == "turnin" then
+        -- a giver marker is for the pickup; one that is the turn-in too follows the quest
+        local turnin = p.kind == "turnin" or (p.merged and model.complete)
+        task = { actions = { { id, turnin and "turnin" or "pickup" } } }
+      end
+    end
+    UI.Nav.showPlace({ mapID = mm.mapID, x = p.x, y = p.y }, p.label, p.kind, task)
+  end
+end
+
+-- The cover's handlers while the marker shows point. The marker takes the left
+-- button only (a Button's default), so a right click on the cover does nothing.
+local function markHandlers(mm, b, point)
+  return {
+    click = function(button)
+      if button == "LeftButton" then clickMarker(mm, b) end
+    end,
+    enter = function(cover) showTooltip(mm, b, cover) end,
+    leave = function(cover)
+      hideTooltipOf(cover)
+      local M = markApi()
+      if M then M.shiftLeave(b) end
+    end,
+    -- the marker still shows point, is visible and is under the mouse
+    valid = function()
+      return b.point == point and method(b, "IsVisible") and method(b, "IsMouseOver") and true or false
+    end,
+  }
+end
+
 local function newMarker(mm)
   local b = CreateFrame("Button", nil, mm.box)
   method(b, "SetFrameLevel", level(mm.box, 4))
@@ -39,28 +121,17 @@ local function newMarker(mm)
   b.rim = disc(b, 11, { 0, 0, 0 }, "BACKGROUND")
   b.dot = disc(b, 9, { 0.9, 0.25, 0.15 }, "ARTWORK")
   b:SetScript("OnEnter", function(self)
-    if type(GameTooltip) ~= "table" or not self.point then return end
-    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-    if self.point.kind == "objective" then
-      local model = mm.model
-      local live = QuestInfo.liveObjectives(model and model.questID)
-      for i, l in ipairs(QuestInfo.objectiveTooltip(self.point, model, live)) do
-        if i == 1 then GameTooltip:SetText(l[1], l[2], l[3], l[4]) else GameTooltip:AddLine(l[1], l[2], l[3], l[4]) end
-      end
-    else
-      GameTooltip:SetText(self.point.label .. " " .. Style.coords(self.point.x, self.point.y), 1, 1, 1)
-    end
-    GameTooltip:Show()
+    showTooltip(mm, self, self)
+    local name = markName(self.point)
+    if name then markApi().shiftEnter(self, name, markHandlers(mm, self, self.point)) end
   end)
-  b:SetScript("OnLeave", function()
-    if type(GameTooltip) == "table" then GameTooltip:Hide() end
+  -- a tooltip the cover owns stays: the cover came up under the mouse
+  b:SetScript("OnLeave", function(self)
+    hideTooltipOf(self)
+    local M = markApi()
+    if M then M.shiftLeave(self) end
   end)
-  b:SetScript("OnClick", function(self)
-    local p = self.point
-    if p and mm.mapID then
-      UI.Nav.showPlace({ mapID = mm.mapID, x = p.x, y = p.y }, p.label, p.kind)
-    end
-  end)
+  b:SetScript("OnClick", function(self) clickMarker(mm, self) end)
   return b
 end
 

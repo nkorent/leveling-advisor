@@ -129,6 +129,261 @@ describe("map pins on the world map canvas", function()
   end)
 end)
 
+-- 0.5.0 (Task 3): Shift+click on a pin whose place is an NPC marks that NPC; the cover
+-- (UI/Mark.lua) is up while the mouse is over the pin and Shift is held.
+describe("Shift+click marking on the world map pins", function()
+  local GREY = 0.62
+
+  local function open(opts)
+    opts = opts or {}
+    opts.state = opts.state or "S18"
+    opts.worldMap = true
+    opts.chardb = opts.chardb or { settings = { guide = false } } -- no guide waypoint
+    local ns, env, fake, out = ui.load(opts)
+    local wm = env.WorldMapFrame
+    wm:SetMapID(1439)
+    wm:Show()
+    return ns, env, fake, out, wm, ns.UI.Mark
+  end
+
+  -- The pin that lists quest questID.
+  local function pinOf(wm, questID)
+    for _, pin in ipairs(wm.pins) do
+      for _, q in ipairs(pin.entry.quests) do
+        if q.id == questID then return pin end
+      end
+    end
+  end
+
+  local function lastLine(fake)
+    local l = fake.tooltip.lines[#fake.tooltip.lines]
+    return { l[1], l[2], l[3], l[4] }
+  end
+
+  local function shiftLines(fake)
+    local n = 0
+    for _, l in ipairs(fake.tooltip.lines) do
+      if tostring(l[1]):find("Shift+click", 1, true) then n = n + 1 end
+    end
+    return n
+  end
+
+  local function press(ns, down)
+    ns.Events.dispatch("MODIFIER_STATE_CHANGED", "LSHIFT", down and 1 or 0)
+  end
+
+  it("a markable pin shows the Shift+click line and covers on Shift", function()
+    local ns, env, fake, out, wm, Mark = open()
+    local pin = pinOf(wm, 4763) -- picked up from Sentinel Shaya
+    assert.same({ kind = 1, id = 3649, name = "Sentinel Shaya" }, pin.entry.who)
+    fake.enter(pin)
+    assert.equal(pin, fake.tooltip.owner)
+    assert.is_true(fake.tooltip:IsShown())
+    assert.same({ "Shift+click: mark Sentinel Shaya " .. Mark.iconText(7), GREY, GREY, GREY }, lastLine(fake))
+    assert.equal("Click: set waypoint", fake.tooltip.lines[#fake.tooltip.lines - 1][1])
+    assert.is_nil(Mark.covering(pin)) -- Shift is up
+    fake.shift = true
+    press(ns, true)
+    local cover = Mark.covering(pin)
+    assert.is_truthy(cover)
+    assert.equal(pin, cover:GetParent())
+    assert.equal(pin, cover.allPoints)
+    assert.equal(Mark.macro("Sentinel Shaya"), cover:GetAttribute("*macrotext1"))
+    -- the Shift+click sets the waypoint, as a plain click on the pin does
+    local n = #fake.waypoints
+    fake.unit = { exists = true, dead = false, name = "Sentinel Shaya" }
+    fake.click(cover, "LeftButton")
+    assert.equal(n + 1, #fake.waypoints)
+    assert.same({ uiMapID = 1439, x = pin.entry.x / 100, y = pin.entry.y / 100 }, fake.waypoints[n + 1])
+    pin:GetScript("OnMouseUp")(pin, "LeftButton", true)
+    assert.same(fake.waypoints[n + 1], fake.waypoints[n + 2])
+    -- (the flush also runs a queued map refresh: the pin frames are acquired again)
+    fake.flush()
+    assert.equal("Marked Sentinel Shaya " .. Mark.iconText(7) .. ".", out[#out]:match("Marked .*$"))
+    assert.same({}, fake.blocked)
+    assert.same({}, env.errors)
+  end)
+
+  it("hovering with Shift already held covers at once; a right click on the cover sets no waypoint", function()
+    local ns, env, fake, out, wm, Mark = open()
+    local pin = pinOf(wm, 4730) -- turned in to Marine Tidehunter
+    assert.same({ kind = 1, id = 3371, name = "Marine Tidehunter" }, pin.entry.who)
+    fake.shift = true
+    fake.enter(pin)
+    local cover = Mark.covering(pin)
+    assert.is_truthy(cover)
+    assert.equal(Mark.macro("Marine Tidehunter"), cover:GetAttribute("*macrotext1"))
+    local lines = #out
+    fake.click(cover, "RightButton")
+    fake.flush()
+    assert.same({}, fake.waypoints)
+    assert.equal(lines, #out)
+    -- releasing Shift lets the cover go, so the next click lands on the pin itself
+    press(ns, false)
+    assert.is_nil(Mark.covering(pin))
+    assert.is_false(cover:IsShown())
+    assert.same({}, env.errors)
+  end)
+
+  it("an object pin has no Shift+click line and no cover", function()
+    local ns, env, fake, _, wm, Mark = open({ patch = function(d)
+      d.quests[4763][11] = { 2, 9999, 1439, 37.4, 40.1, "Wanted Poster" }
+    end })
+    local pin = pinOf(wm, 4763)
+    assert.same({ kind = 2, id = 9999, name = "Wanted Poster" }, pin.entry.who)
+    fake.shift = true
+    fake.enter(pin)
+    assert.equal(pin, fake.tooltip.owner)
+    assert.equal(0, shiftLines(fake))
+    assert.equal("Click: set waypoint", lastLine(fake)[1])
+    assert.is_nil(Mark.covering(pin))
+    press(ns, true)
+    assert.is_nil(Mark.covering(pin))
+    fake.leave(pin)
+    -- an NPC without a known name is not markable either
+    local unnamed = pinOf(wm, 7003)
+    assert.same({ kind = 1, id = 3400 }, unnamed.entry.who)
+    fake.enter(unnamed)
+    assert.equal(0, shiftLines(fake))
+    assert.is_nil(Mark.covering(unnamed))
+    assert.same({}, env.errors)
+  end)
+
+  it("the pin's OnLeave does not hide a tooltip the cover owns", function()
+    local ns, env, fake, _, wm, Mark = open()
+    local pin = pinOf(wm, 4763)
+    fake.enter(pin)
+    fake.shift = true
+    press(ns, true)
+    local cover = Mark.covering(pin)
+    -- the cover came up under the mouse: it takes the tooltip, then the pin's OnLeave runs
+    fake.enter(cover)
+    assert.equal(cover, fake.tooltip.owner)
+    assert.equal(1, shiftLines(fake))
+    assert.equal(1.35, pin.laHolder:GetScale())
+    fake.leave(pin)
+    assert.is_true(fake.tooltip:IsShown())
+    assert.equal(cover, fake.tooltip.owner)
+    assert.equal(cover, Mark.covering(pin))
+    -- the mouse leaves the cover: the tooltip, the cover and the hover look go
+    fake.leave(cover)
+    assert.is_false(fake.tooltip:IsShown())
+    assert.is_nil(Mark.covering(pin))
+    assert.equal(1, pin.laHolder:GetScale())
+    -- forgotten: Shift no longer covers it
+    press(ns, false)
+    press(ns, true)
+    assert.is_nil(Mark.covering(pin))
+    assert.same({}, env.errors)
+  end)
+
+  it("a Shift release with the mouse on the cover hides the cover's tooltip and lets it go", function()
+    local ns, env, fake, _, wm, Mark = open()
+    local pin = pinOf(wm, 4763)
+    fake.shift = true
+    fake.enter(pin)
+    local cover = Mark.covering(pin)
+    fake.enter(cover)
+    fake.leave(pin)
+    fake.shift = false
+    press(ns, false)
+    assert.is_nil(Mark.covering(pin))
+    assert.is_false(fake.tooltip:IsShown())
+    -- the client then sends the pin its OnEnter again: the tooltip is back, Shift covers again
+    fake.enter(pin)
+    assert.equal(pin, fake.tooltip.owner)
+    fake.shift = true
+    press(ns, true)
+    assert.is_truthy(Mark.covering(pin))
+    assert.same({}, env.errors)
+  end)
+
+  it("a released pin takes its cover along", function()
+    local ns, env, fake, _, wm, Mark = open()
+    local pin = pinOf(wm, 4763)
+    fake.shift = true
+    fake.enter(pin)
+    local cover = Mark.covering(pin)
+    fake.enter(cover)
+    assert.equal(cover, fake.tooltip.owner)
+    wm:SetMapID(1440) -- a map refresh releases every pin
+    assert.is_nil(Mark.covering(pin))
+    assert.is_false(cover:IsShown())
+    assert.is_false(fake.tooltip:IsShown())
+    -- the released pin is forgotten: a Shift press covers nothing
+    press(ns, false)
+    press(ns, true)
+    assert.is_nil(Mark.covering(pin))
+    assert.same({}, env.errors)
+  end)
+
+  it("a released pin takes its cover along when the pin still owns the tooltip", function()
+    local ns, env, fake, _, wm, Mark = open()
+    local pin = pinOf(wm, 4763)
+    fake.shift = true
+    fake.enter(pin)
+    assert.is_truthy(Mark.covering(pin))
+    ns.MapPins.setFocus(nil) -- redraws the shown map: the pins are released and acquired again
+    assert.is_nil(Mark.covering(pin))
+    assert.is_false(fake.tooltip:IsShown())
+    assert.same({}, env.errors)
+  end)
+
+  it("the cover goes once the pin is no longer under the mouse or shows another entry", function()
+    local ns, env, fake, _, wm, Mark = open()
+    local pin = pinOf(wm, 4763)
+    fake.shift = true
+    fake.enter(pin)
+    local cover = Mark.covering(pin)
+    local onUpdate = cover:GetScript("OnUpdate")
+    onUpdate(cover, 0.2)
+    assert.equal(cover, Mark.covering(pin))
+    rawset(pin, "mouseOver", nil) -- a zoom moved the pin out from under the mouse
+    onUpdate(cover, 0.2)
+    assert.is_nil(Mark.covering(pin))
+    -- the same pin frame with another entry
+    rawset(pin, "mouseOver", true)
+    press(ns, true)
+    cover = Mark.covering(pin)
+    assert.is_truthy(cover)
+    pin.entry = pinOf(wm, 4730).entry
+    cover:GetScript("OnUpdate")(cover, 0.2)
+    assert.is_nil(Mark.covering(pin))
+    assert.same({}, env.errors)
+  end)
+
+  it("in combat the line says marking is off, and Shift makes no cover", function()
+    local ns, env, fake, _, wm, Mark = open()
+    local pin = pinOf(wm, 4763)
+    ns.Events.dispatch("PLAYER_REGEN_DISABLED")
+    fake.combat(true)
+    fake.shift = true
+    fake.enter(pin)
+    assert.same({ "Shift+click marking is off in combat", GREY, GREY, GREY }, lastLine(fake))
+    assert.is_nil(Mark.covering(pin))
+    press(ns, true)
+    assert.is_nil(Mark.covering(pin))
+    assert.same({}, fake.blocked)
+    assert.same({}, env.errors)
+  end)
+
+  it("combat starting with the cover up hides it and its tooltip", function()
+    local ns, env, fake, _, wm, Mark = open()
+    local pin = pinOf(wm, 4763)
+    fake.shift = true
+    fake.enter(pin)
+    local cover = Mark.covering(pin)
+    fake.enter(cover)
+    ns.Events.dispatch("PLAYER_REGEN_DISABLED")
+    fake.combat(true)
+    assert.is_nil(Mark.covering(pin))
+    assert.is_false(cover:IsShown())
+    assert.is_false(fake.tooltip:IsShown())
+    assert.same({}, fake.blocked)
+    assert.same({}, env.errors)
+  end)
+end)
+
 -- 0.3.0: the game's square user-waypoint pin ("map sharing pin", Blizzard's
 -- WaypointLocationPinTemplate) is hidden while the user waypoint is the one we set; the
 -- super-track pinpoint is the one marker left.
@@ -169,6 +424,57 @@ describe("the game's waypoint pin at our waypoint", function()
     assert.is_false(onlySharingPin(wm):IsShown())
     assert.is_true(ns.MapPins.isOurWaypoint())
     assert.same({}, env.errors)
+  end)
+
+  describe("the waypoint's task", function()
+    it("a pin click stores the pin's actions, in the pin's quest order", function()
+      local ns, env, fake = open()
+      local pin = setmetatable({ entry = { mapID = 1439, x = 37.4, y = 40.1, quests = {
+        { id = 4763, name = "A", kind = "pickup" }, { id = 965, name = "B", kind = "turnin" } } } },
+        { __index = env.LevelingAdvisorMapPinMixin })
+      pin:LAOnClick("LeftButton")
+      assert.same({ actions = { { 4763, "pickup" }, { 965, "turnin" } } }, ns.MapPins.task())
+      assert.same({}, env.errors)
+    end)
+
+    it("is nil once the waypoint is not ours, and after releaseOurs", function()
+      local ns, env, fake = open()
+      local task = { actions = { { 4763, "pickup" } } }
+      ns.MapPins.setWaypoint({ mapID = 1439, x = 37.4, y = 40.1, quests = {}, task = task })
+      assert.same(task, ns.MapPins.task())
+      fake.setUserWaypoint(1439, 0.50, 0.50)
+      ns.Events.dispatch("USER_WAYPOINT_UPDATED")
+      assert.is_nil(ns.MapPins.task())
+      ns.MapPins.setWaypoint({ mapID = 1439, x = 37.4, y = 40.1, quests = {}, task = task })
+      assert.same(task, ns.MapPins.task())
+      ns.MapPins.releaseOurs()
+      assert.is_nil(ns.MapPins.task())
+      assert.same({}, env.errors)
+    end)
+
+    it("a missing task is nil, and a failed set keeps the previous task", function()
+      local ns, env = open()
+      local task = { actions = { { 4763, "pickup" } } }
+      ns.MapPins.setWaypoint({ mapID = 1439, x = 37.4, y = 40.1, quests = {}, task = task })
+      env.C_SuperTrack.SetSuperTrackedUserWaypoint = function() error("blocked") end
+      ns.MapPins.setWaypoint({ mapID = 1439, x = 37.4, y = 40.1, quests = {},
+        task = { actions = { { 1, "turnin" } } } })
+      assert.same(task, ns.MapPins.task())
+    end)
+
+    it("onWaypoint listeners fire on set and on release, fail-soft", function()
+      local ns, env = open()
+      local n = 0
+      ns.MapPins.onWaypoint(function() error("boom") end)
+      ns.MapPins.onWaypoint(function() n = n + 1 end)
+      local handled = {}
+      env.geterrorhandler = function() return function(e) handled[#handled + 1] = e end end
+      ns.MapPins.setWaypoint(GIVER)
+      assert.equal(1, n)
+      ns.MapPins.releaseOurs()
+      assert.equal(2, n)
+      assert.equal(2, #handled)
+    end)
   end)
 
   it("the OnAcquired hook hides it again when the map acquires it anew", function()

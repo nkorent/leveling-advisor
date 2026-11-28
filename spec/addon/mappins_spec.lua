@@ -180,6 +180,45 @@ describe("MapPins.build", function()
     assert.equals(2, pins[1].quests[1].id)
   end)
 
+  it("a pin carries who is at its place, and each quest its kind", function()
+    local r = rec(
+      sec("turnin", row(7, 1411, 10, 10, { state = "complete" })),
+      sec("here", row(1, 1411, 10, 10)))
+    local pins = build(r, db, 1411)
+    assert.equals(2, #pins)
+    local turnin, giver = pins[1], pins[2]
+    assert.same({ kind = 1, id = 20, name = "Turner Twenty" }, turnin.who)
+    assert.equals("turnin", turnin.quests[1].kind)
+    assert.same({ kind = 1, id = 10, name = "Giver Ten" }, giver.who)
+    assert.equals("pickup", giver.quests[1].kind)
+  end)
+
+  it("a pickup and a turn-in at one NPC keep that NPC as who", function()
+    local r = rec(
+      sec("here", row(1, 1411, 60, 61, { giver = { mapID = 1411, x = 60, y = 61, kind = 1, id = 20 } })),
+      sec("turnin", row(7, 1411, 0, 0, { state = "complete" })))
+    local pins = build(r, db, 1411)
+    assert.equals(1, #pins)
+    assert.equals("turnin", pins[1].kind)
+    assert.same({ kind = 1, id = 20, name = "Turner Twenty" }, pins[1].who)
+    assert.same({ "pickup", "turnin" }, { pins[1].quests[1].kind, pins[1].quests[2].kind })
+  end)
+
+  it("a pin that merges two givers names no one", function()
+    local r = rec(sec("here", row(1, 1411, 10, 10), row(2, 1411, 10.3, 10, {
+      giver = { mapID = 1411, x = 10.3, y = 10, kind = 1, id = 11 } }), row(3, 1411, 10.1, 10)))
+    local pins = build(r, db, 1411)
+    assert.equals(1, #pins)
+    assert.equals(3, #pins[1].quests)
+    assert.is_nil(pins[1].who)
+  end)
+
+  it("an object place is who too, with the object's name", function()
+    local r = rec(sec("here", row(1, 1411, 10, 10, {
+      giver = { mapID = 1411, x = 10, y = 10, kind = 2, id = 99, name = "Wanted Poster" } })))
+    assert.same({ kind = 2, id = 99, name = "Wanted Poster" }, build(r, db, 1411)[1].who)
+  end)
+
   it("leaves giverName nil for object givers and unknown NPCs", function()
     local r = rec(sec("here",
       row(1, 1411, 10, 10, { giver = { mapID = 1411, x = 10, y = 10, kind = 2, id = 10 } }),
@@ -220,6 +259,8 @@ describe("MapPins.build with a zone route", function()
     assert.equals("Durotar", q.section)
     assert.equals(80, q.xp)
     assert.equals("Giver Eleven", q.giverName)
+    assert.equals("pickup", q.kind)
+    assert.same({ kind = 1, id = 11, name = "Giver Eleven" }, pins[1].who)
   end)
 
   it("falls back to 'This zone' without a zone name", function()
@@ -234,6 +275,8 @@ describe("MapPins.build with a zone route", function()
     assert.equals("turnin", pins[1].kind)
     assert.equals(70, pins[1].x)
     assert.equals("Turner Twenty", pins[1].quests[1].giverName)
+    assert.equals("turnin", pins[1].quests[1].kind)
+    assert.same({ kind = 1, id = 20, name = "Turner Twenty" }, pins[1].who)
   end)
 
   -- every quest here can be picked up unless a spec says otherwise

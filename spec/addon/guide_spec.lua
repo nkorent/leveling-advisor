@@ -81,6 +81,12 @@ describe("Guide", function()
   end)
 
   describe("on each advisor result", function()
+    it("the guide's waypoint carries its step", function()
+      load()
+      local t = Guide.target()
+      assert.same({ t.questID, t.kind }, ns.MapPins.task().actions[1])
+    end)
+
     it("sets a waypoint on the first result, without a chat line", function()
       load()
       assert.equal(1, #fake.waypoints)

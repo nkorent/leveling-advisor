@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.0 (beta), 2026-11-28
+
+- **Shift+click** a quest giver, turn-in or enemy marker on the map (or on the book's mini map) to put a raid marker on that NPC (X by default; pick another in the settings). The click also sets the waypoint as before. It works when the NPC is close enough for the game to see it, and not in combat. Marking needs an English game client for now.
+- **A small box above the quest tracker** shows what to do at your waypoint or for the quest you show on the map ("Talk to …", "Kill … 3/10", "Look for Wanted Poster", …). Click **✖** to mark the NPC when you are near. Drag the box to move it; `/advisor box reset` puts it back.
+- **Quests given by objects** (posters, books) now name the object.
+- Reward names in the book now wrap inside their frame, like the game's own reward list.
+- **Show on Map** for a quest you are already on also fills the waypoint box with that quest's objectives.
+- **Restart the game after updating** (new addon files).
+
 ## 0.4.0 (beta), 2026-11-28
 
 - The guide steps aside when you track a quest with the game's quest arrow; click **Resume guide** to continue to your next quest.

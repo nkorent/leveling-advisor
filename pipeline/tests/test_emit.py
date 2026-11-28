@@ -8,7 +8,7 @@ from pathlib import Path
 import lupa.lua51 as lua51
 import pytest
 
-from pipeline.emit import (encode_stub, HEADER, emit_dungeons, emit_meta, emit_npcs, emit_quests, emit_zones,
+from pipeline.emit import (_place, encode_stub, HEADER, emit_dungeons, emit_meta, emit_npcs, emit_quests, emit_zones,
                            encode_quest, lua_literal)
 from pipeline.merge import merge
 from pipeline.outofgames import parse_npc
@@ -508,3 +508,10 @@ def test_forever_race_mask_is_an_exact_integer_literal(tmp_path):
     proc = subprocess.run([luajit(), str(script), str(tmp_path / "Quests.lua")], capture_output=True, text=True,
                           env={})
     assert proc.returncode == 0, proc.stderr
+
+
+def test_object_place_carries_name():
+    obj = {"kind": "object", "id": 31, "map_id": 1429, "x": 50.04, "y": 60.0, "name": "Wanted Poster"}
+    assert _place(obj) == [2, 31, 1429, 50.0, 60.0, "Wanted Poster"]
+    assert _place({**obj, "kind": "npc"}) == [1, 31, 1429, 50.0, 60.0]
+    assert _place({k: v for k, v in obj.items() if k != "name"}) == [2, 31, 1429, 50.0, 60.0]

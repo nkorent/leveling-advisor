@@ -60,17 +60,25 @@ local LIGHT_TEXT = { 0.8, 0.8, 0.8 }
 -- Pure model.
 ---------------------------------------------------------------------------
 local function giverName(db, place)
-  if not (place and place.kind == 1 and place.id) then return nil end
+  if not place then return nil end
+  if place.kind == 2 then return place.name end -- an object carries its own name
+  if place.kind ~= 1 or not place.id then return nil end
   local npc = method(db, "npc", place.id)
   return type(npc) == "table" and npc[1] or nil
 end
 
-local function questEntry(db, row, section, place)
+-- kind: "pickup" or "turnin", what the player does with the quest at this pin.
+local function questEntry(db, row, section, place, kind)
   return {
     id = row.questID, name = row.name, level = row.level, color = row.color,
-    section = section.title, sectionKey = section.key, xp = row.xp,
+    section = section.title, sectionKey = section.key, xp = row.xp, kind = kind,
     giverName = giverName(db, place),
   }
+end
+
+-- Who is at a place: { kind = 1 (NPC) | 2 (object), id, name } (the name may be nil).
+local function whoAt(db, place)
+  return { kind = place.kind, id = place.id, name = giverName(db, place) }
 end
 
 local function findPin(pins, place)
@@ -83,11 +91,15 @@ local function findPin(pins, place)
   return nil
 end
 
-local function addQuest(pins, kind, place, quest)
+-- who: whoAt(place), or nil when unknown (the focus pin). A pin names who is at
+-- its place; one that merges the places of two givers names no one (pin.who nil).
+local function addQuest(pins, kind, place, quest, who)
   local pin = findPin(pins, place)
   if not pin then
-    pin = { mapID = place.mapID, x = place.x, y = place.y, kind = kind, quests = {} }
+    pin = { mapID = place.mapID, x = place.x, y = place.y, kind = kind, quests = {}, who = who }
     pins[#pins + 1] = pin
+  elseif pin.who and who and (pin.who.kind ~= who.kind or pin.who.id ~= who.id) then
+    pin.who = nil
   end
   if kind == "turnin" then pin.kind = "turnin" end
   pin.quests[#pin.quests + 1] = quest
@@ -100,7 +112,7 @@ end
 
 -- A quest from a route step (no section row): the section column shows the
 -- zone name, or "This zone".
-local function routeEntry(db, q, mapID, place, state)
+local function routeEntry(db, q, mapID, place, state, kind)
   local z = method(db, "zone", mapID)
   local color
   if ns.Difficulty and state then
@@ -109,7 +121,7 @@ local function routeEntry(db, q, mapID, place, state)
   return {
     id = q.id, name = q.name, level = q.level, color = color,
     section = type(z) == "table" and z.name or "This zone", sectionKey = "route",
-    xp = q.xp, giverName = giverName(db, place),
+    xp = q.xp, kind = kind, giverName = giverName(db, place),
   }
 end
 
@@ -165,7 +177,7 @@ function MapPins.build(rec, db, mapID, steps, state)
         end
         if hasPoint(place, mapID) and rowPinnable(db, row, kind, state) then
           seen[kind .. ":" .. tostring(row.questID)] = true
-          addQuest(pins, kind, place, questEntry(db, row, section, place))
+          addQuest(pins, kind, place, questEntry(db, row, section, place, kind), whoAt(db, place))
         end
       end
     end
@@ -190,7 +202,7 @@ function MapPins.build(rec, db, mapID, steps, state)
           local place = (kind == "turnin") and q.turnIn or q.giver
           if hasPoint(place, mapID) then
             seen[kind .. ":" .. tostring(id)] = true
-            addQuest(pins, kind, place, routeEntry(db, q, mapID, place, state))
+            addQuest(pins, kind, place, routeEntry(db, q, mapID, place, state, kind), whoAt(db, place))
           end
         end
       end
@@ -458,27 +470,36 @@ end
 -- The pin whose tooltip is up: a pin released by a map refresh takes it along.
 local hoverPin
 
-function Pin:LAOnEnter()
-  hoverPin = self
-  if self.laHolder then
-    method(self.laHolder, "SetScale", HOVER_SCALE)
-    method(self.laHolder, "SetAlpha", HOVER_ALPHA)
-    method(self.laGlow, "Show")
+---------------------------------------------------------------------------
+-- Shift+click marking (UI/Mark.lua; design 2026-11-28 section 2). While the
+-- mouse is over a pin whose place is a named NPC and Shift is held, Mark lays an
+-- insecure action button (the cover) over the pin: its click targets and marks
+-- the NPC and runs the pin's own click. Mark is looked up when used: the model
+-- specs load this file without it.
+---------------------------------------------------------------------------
+local function markApi()
+  local M = ns.UI and ns.UI.Mark
+  if type(M) == "table" and type(M.shiftEnter) == "function" then return M end
+  return nil
+end
+
+-- The NPC a Shift+click on the pin marks, or nil: no Mark, an object, an NPC
+-- without a known name, a pin that names no one, or a name the macro refuses.
+local function markName(entry)
+  local M = markApi()
+  local who = type(entry) == "table" and entry.who or nil
+  if not (M and type(who) == "table" and who.kind == 1) then return nil end
+  if not M.markable(who.name) then return nil end
+  return who.name
+end
+
+-- The hover look: the shield grows and glows.
+local function lift(pin)
+  if pin.laHolder then
+    method(pin.laHolder, "SetScale", HOVER_SCALE)
+    method(pin.laHolder, "SetAlpha", HOVER_ALPHA)
+    method(pin.laGlow, "Show")
   end
-  local tip, entry = GameTooltip, self.entry
-  if not (tip and entry) then return end
-  tip:SetOwner(self, "ANCHOR_RIGHT")
-  tip:AddLine("Leveling Advisor")
-  for _, q in ipairs(entry.quests) do
-    local c = COLORS[q.color] or COLORS.yellow
-    tip:AddDoubleLine("[" .. tostring(q.level or "?") .. "] " .. tostring(q.name), q.section or "",
-      c[1], c[2], c[3], GREY_TEXT[1], GREY_TEXT[2], GREY_TEXT[3])
-    local detail = "~" .. tostring(math.floor((q.xp or 0) + 0.5)) .. " XP"
-    if q.giverName then detail = detail .. " \194\183 " .. q.giverName end
-    tip:AddLine(detail, LIGHT_TEXT[1], LIGHT_TEXT[2], LIGHT_TEXT[3])
-  end
-  tip:AddLine("Click: set waypoint", GREY_TEXT[1], GREY_TEXT[2], GREY_TEXT[3])
-  tip:Show()
 end
 
 local function rest(pin)
@@ -489,10 +510,78 @@ local function rest(pin)
   end
 end
 
+local function hideTooltipOf(owner)
+  if GameTooltip and method(GameTooltip, "GetOwner") == owner then method(GameTooltip, "Hide") end
+end
+
+-- The pin's tooltip, owned by owner: the pin, or the cover over it.
+function Pin:LAShowTooltip(owner)
+  local tip, entry = GameTooltip, self.entry
+  if not (tip and entry) then return end
+  tip:SetOwner(owner or self, "ANCHOR_RIGHT")
+  tip:AddLine("Leveling Advisor")
+  for _, q in ipairs(entry.quests) do
+    local c = COLORS[q.color] or COLORS.yellow
+    tip:AddDoubleLine("[" .. tostring(q.level or "?") .. "] " .. tostring(q.name), q.section or "",
+      c[1], c[2], c[3], GREY_TEXT[1], GREY_TEXT[2], GREY_TEXT[3])
+    local detail = "~" .. tostring(math.floor((q.xp or 0) + 0.5)) .. " XP"
+    if q.giverName then detail = detail .. " \194\183 " .. q.giverName end
+    tip:AddLine(detail, LIGHT_TEXT[1], LIGHT_TEXT[2], LIGHT_TEXT[3])
+  end
+  tip:AddLine("Click: set waypoint", GREY_TEXT[1], GREY_TEXT[2], GREY_TEXT[3])
+  local name = markName(entry)
+  if name then tip:AddLine(markApi().tooltipLine(name)) end
+  tip:Show()
+end
+
+-- The cover's handlers while the pin shows entry. A right click on the cover runs
+-- the pin's own click, which takes the left button only: while Shift holds the
+-- cover up, a right click there does not reach the map (no zoom out).
+local function markHandlers(pin, entry)
+  return {
+    click = function(button) pin:LAOnClick(button) end,
+    enter = function(cover)
+      lift(pin)
+      pin:LAShowTooltip(cover)
+    end,
+    leave = function(cover)
+      rest(pin)
+      hideTooltipOf(cover)
+      local M = markApi()
+      if M then M.shiftLeave(pin) end
+    end,
+    -- the pin is still shown, still shows entry, and is under the mouse
+    valid = function()
+      return pin.entry == entry and method(pin, "IsShown") and method(pin, "IsMouseOver") and true or false
+    end,
+  }
+end
+
+function Pin:LAOnEnter()
+  hoverPin = self
+  lift(self)
+  self:LAShowTooltip(self)
+  local name = markName(self.entry)
+  if name then markApi().shiftEnter(self, name, markHandlers(self, self.entry)) end
+end
+
+-- A tooltip the cover owns stays: the cover came up under the mouse.
 function Pin:LAOnLeave()
   if hoverPin == self then hoverPin = nil end
   rest(self)
-  if GameTooltip then GameTooltip:Hide() end
+  hideTooltipOf(self)
+  local M = markApi()
+  if M then M.shiftLeave(self) end
+end
+
+-- A released pin lets its cover go (whose leave handler hides a tooltip it owns)
+-- and is no longer the hovered one.
+local function releaseCover(pin)
+  local M = markApi()
+  if not M then return end
+  local c = M.covering(pin)
+  if c then M.uncover(c) end
+  M.shiftLeave(pin)
 end
 
 -- Hides the tooltip of a pin that goes away under the mouse (map refresh),
@@ -509,6 +598,9 @@ local baseOnReleased = type(MapCanvasPinMixin) == "table" and MapCanvasPinMixin.
 
 function Pin:OnReleased()
   releaseHover(self)
+  -- under pcall: an error must not break the map's release of its pins
+  local ok, err = pcall(releaseCover, self)
+  if not ok then geterrorhandler()(err) end
   if type(baseOnReleased) == "function" then pcall(baseOnReleased, self) end
 end
 
@@ -527,7 +619,13 @@ end
 ---------------------------------------------------------------------------
 local SHARING_TEMPLATE = "WaypointLocationPinTemplate"
 local SAME_SPOT = 0.002 -- map units (0-1)
+MapPins.ARRIVAL_YARDS = 40 -- a waypoint the game cleared this close to the player was reached
 local ours -- { mapID, x, y } (0-100): the waypoint setWaypoint set last
+local ourTask -- the task ours is for: { actions = { { questID, kind }, ... }, objectiveIndex = n|nil }
+local oursUp = false -- ours was the user waypoint when we last looked
+local reached = false -- the game cleared ours with the player at it: task() keeps ourTask
+local trackedID, trackedTask -- the quest we super-tracked (Nav.showQuest) and its task
+local listeners = {} -- MapPins.onWaypoint callbacks
 local hiddenByUs = setmetatable({}, { __mode = "k" }) -- sharing pins we hid
 
 local function waypointXY(wp)
@@ -559,6 +657,56 @@ end
 -- True when the current user waypoint is ours (the one setWaypoint set last).
 function MapPins.isOurWaypoint()
   return ours ~= nil and MapPins.isWaypointAt(ours)
+end
+
+-- Whether the player stands within ARRIVAL_YARDS of p ({ mapID, x, y }, 0-100): the
+-- game clears the user waypoint when the player arrives, so a waypoint cleared
+-- there was reached (the guide's rule and ours). False when it cannot tell.
+function MapPins.arrivedAt(p)
+  local db = ns.Advisor and ns.Advisor.db
+  if not db or type(C_Map) ~= "table" or type(p) ~= "table" then return false end
+  local px, py = method(call(C_Map.GetPlayerMapPosition, p.mapID, "player"), "GetXY")
+  if type(px) ~= "number" or type(py) ~= "number" then return false end
+  local yards = call(ns.Geo.distance, db, { mapID = p.mapID, x = px * 100, y = py * 100 }, p)
+  return type(yards) == "number" and yards <= MapPins.ARRIVAL_YARDS
+end
+
+-- What the player is going for, computed on every read: the task of the quest
+-- we super-tracked (Nav.showQuest) while the client still tracks it, else the
+-- task of our waypoint (see setWaypoint) while the user waypoint is ours or the
+-- game cleared it on arrival (until a new waypoint, ours or not, or releaseOurs);
+-- nil otherwise. The quest goes first: tracking it leaves our waypoint on the map,
+-- and super-tracking our waypoint (setWaypoint) stops tracking the quest, so the
+-- latest choice wins.
+function MapPins.task()
+  if trackedTask ~= nil and type(C_SuperTrack) == "table"
+    and type(C_SuperTrack.GetSuperTrackedQuestID) == "function" then
+    local ok, id = pcall(C_SuperTrack.GetSuperTrackedQuestID)
+    if ok and id == trackedID then return trackedTask end
+  end
+  if ourTask ~= nil and (MapPins.isOurWaypoint() or (reached and userWaypoint() == nil)) then
+    return ourTask
+  end
+  return nil
+end
+
+-- fn() is called after every successful setWaypoint and after releaseOurs.
+function MapPins.onWaypoint(fn)
+  if type(fn) == "function" then listeners[#listeners + 1] = fn end
+end
+
+local function notifyListeners()
+  for _, fn in ipairs(listeners) do
+    local ok, err = pcall(fn)
+    if not ok then geterrorhandler()(err) end
+  end
+end
+
+-- The quest we just super-tracked and what it is for; task() returns it while
+-- the client keeps that quest super-tracked, even with a waypoint of ours on the map.
+function MapPins.setTrackedTask(questID, task)
+  trackedID, trackedTask = questID, task
+  notifyListeners()
 end
 
 -- Whether the client has a user waypoint now; nil when it cannot tell (no
@@ -613,7 +761,23 @@ local function onEvent(event, fn)
   if ns.Events and type(ns.Events.on) == "function" then ns.Events.on(event, fn) end
 end
 
+-- Our waypoint gone with the player at it was reached (the game clears it on
+-- arrival); any user waypoint ends that. A removal far away, or one after another
+-- waypoint replaced ours, is no arrival.
+local function onWaypointUpdated()
+  local has = MapPins.hasUserWaypoint()
+  if has == nil then return end
+  if has then
+    reached, oursUp = false, MapPins.isOurWaypoint()
+    return
+  end
+  if oursUp and MapPins.arrivedAt(ours) then reached = true end
+  oursUp = false
+end
+
+onEvent("USER_WAYPOINT_UPDATED", onWaypointUpdated)
 onEvent("USER_WAYPOINT_UPDATED", sweepSoon)
+onEvent("SUPER_TRACKING_CHANGED", notifyListeners)
 
 -- A pin acquired while the waypoint is ours is hidden at once. The hook only
 -- reaches pins created after it (Mixin copies the method); the sweeps cover
@@ -639,6 +803,8 @@ end)
 -- Sets the user waypoint at entry (0-100) and super-tracks it. Returns true
 -- when the client took it, false otherwise (Nav then adds its focus pin).
 -- opts.quiet: no chat line either way (the guide sets waypoints on its own).
+-- entry.task (optional) is what the waypoint is for; MapPins.task() returns it
+-- while the waypoint stays ours. A failed set keeps the previous task.
 function MapPins.setWaypoint(entry, opts)
   local quiet = type(opts) == "table" and opts.quiet
   local ok = false
@@ -658,7 +824,10 @@ function MapPins.setWaypoint(entry, opts)
     if not quiet then ns.Util.say("Waypoints are not available on this client.") end
     return false
   end
+  ourTask = entry.task
+  oursUp, reached = true, false
   sweepSoon()
+  notifyListeners()
   if quiet then return true end
   local first = entry.quests[1]
   ns.Util.say(string.format("Waypoint set: %s (%s %.1f, %.1f)",
@@ -671,7 +840,10 @@ end
 -- player can click that waypoint away on the map.
 function MapPins.releaseOurs()
   ours = nil
+  ourTask = nil
+  oursUp, reached = false, false
   sweep()
+  notifyListeners()
 end
 
 -- The /advisor debug line: the world map's active pins by template, how many
@@ -724,7 +896,18 @@ end
 
 function Pin:LAOnClick(button)
   if button ~= nil and button ~= "LeftButton" then return end
-  if self.entry then MapPins.setWaypoint(self.entry) end
+  local entry = self.entry
+  if not entry then return end
+  local actions = {}
+  for _, q in ipairs(entry.quests or {}) do
+    if q.id ~= nil and (q.kind == "pickup" or q.kind == "turnin") then
+      actions[#actions + 1] = { q.id, q.kind }
+    end
+  end
+  local withTask = {}
+  for k, v in pairs(entry) do withTask[k] = v end
+  withTask.task = #actions > 0 and { actions = actions } or nil
+  MapPins.setWaypoint(withTask)
 end
 
 -- MapCanvasMixin:AcquirePin replaces the pin's OnMouseUp script with a handler
@@ -787,7 +970,7 @@ function MapPins.setFocus(entry)
     for i, q in ipairs(entry.quests) do
       local copy = {}
       for k, v in pairs(q) do copy[k] = v end
-      copy.section, copy.sectionKey = FOCUS_SECTION, "focus"
+      copy.section, copy.sectionKey, copy.kind = FOCUS_SECTION, "focus", focus.kind
       focus.quests[i] = copy
     end
   end

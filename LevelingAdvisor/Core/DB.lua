@@ -18,7 +18,7 @@ end
 
 local function decodePlace(p)
   if not p then return nil end
-  return { kind = p[1], id = p[2], mapID = p[3], x = p[4], y = p[5] }
+  return { kind = p[1], id = p[2], mapID = p[3], x = p[4], y = p[5], name = p[6] }
 end
 
 local function copyList(list)

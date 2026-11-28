@@ -7,7 +7,7 @@ import pytest
 
 from pipeline.__main__ import main
 from pipeline import build as build_module
-from pipeline.build import BuildInputError, build, coord_check, level_range
+from pipeline.build import _name_object_places, BuildInputError, build, coord_check, level_range
 from pipeline.outofgames import parse_npc
 from pipeline.tests.test_emit import load_lua, lua_values, luajit
 from pipeline.tests.test_merge import FX, fixture_quest, fixture_questie, oq, place
@@ -599,3 +599,18 @@ def test_meta_sources_name_openmap_and_census_only_when_used(tmp_path):
     assert any("census" in v for v in used)
     removed = sources("b", map_levels=None, without=frozenset({"openmap"}))
     assert not any("OpenMap" in v for v in removed) and any("census" in v for v in removed)
+
+
+def test_object_places_get_questiedb_names():
+    def pl(kind, ident):
+        return {"kind": kind, "id": ident, "map_id": 1429, "x": 1.0, "y": 2.0}
+    quests = {1: {"giver": pl("object", 31), "turn_in": pl("object", 31)},
+              2: {"giver": pl("npc", 31), "turn_in": pl("object", 99)},
+              3: {"giver": None, "turn_in": pl("object", 31)}}
+    unnamed = _name_object_places(quests, {31: {"name": "Wanted Poster"}})
+    assert quests[1]["giver"]["name"] == "Wanted Poster"
+    assert quests[1]["turn_in"]["name"] == "Wanted Poster"
+    assert quests[3]["turn_in"]["name"] == "Wanted Poster"
+    assert "name" not in quests[2]["giver"]
+    assert "name" not in quests[2]["turn_in"]
+    assert unnamed == 1

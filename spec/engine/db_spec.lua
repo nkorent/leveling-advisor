@@ -26,6 +26,16 @@ describe("DB", function()
     assert.equals(15, db:quest(7008).requiredMaxLevel)
     assert.is_nil(db:quest(7003).requiredMaxLevel)
   end)
+  it("decodes an object place name", function()
+    local data = H.data()
+    local r = {}
+    for k, v in pairs(data.quests[4763]) do r[k] = v end
+    r[11] = { 2, 31, 1429, 50, 60, "Wanted Poster" }
+    data.quests[7010] = r
+    local d = ns.DB.new(data)
+    assert.equals("Wanted Poster", d:quest(7010).giver.name)
+    assert.is_nil(d:quest(4763).giver.name)
+  end)
   it("decodes field 25 unavailableAfter (empty list when absent)", function()
     local data = H.data()
     local r = {}

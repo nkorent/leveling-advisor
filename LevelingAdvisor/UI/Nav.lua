@@ -72,9 +72,9 @@ end
 -- quest: optional { id, name, level, xp } for the pin's tooltip. A working
 -- waypoint is the one marker (and clears an earlier focus pin); the focus pin
 -- is the fallback when the waypoint fails.
-local function pinTo(place, kind, quest)
+local function pinTo(place, kind, quest, task)
   local entry = { mapID = place.mapID, x = place.x, y = place.y,
-    quests = { quest or { name = place.label } } }
+    quests = { quest or { name = place.label } }, task = task }
   if ns.MapPins.setWaypoint(entry) then
     ns.MapPins.setFocus(nil)
     return
@@ -83,10 +83,12 @@ local function pinTo(place, kind, quest)
   ns.MapPins.setFocus(entry)
 end
 
-function Nav.showPlace(place, label, kind)
+-- task: optional { actions = { { questID, kind }, ... }, objectiveIndex } the
+-- waypoint is for.
+function Nav.showPlace(place, label, kind, task)
   if not hasPoint(place) then return false end
   local p = { mapID = place.mapID, x = place.x, y = place.y, label = label or place.label }
-  pinTo(p, kind)
+  pinTo(p, kind, nil, task)
   closeBook()
   Nav.openMap(p.mapID)
   return true
@@ -109,15 +111,18 @@ function Nav.showQuest(questID)
     if ok then
       ns.Util.say("Tracking " .. name .. " on the map.")
       tracked = true
+      ns.MapPins.setTrackedTask(questID, { actions = { { questID, "objective" } } })
     end
   end
   if not tracked then
     local quest = { id = questID, name = name, level = q.level, xp = q.xp }
+    local task = { actions = { { questID, kind == "objective" and "objective"
+      or kind == "turnin" and "turnin" or "pickup" } } }
     if kind == "objective" then
       -- no focus pin: a pickup pin for a quest already in the log would be stale
-      ns.MapPins.setWaypoint({ mapID = place.mapID, x = place.x, y = place.y, quests = { quest } })
+      ns.MapPins.setWaypoint({ mapID = place.mapID, x = place.x, y = place.y, quests = { quest }, task = task })
     else
-      pinTo(place, kind, quest)
+      pinTo(place, kind, quest, task)
     end
   end
   closeBook()

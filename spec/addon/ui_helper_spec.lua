@@ -14,7 +14,8 @@ describe("spec.helpers.ui", function()
       assert.falsy(f:match("^Data/"))
     end
     assert.is_true(pos["Engine/Engine.lua"] < pos["Core/Util.lua"])
-    assert.is_true(pos["Core/Slash.lua"] < pos["UI/MapPins.lua"])
+    assert.is_true(pos["Core/Slash.lua"] < pos["UI/Mark.lua"])
+    assert.is_true(pos["UI/Mark.lua"] < pos["UI/MapPins.lua"])
     assert.is_true(pos["UI/MapPins.lua"] < pos["UI/Style.lua"])
     assert.is_true(pos["UI/Style.lua"] < pos["UI/Window.lua"])
     assert.equal("UI/QuestLogTab.lua", ui.FILES[#ui.FILES])
@@ -228,6 +229,156 @@ describe("spec.helpers.ui", function()
     local stub = ui.spy(t, "add", function() return 0 end)
     assert.equal(0, t.add(1, 1))
     assert.equal(1, stub.n)
+  end)
+
+  it("click runs PreClick, OnClick and PostClick, in that order", function()
+    local b = fake.newFrame("Button")
+    local seen = {}
+    for _, s in ipairs({ "PreClick", "OnClick", "PostClick" }) do
+      b:SetScript(s, function(self, button, down) seen[#seen + 1] = { s, self, button, down } end)
+    end
+    fake.click(b, "RightButton")
+    assert.same({ { "PreClick", b, "RightButton", false }, { "OnClick", b, "RightButton", false },
+      { "PostClick", b, "RightButton", false } }, seen)
+  end)
+
+  it("SecureActionButtonTemplate makes a protected frame; attributes read back", function()
+    local b = env.CreateFrame("Button", "LevelingAdvisorTestSecure", env.UIParent, "SecureActionButtonTemplate")
+    local plain = fake.newFrame("Button")
+    assert.same({ true, true }, { b:IsProtected() })
+    assert.same({ false, false }, { plain:IsProtected() })
+    local changed = {}
+    b:SetScript("OnAttributeChanged", function(_, k, v) changed[#changed + 1] = { k, v } end)
+    b:SetAttribute("type", "raidtarget")
+    b:SetAttribute("useOnKeyDown", false)
+    assert.equal("raidtarget", b:GetAttribute("type"))
+    assert.is_false(b:GetAttribute("useOnKeyDown"))
+    assert.is_nil(b:GetAttribute("unit"))
+    assert.same({ { "type", "raidtarget" }, { "useOnKeyDown", false } }, changed)
+    plain:SetAttribute("x", 1)
+    assert.equal(1, plain:GetAttribute("x"))
+  end)
+
+  it("in combat a protected frame's guarded methods are blocked and recorded", function()
+    assert.same({ "Show", "Hide", "SetShown", "SetPoint", "ClearAllPoints", "SetAllPoints", "SetSize",
+      "SetWidth", "SetHeight", "SetAttribute", "SetParent" }, ui.PROTECTED_METHODS)
+    local b = env.CreateFrame("Button", nil, env.UIParent, "SecureActionButtonTemplate")
+    local plain = fake.newFrame("Button", nil, env.UIParent)
+    local other = fake.newFrame("Frame")
+    b:SetSize(10, 10)
+    b:SetPoint("CENTER")
+    b:SetAttribute("type", "macro")
+    assert.same({}, fake.blocked)
+    fake.combat(true)
+    b:Hide()
+    b:SetShown(false)
+    b:SetPoint("TOPLEFT")
+    b:ClearAllPoints()
+    b:SetAllPoints(other)
+    b:SetSize(20, 20)
+    b:SetWidth(30)
+    b:SetHeight(30)
+    b:SetAttribute("type", "spell")
+    b:SetParent(other)
+    b:Show()
+    local names = {}
+    for i, e in ipairs(fake.blocked) do
+      assert.equal(b, e.widget)
+      names[i] = e.method
+    end
+    assert.same({ "Hide", "SetShown", "SetPoint", "ClearAllPoints", "SetAllPoints", "SetSize", "SetWidth",
+      "SetHeight", "SetAttribute", "SetParent", "Show" }, names)
+    -- nothing was applied
+    assert.is_true(b:IsShown())
+    assert.same({ { "CENTER", env.UIParent, "CENTER", 0, 0 } }, b.points)
+    assert.same({ 10, 10 }, { b:GetSize() })
+    assert.equal("macro", b:GetAttribute("type"))
+    assert.equal(env.UIParent, b:GetParent())
+    -- a plain frame is not protected
+    plain:Hide()
+    assert.is_false(plain:IsShown())
+    assert.equal(11, #fake.blocked)
+    -- out of combat the calls go through
+    fake.combat(false)
+    b:Hide()
+    assert.is_false(b:IsShown())
+    assert.equal(11, #fake.blocked)
+  end)
+
+  it("InsecureActionButtonTemplate frames are not protected: combat blocks nothing", function()
+    local b = env.CreateFrame("Button", nil, env.UIParent, "InsecureActionButtonTemplate")
+    assert.same({ false, false }, { b:IsProtected() })
+    b:SetAttribute("type1", "macro")
+    assert.equal("macro", b:GetAttribute("type1"))
+    fake.combat(true)
+    b:SetAttribute("macrotext1", "/cleartarget")
+    b:Hide()
+    assert.equal("/cleartarget", b:GetAttribute("macrotext1"))
+    assert.is_false(b:IsShown())
+    assert.same({}, fake.blocked)
+  end)
+
+  it("enter puts the mouse over a widget until leave; hiding it under the mouse runs OnLeave", function()
+    local b = fake.newFrame("Button", nil, env.UIParent)
+    local seen = {}
+    b:SetScript("OnEnter", function() seen[#seen + 1] = "enter" end)
+    b:SetScript("OnLeave", function() seen[#seen + 1] = "leave" end)
+    assert.is_false(b:IsMouseOver())
+    fake.enter(b)
+    assert.is_true(b:IsMouseOver())
+    fake.leave(b)
+    assert.is_false(b:IsMouseOver())
+    b:Hide()
+    assert.same({ "enter", "leave" }, seen) -- not under the mouse: no OnLeave
+    b:Show()
+    fake.enter(b)
+    b:Hide()
+    assert.same({ "enter", "leave", "enter", "leave" }, seen)
+    assert.is_false(b:IsMouseOver())
+    b:Hide()
+    assert.equal(4, #seen)
+  end)
+
+  it("shift, unit and raid drive the input and unit APIs", function()
+    assert.is_false(env.IsShiftKeyDown())
+    fake.shift = true
+    assert.is_true(env.IsShiftKeyDown())
+    assert.is_false(env.UnitExists("target"))
+    assert.is_nil(env.UnitName("target"))
+    fake.unit = { exists = true, dead = true, name = "Grull Hawkwind" }
+    assert.is_true(env.UnitExists("target"))
+    assert.is_true(env.UnitIsDead("target"))
+    assert.equal("Grull Hawkwind", env.UnitName("target"))
+    assert.is_false(env.issecretvalue(env.UnitName("target")))
+    assert.is_false(env.UnitExists("focus"))
+    assert.is_nil(env.UnitName("player"))
+    fake.unit.secret = true
+    local name = env.UnitName("target")
+    assert.is_true(env.issecretvalue(name))
+    assert.are_not.equal("Grull Hawkwind", name)
+    assert.has_error(function() return name .. "" end)
+    assert.is_false(env.IsInRaid())
+    assert.is_false(env.UnitIsGroupLeader("player"))
+    fake.raid = { inRaid = true, leader = false, assistant = true }
+    assert.is_true(env.IsInRaid())
+    assert.is_false(env.UnitIsGroupLeader("player"))
+    assert.is_true(env.UnitIsGroupAssistant("player"))
+    fake.raid.leader = true
+    assert.is_true(env.UnitIsGroupLeader("player"))
+  end)
+
+  it("wrap replaces a global with a wrapper of the fake's own", function()
+    local made = {}
+    local _, env2 = ui.load({ noData = true, wrap = { CreateFrame = function(create)
+      return function(kind, ...)
+        made[#made + 1] = kind
+        return create(kind, ...)
+      end
+    end } })
+    local n = #made
+    assert.equal("Slider", env2.CreateFrame("Slider"):GetObjectType())
+    assert.equal(n + 1, #made)
+    assert.is_true(n > 0) -- the addon files made their frames through it
   end)
 
   it("combat and flush", function()

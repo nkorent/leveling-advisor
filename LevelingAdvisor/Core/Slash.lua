@@ -105,10 +105,15 @@ local function debugInfo()
     local ok, line = pcall(pins)
     if ok and line then say(line) end
   end
-  local guide = ns.UI and ns.UI.Guide and ns.UI.Guide.debugLine
-  if type(guide) == "function" then
-    local ok, line = pcall(guide)
-    if ok and line then say(line) end
+  -- the guide, the marker and the waypoint box, each when it is there
+  local UI = ns.UI or {}
+  for _, name in ipairs({ "Guide", "Mark", "TaskBox" }) do
+    local mod = UI[name]
+    local fn = type(mod) == "table" and mod.debugLine
+    if type(fn) == "function" then
+      local ok, line = pcall(fn)
+      if ok and line then say(line) end
+    end
   end
 end
 
@@ -173,6 +178,14 @@ local function guideCmd(arg)
   end
 end
 
+local function boxCmd(arg)
+  local TB = ns.UI and ns.UI.TaskBox
+  if arg:lower() ~= "reset" then say("Usage: /advisor box reset"); return end
+  if not (TB and type(TB.resetPosition) == "function") then say("The waypoint box is not available."); return end
+  TB.resetPosition()
+  say("Waypoint box moved back above the quest tracker.")
+end
+
 local function help()
   say("Commands:")
   print("  /advisor — open the advisor book")
@@ -187,6 +200,7 @@ local function help()
   print("  /advisor tab [dx dy|reset] — nudge the quest-log bookmark tab")
   print("  /advisor minimap — show or hide the minimap button")
   print("  /advisor guide [on|off|resume] — a waypoint to your next step")
+  print("  /advisor box reset — put the waypoint box back above the quest tracker")
   print("  /advisor debug — diagnostics")
   print("  /advisor help — list the commands")
 end
@@ -208,6 +222,7 @@ function Slash.handle(msg)
   elseif name == "tab" then tabCmd(arg)
   elseif name == "minimap" then minimapCmd()
   elseif name == "guide" then guideCmd(arg)
+  elseif name == "box" then boxCmd(arg)
   elseif name == "debug" then debugInfo()
   elseif name == "help" then help()
   else

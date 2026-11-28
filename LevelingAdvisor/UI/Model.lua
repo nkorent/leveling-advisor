@@ -141,6 +141,12 @@ local function stepSub(step)
   return table.concat(parts, " · ")
 end
 
+local function copyActions(list)
+  local out = {}
+  for _, a in ipairs(list or {}) do out[#out + 1] = { a[1], a[2] } end
+  return out
+end
+
 -- plan: Advisor.plan(mapID); nil for a nil plan.
 function Model.route(plan, state, db, selectedID)
   if type(plan) ~= "table" then return nil end
@@ -184,7 +190,8 @@ function Model.route(plan, state, db, selectedID)
     if not stepDone and not current then current = i end
     out.steps[i] = { index = i, title = stepTitle(step, db, zoneName), sub = stepSub(step),
       done = stepDone, current = false, quests = quests,
-      place = { mapID = step.mapID, x = step.x, y = step.y } }
+      place = { mapID = step.mapID, x = step.x, y = step.y },
+      actions = copyActions(step.actions) }
   end
   if current then out.steps[current].current = true end
   out.current = current

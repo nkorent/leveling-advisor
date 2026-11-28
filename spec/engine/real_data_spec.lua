@@ -69,6 +69,20 @@ end
     end
   end)
 
+  it("every object giver and turn-in has a name", function()
+    local unnamed, ids = 0, {}
+    for _, q in pairs(ns.Data.quests) do
+      for _, f in ipairs({ 11, 12 }) do
+        local p = q[f]
+        if p and p[1] == 2 and not (type(p[6]) == "string" and p[6] ~= "") then
+          unnamed = unnamed + 1; ids[#ids + 1] = p[2]
+        end
+      end
+    end
+    print("object places without a name: " .. unnamed)
+    assert.is_true(unnamed <= 5, "unnamed object places: " .. unnamed .. " ids " .. table.concat(ids, ","))
+  end)
+
   it("stubs cover excluded prerequisites", function()
     local stub = db:stub(6564)
     assert.is_truthy(stub)

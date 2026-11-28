@@ -275,6 +275,17 @@ describe("zone route page", function()
         { spy.calls[1][1], spy.calls[1][2], spy.calls[1][3] })
     end)
 
+    it("a zone route step pin passes the step's actions", function()
+      load()
+      ns.UI.show({ kind = "zone", mapID = 1439 })
+      local spy = ui.spy(ns.UI.Nav, "showPlace", function() return true end)
+      local row = stepRows()[1]
+      fake.click(row.frame.laStep.pin)
+      assert.same({ actions = row.element.step.actions }, spy.calls[1][4])
+      assert.is_true(#spy.calls[1][4].actions > 0)
+      assert.same({ 4763, "pickup" }, spy.calls[1][4].actions[1])
+    end)
+
     it("the selected line is highlighted and the detail names its step", function()
       load()
       ns.UI.show({ kind = "zone", mapID = 1439 })

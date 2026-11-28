@@ -333,4 +333,36 @@ describe("quest items and rewards", function()
     local _, _, _, x = mini:GetPoint(1)
     assert.near(-(26 + 8) * 37 / 22, x, 1e-6)
   end)
+
+  -- The reward name sits on Blizzard's UI-QuestItemNameFrame plate, as in
+  -- LargeItemButtonTemplate: the plate at RIGHT -10, the name 90 x 36 at the
+  -- plate's LEFT +15, so its text wraps inside the plate's visible box.
+  it("the reward name sits inside the plate like Blizzard's reward button", function()
+    load()
+    local b = btn()
+    assert.same({ 128, 64 }, { b.laPlate:GetWidth(), b.laPlate:GetHeight() })
+    local p, rel, relPoint, x, y = b.laPlate:GetPoint(1)
+    assert.equal("LEFT", p)
+    assert.equal(b, rel)
+    assert.equal("RIGHT", relPoint)
+    assert.same({ -10, 0 }, { x, y })
+
+    assert.same({ 90, 36 }, { b.laName:GetWidth(), b.laName:GetHeight() })
+    local np, nrel, nrelPoint, nx, ny = b.laName:GetPoint(1)
+    assert.equal("LEFT", np)
+    assert.equal(b.laPlate, nrel)
+    assert.equal("LEFT", nrelPoint)
+    assert.same({ 15, 0 }, { nx, ny })
+    assert.is_true(b.laName.wordWrap)
+    assert.equal("MIDDLE", b.laName.justifyV)
+
+    local function called(w, name, arg)
+      for _, c in ipairs(w.calls) do
+        if c[1] == name and c[2] == arg then return true end
+      end
+      return false
+    end
+    assert.is_true(called(b.laName, "SetMaxLines", 3))
+    assert.is_true(called(b.laName, "SetNonSpaceWrap", true))
+  end)
 end)

@@ -132,7 +132,9 @@ local function initRow(frame, e)
   if e.kind == "step" then
     RouteView.stepElement(frame, e.step, {
       onQuest = function(id) UI.select(id) end,
-      onPin = function(step) UI.Nav.showPlace(step.place, step.title, "pickup") end,
+      onPin = function(step)
+        UI.Nav.showPlace(step.place, step.title, "pickup", { actions = step.actions })
+      end,
     })
   end
 end

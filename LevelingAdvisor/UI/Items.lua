@@ -230,13 +230,17 @@ function Items.newButton(parent, size, mini)
   if not mini then
     b.laPlate = b:CreateTexture(nil, "BACKGROUND")
     b.laPlate:SetTexture(PLATE)
-    b.laPlate:SetSize(128, 62)
-    b.laPlate:SetPoint("LEFT", b, "RIGHT", -6, 0)
+    b.laPlate:SetSize(128, 64)
+    b.laPlate:SetPoint("LEFT", b, "RIGHT", -10, 0)
+    -- the name sits on the plate's visible box, as Blizzard's LargeItemButtonTemplate
+    -- places it: 90 x 36 at the plate's LEFT +15, wrapping (and breaking a long word)
     b.laName = Style.text(b, "GameFontNormalSmall", Style.INK)
-    b.laName:SetWidth(110)
+    b.laName:SetSize(90, 36)
+    b.laName:SetPoint("LEFT", b.laPlate, "LEFT", 15, 0)
     b.laName:SetWordWrap(true)
-    method(b.laName, "SetMaxLines", 2)
-    b.laName:SetPoint("LEFT", b, "RIGHT", 8, 0)
+    method(b.laName, "SetNonSpaceWrap", true)
+    method(b.laName, "SetMaxLines", 3)
+    b.laName:SetJustifyV("MIDDLE")
   end
   if mini then b:RegisterForClicks("LeftButtonUp", "RightButtonUp") else b:RegisterForClicks("LeftButtonUp") end
   b:SetScript("OnEnter", function(self)

@@ -15,6 +15,13 @@ describe("quest detail page", function()
     return { s, t, sh }
   end
 
+  it("placeName names NPC and object places", function()
+    load()
+    assert.equals("Sentinel Shaya", ns.UI.QuestInfo.placeName(db, { kind = 1, id = 3649 }))
+    assert.equals("Wanted Poster", ns.UI.QuestInfo.placeName(db, { kind = 2, name = "Wanted Poster" }))
+    assert.is_nil(ns.UI.QuestInfo.placeName(db, nil))
+  end)
+
   it("availability texts for S18", function()
     load()
     assert.same({ "unavailable", "Horde only.", "Horde only" }, A(6382))

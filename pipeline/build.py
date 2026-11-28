@@ -290,6 +290,23 @@ def _name_stub_starts(stubs: dict, oog_npcs: dict, questie_npcs: dict, objects: 
                                    if (src.get(giver.get("id")) or {}).get("name")), None)
 
 
+def _name_object_places(quests: dict, objects: dict) -> int:
+    """Set `name` on every object giver/turn-in place from QuestieDB's object names. A name the place
+    already carries stays when the table has none. Returns how many object places stay unnamed."""
+    unnamed = 0
+    for quest in quests.values():
+        for key in ("giver", "turn_in"):
+            place = quest.get(key)
+            if not place or place.get("kind") != "object":
+                continue
+            name = (objects.get(place.get("id")) or {}).get("name") or place.get("name")
+            if name:
+                place["name"] = name
+            else:
+                unnamed += 1
+    return unnamed
+
+
 def _openmap_used(zones: dict, dungeons: dict, levels_source: dict, links_report) -> bool:
     """True when OpenMap data reached the output: zone levels, generated links or generated dungeons."""
     if "openmap" in levels_source.values() or links_report:
@@ -342,6 +359,10 @@ def build(oog_quests: dict[int, dict], oog_npcs: dict[int, dict], questie: dict[
     stubs = report.pop("stubs")
     _name_stub_starts(stubs, oog_npcs, questie_npcs, getattr(questiedb, "objects", None) or {})
     report["counts"]["stubs"] = len(stubs)
+    unnamed = _name_object_places(quests, getattr(questiedb, "objects", None) or {})
+    report["counts"]["object_places_unnamed"] = unnamed
+    if unnamed:
+        report["warnings"].append(f"{unnamed} object giver/turn-in places have no name")
     extra_npcs = questiedb_npcs(quests, oog_npcs, questiedb, trusted) if questiedb is not None else {}
     out_npcs = {**oog_npcs, **extra_npcs}
     if questiedb is not None:

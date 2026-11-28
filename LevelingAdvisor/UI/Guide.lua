@@ -25,9 +25,8 @@ local _, ns = ...; ns.UI = ns.UI or {}; ns.UI.Guide = ns.UI.Guide or {}
 -- first write.
 -- Every client API is optional: a missing one never errors.
 local Guide = ns.UI.Guide
-local call, method = ns.Util.call, ns.Util.method
+local call = ns.Util.call
 
-Guide.ARRIVAL_YARDS = 40 -- a waypoint cleared this close to the player was reached
 Guide.MAX_ASKS = 2 -- results asked for one target, so a disagreement never loops
 -- Seconds after these events in which SUPER_TRACKING_CHANGED is the game's own
 -- auto-tracking, not the player's choice.
@@ -183,14 +182,10 @@ local function owner()
   return ns.MapPins.isWaypointAt(spot()) and "guide" or "other"
 end
 
--- Whether the player stands within ARRIVAL_YARDS of p (a cleared waypoint was reached).
+-- Whether the player stands within MapPins.ARRIVAL_YARDS of p (a cleared waypoint
+-- was reached): the rule the task box keeps its task by too.
 local function arrived(p)
-  local db = ns.Advisor and ns.Advisor.db
-  if not db or type(C_Map) ~= "table" then return false end
-  local px, py = method(call(C_Map.GetPlayerMapPosition, p.mapID, "player"), "GetXY")
-  if type(px) ~= "number" or type(py) ~= "number" then return false end
-  local yards = call(ns.Geo.distance, db, { mapID = p.mapID, x = px * 100, y = py * 100 }, p)
-  return type(yards) == "number" and yards <= Guide.ARRIVAL_YARDS
+  return ns.MapPins.arrivedAt(p)
 end
 
 -- The client took the waypoint: it reads back at t (taken on trust when the
@@ -206,7 +201,8 @@ local function place(t)
   local previous = spot()
   -- before the call: the client may report the new waypoint from inside it
   setSpot(t)
-  local entry = { mapID = t.mapID, x = t.x, y = t.y, quests = { { id = t.questID, name = t.label } } }
+  local entry = { mapID = t.mapID, x = t.x, y = t.y, quests = { { id = t.questID, name = t.label } },
+    task = t.questID and t.kind and { actions = { { t.questID, t.kind } } } or nil }
   placing = true
   local ok, set = pcall(ns.MapPins.setWaypoint, entry, { quiet = true })
   placing = false
@@ -390,15 +386,7 @@ end
 
 -- Whether the target's quest action looks done in the live quest log.
 local function liveDone(t)
-  local Q = C_QuestLog
-  if type(Q) ~= "table" or t.questID == nil then return false end
-  if call(Q.IsQuestFlaggedCompleted, t.questID) then return true end
-  if t.kind == "pickup" then
-    local i = call(Q.GetLogIndexForQuestID, t.questID)
-    return type(i) == "number" and i > 0
-  end
-  if t.kind == "objective" then return call(Q.IsComplete, t.questID) == true end
-  return false
+  return ns.Advisor.liveActionDone(t.questID, t.kind)
 end
 
 -- An ask counts towards MAX_ASKS only when it armed the scheduler (or queued the

@@ -119,6 +119,52 @@ describe("quest mini map", function()
     assert.same({}, env.errors)
   end)
 
+  it("a marker click passes its task", function()
+    load()
+    ns.UI.open()
+    ns.UI.show({ kind = "zone", mapID = 1439, questID = 4763 })
+    local mm = ns.UI.RouteView.detail.parts.map
+    local spy = ui.spy(ns.UI.Nav, "showPlace", function() return true end)
+    fake.click(mm.markers[1])
+    assert.same({ actions = { { 4763, "pickup" } } }, spy.calls[1][4])
+    local done = model(4763)
+    done.complete = true
+    mm:show(done)
+    fake.click(mm.markers[1])
+    assert.same({ actions = { { 4763, "turnin" } } }, spy.calls[2][4])
+  end)
+
+  -- Review M4: only a marker that is both giver and turn-in follows the quest's state.
+  it("a giver marker's task is a pickup, a turn-in marker's a turn-in; a merged one follows the quest", function()
+    load()
+    ns.UI.open()
+    ns.UI.show({ kind = "zone", mapID = 1439, questID = 965 })
+    local mm = ns.UI.RouteView.detail.parts.map
+    local spy = ui.spy(ns.UI.Nav, "showPlace", function() return true end)
+    -- each shield's kind and the action its click passes
+    local function tasks(m)
+      mm:show(m)
+      local out = {}
+      for _, b in ipairs(mm.markers) do
+        if b:IsShown() and b.point.kind ~= "objective" then
+          fake.click(b)
+          local task = spy.calls[spy.n][4]
+          out[#out + 1] = { b.point.kind, task.actions[1][1], task.actions[1][2] }
+        end
+      end
+      return out
+    end
+    local separate = model(965) -- giver at 39.1, 43.6; turn-in at 55.0, 24.9
+    assert.same({ { "giver", 965, "pickup" }, { "turnin", 965, "turnin" } }, tasks(separate))
+    separate.complete = true
+    assert.same({ { "giver", 965, "pickup" }, { "turnin", 965, "turnin" } }, tasks(separate))
+    local merged = model(4763) -- giver and turn-in at 37.4, 40.1
+    assert.same({ { "giver", 4763, "pickup" } }, tasks(merged))
+    merged.complete = true
+    assert.same({ { "giver", 4763, "turnin" } }, tasks(merged))
+    assert.same({}, env.errors)
+  end)
+
   it("caption lists the points on other maps", function()
     load()
     ns.UI.open()
@@ -190,6 +236,14 @@ describe("quest mini map", function()
     assert.same({ 4763, "Objective of The Blackwood Corrupted" }, { m.questID, m.objectiveText })
   end)
 
+  it("a marker click on an objective dot passes the quest and the objective index", function()
+    load({ patch = objectives({ { 1439, 45.2, 35.2, 2 } }, { { 1, 6, "Kobold Vermin", 10 }, WOLF }) })
+    local markers = objectiveMarkers()
+    local spy = ui.spy(ns.UI.Nav, "showPlace", function() return true end)
+    fake.click(markers[1])
+    assert.same({ actions = { { 4763, "objective" } }, objectiveIndex = 2 }, spy.calls[1][4])
+  end)
+
   it("tooltip: an item with its count and where it drops", function()
     load({ patch = objectives({ { 1439, 45.2, 35.2, 1 } }, { WOLF }) })
     local markers = objectiveMarkers()
@@ -219,7 +273,9 @@ describe("quest mini map", function()
     assert.equal("Item", line2(4))
     assert.equal("Found in: Battered Chest", tip(m[4])[3][1])
     assert.equal("Objective · 12 needed", line2(5))
-    assert.equal(3, #tip(m[1]))                         -- name, kind, coordinates: no source line
+    local kill = tip(m[1])
+    assert.equal(4, #kill)                              -- name, kind, coordinates, Shift+click: no source line
+    assert.equal("10.0, 10.0 · Click: set waypoint", kill[3][1])
   end)
 
   it("tooltip: an npc objective is Kill (not Talk to) when the text does not say speak or talk", function()
@@ -316,7 +372,7 @@ describe("quest mini map", function()
     assert.same({}, env.errors)
   end)
 
-  it("the giver shield tooltip is unchanged", function()
+  it("the giver shield tooltip: its label, then the Shift+click line (0.5.0)", function()
     load({ patch = objectives({ { 1439, 45.2, 35.2, 1 } }, { WOLF }) })
     ns.UI.open()
     ns.UI.show({ kind = "zone", mapID = 1439, questID = 4763 })
@@ -324,7 +380,185 @@ describe("quest mini map", function()
     assert.equal("giver", g.point.kind)
     fake.enter(g)
     assert.same({ "Quest giver and turn-in: Sentinel Shaya (37.4, 40.1)" }, { fake.tooltip.lines[1][1] })
+    assert.equal(2, #fake.tooltip.lines)
+    assert.equal("Shift+click: mark Sentinel Shaya " .. ns.UI.Mark.iconText(7), fake.tooltip.lines[2][1])
+  end)
+
+  ---------------------------------------------------------------------------
+  -- Task 3 (0.5.0): Shift+click on a marker marks the NPC it names.
+  ---------------------------------------------------------------------------
+  local GREY_LINE = { 0.62, 0.62, 0.62 }
+
+  local function lastLine()
+    local l = fake.tooltip.lines[#fake.tooltip.lines]
+    return { l[1], l[2], l[3], l[4] }
+  end
+
+  local function shiftLine(name)
+    return { "Shift+click: mark " .. name .. " " .. ns.UI.Mark.iconText(7), GREY_LINE[1], GREY_LINE[2], GREY_LINE[3] }
+  end
+
+  it("markers name what can be marked", function()
+    load({ patch = objectives({ { 1439, 10, 10, 1 }, { 1439, 20, 20, 2 }, { 1439, 30, 30, 3 }, { 1439, 40, 40, 4 },
+      { 1439, 50, 50, 5 }, { 1439, 60, 60, 6 }, { 1439, 70, 70, 7 }, { 1439, 80, 80 } }, {
+        { 1, 6, "Kobold Vermin", 10 },
+        { 3, 751, "Gnoll Paw", 8, { "Riverpaw Gnoll" }, 1 },
+        WOLF,
+        { 3, 752, "Rare Fang", 1, { "Old Fang" }, 1, true },
+        { 3, 3910, "Snuff", nil, { "Battered Chest" }, 2 },
+        { 2, 52, "Old Crate" },
+        { 4, nil, "Peons Awoken", 12 },
+      }) })
+    local QI = ns.UI.QuestInfo
+    local m = model(4763)
+    local names = {}
+    for i, p in ipairs(m.points) do names[i] = QI.markName(db, p) or false end
+    assert.same({ "Sentinel Shaya", "Kobold Vermin", "Riverpaw Gnoll", false, false, false, false, false, false },
+      names)
+    assert.same({ "giver", "objective" }, { m.points[1].kind, m.points[9].kind })
+    -- a separate turn-in NPC; a giver NPC without a known name
+    local m2 = model(965)
+    assert.same({ "giver", "turnin" }, { m2.points[1].kind, m2.points[2].kind })
+    assert.is_nil(QI.markName(db, m2.points[1]))
+    assert.equal("Gelkak Gyromast", QI.markName(db, m2.points[2]))
+    -- an object giver or turn-in
+    local m3 = model(4763, function(q)
+      q.giver = { kind = 2, id = 52, mapID = 1439, x = 37.4, y = 40.1, name = "Wanted Poster" }
+      q.turnIn = q.giver
+    end)
+    assert.equal("Quest giver and turn-in: Wanted Poster", m3.points[1].label)
+    assert.is_nil(QI.markName(db, m3.points[1]))
+    assert.is_nil(QI.markName(db, nil))
+    assert.is_nil(QI.markName(db, { kind = "objective" }))
+    assert.is_nil(QI.markName(db, { kind = "objective", objective = { kind = 1 } }))
+    assert.is_nil(QI.markName(db, { kind = "objective", objective = { kind = 3, fromKind = 1, from = { "" } } }))
+  end)
+
+  it("a markable marker's tooltip ends with the Shift+click line; an unmarkable one has none", function()
+    load({ patch = objectives({ { 1439, 10, 10, 1 }, { 1439, 20, 20, 2 } }, {
+      { 1, 6, "Kobold Vermin", 10 }, WOLF }) })
+    local m = objectiveMarkers()
+    tip(m[1])
+    assert.same(shiftLine("Kobold Vermin"), lastLine())
+    assert.equal("Kill · 10 needed", fake.tooltip.lines[2][1])
+    local wolf = tip(m[2])
+    assert.equal("20.0, 20.0 · Click: set waypoint", wolf[#wolf][1])
+    -- in combat the line says marking is off
+    fake.combat(true)
+    tip(m[1])
+    assert.same({ "Shift+click marking is off in combat", GREY_LINE[1], GREY_LINE[2], GREY_LINE[3] }, lastLine())
+    assert.same({}, env.errors)
+  end)
+
+  it("Shift over a marker covers it; the cover's click is the marker's click", function()
+    load()
+    ns.UI.open()
+    ns.UI.show({ kind = "zone", mapID = 1439, questID = 4763 })
+    local Mark = ns.UI.Mark
+    local g = ns.UI.RouteView.detail.parts.map.markers[1]
+    fake.enter(g)
+    assert.is_nil(Mark.covering(g))
+    fake.shift = true
+    ns.Events.dispatch("MODIFIER_STATE_CHANGED", "LSHIFT", 1)
+    local cover = Mark.covering(g)
+    assert.is_truthy(cover)
+    assert.equal(g, cover:GetParent())
+    assert.equal(Mark.macro("Sentinel Shaya"), cover:GetAttribute("*macrotext1"))
+    -- the mouse moves onto the cover: it takes the tooltip; the marker's OnLeave keeps it
+    fake.enter(cover)
+    assert.equal(cover, fake.tooltip.owner)
+    assert.same(shiftLine("Sentinel Shaya"), lastLine())
+    fake.leave(g)
+    assert.is_true(fake.tooltip:IsShown())
+    assert.equal(cover, Mark.covering(g))
+    local spy = ui.spy(ns.UI.Nav, "showPlace", function() return true end)
+    fake.click(cover, "RightButton")
+    assert.equal(0, spy.n)
+    fake.click(cover, "LeftButton")
+    assert.equal(1, spy.n)
+    assert.same({ { mapID = 1439, x = 37.4, y = 40.1 }, "Quest giver and turn-in: Sentinel Shaya", "giver" },
+      { spy.calls[1][1], spy.calls[1][2], spy.calls[1][3] })
+    -- the mouse leaves the cover: cover and tooltip go
+    fake.leave(cover)
+    assert.is_nil(Mark.covering(g))
+    assert.is_false(fake.tooltip:IsShown())
+    assert.same({}, fake.blocked)
+    assert.same({}, env.errors)
+  end)
+
+  it("a marker shown for another point lets its cover go", function()
+    load()
+    ns.UI.open()
+    ns.UI.show({ kind = "zone", mapID = 1439, questID = 4763 })
+    local Mark = ns.UI.Mark
+    local g = ns.UI.RouteView.detail.parts.map.markers[1]
+    fake.shift = true
+    fake.enter(g)
+    local cover = Mark.covering(g)
+    assert.is_truthy(cover)
+    -- another quest re-points the markers (each is hidden, then shown again)
+    ns.UI.show({ kind = "zone", mapID = 1439, questID = 965 })
+    assert.is_nil(Mark.covering(g))
+    assert.is_false(cover:IsShown())
+    -- the OnUpdate check catches a point swapped under a shown marker too
+    local markers = ns.UI.RouteView.detail.parts.map.markers
+    local turnin = markers[2] -- quest 965's turn-in, Gelkak Gyromast
+    fake.enter(turnin)
+    cover = Mark.covering(turnin)
+    assert.is_truthy(cover)
+    assert.equal(Mark.macro("Gelkak Gyromast"), cover:GetAttribute("*macrotext1"))
+    cover:GetScript("OnUpdate")(cover, 0.2)
+    assert.equal(cover, Mark.covering(turnin))
+    turnin.point = markers[1].point
+    cover:GetScript("OnUpdate")(cover, 0.2)
+    assert.is_nil(Mark.covering(turnin))
+    assert.same({}, env.errors)
+  end)
+
+  -- Review M1: one shield for a giver and a turn-in that are not the same NPC (the
+  -- world map's rule: a pin that merges two NPCs names no one).
+  it("a merged giver and turn-in of two different NPCs or objects marks no one", function()
+    load()
+    local QI = ns.UI.QuestInfo
+    local two = model(4763, function(q)
+      q.turnIn = { kind = 1, id = 3371, mapID = 1439, x = 37.6, y = 40.3 } -- Marine Tidehunter
+    end)
+    assert.equal("giver", two.points[1].kind)
+    assert.equal(37.4, two.points[1].x)
+    assert.equal("objective", two.points[2].kind) -- one shield for both
+    assert.is_nil(QI.markName(db, two.points[1]))
+    -- an object giver and an NPC turn-in with the same id are not the same either
+    local mixed = model(4763, function(q)
+      q.giver = { kind = 2, id = 3649, mapID = 1439, x = 37.4, y = 40.1, name = "Old Crate" }
+    end)
+    assert.equal("objective", mixed.points[2].kind)
+    assert.is_nil(QI.markName(db, mixed.points[1]))
+    -- the same NPC still marks
+    assert.equal("Sentinel Shaya", QI.markName(db, model(4763).points[1]))
+  end)
+
+  it("a merged shield of two different NPCs has no Shift+click line and gets no cover", function()
+    load({ patch = function(d) d.quests[4763][12] = { 1, 3371, 1439, 37.6, 40.3 } end })
+    ns.UI.open()
+    ns.UI.show({ kind = "zone", mapID = 1439, questID = 4763 })
+    local g = ns.UI.RouteView.detail.parts.map.markers[1]
+    assert.equal("giver", g.point.kind)
+    fake.shift = true
+    fake.enter(g)
     assert.equal(1, #fake.tooltip.lines)
+    assert.is_nil(ns.UI.Mark.covering(g))
+    assert.same({}, env.errors)
+  end)
+
+  it("an unmarkable marker gets no cover", function()
+    load({ patch = objectives({ { 1439, 45.2, 35.2, 1 } }, { WOLF }) })
+    local m = objectiveMarkers()
+    fake.shift = true
+    fake.enter(m[1])
+    assert.is_nil(ns.UI.Mark.covering(m[1]))
+    ns.Events.dispatch("MODIFIER_STATE_CHANGED", "LSHIFT", 1)
+    assert.is_nil(ns.UI.Mark.covering(m[1]))
+    assert.same({}, env.errors)
   end)
 
   it("README lists the book, the bookmark and the new commands", function()

@@ -76,7 +76,8 @@ local function makeRow(db, state, c)
     later = later or nil,
     goodAt = later and ns.Difficulty.goodAt(q) or nil,
     xp = c.xp,
-    giver = { mapID = g.mapID, x = g.x, y = g.y, kind = g.kind, id = g.id },
+    -- name: an object's own name (Contract A place field 6); NPC names are looked up by id
+    giver = { mapID = g.mapID, x = g.x, y = g.y, kind = g.kind, id = g.id, name = g.name },
     yards = rowYards(db, state, c),
     -- no chain numbers: the UI shows the chain position (Unlock.position) when it renders a row
     tags = {

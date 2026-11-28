@@ -48,11 +48,16 @@ end
 describe("Settings", function()
   it("returns defaults when unset", function()
     local ns = setup()
-    for _, k in ipairs({ "elite", "dungeons", "pinsAll", "recorder", "minimap", "giverRibbon", "guide" }) do
+    for _, k in ipairs({ "elite", "dungeons", "pinsAll", "recorder", "minimap", "giverRibbon", "guide", "taskBox" }) do
       assert.is_true(ns.Settings.get(k))
     end
+    assert.equal(7, ns.Settings.get("markerIcon"))
+    assert.is_nil(ns.Settings.get("taskBoxPos"))
     assert.same({ elite = true, dungeons = true, pinsAll = true, recorder = true, minimap = true,
-      giverRibbon = true, guide = true }, ns.Settings.DEFAULTS)
+      giverRibbon = true, guide = true, markerIcon = 7, taskBox = true }, ns.Settings.DEFAULTS)
+    assert.is_nil(ns.Settings.PER_CHARACTER.markerIcon) -- per account
+    assert.is_nil(ns.Settings.PER_CHARACTER.taskBox)
+    assert.is_nil(ns.Settings.PER_CHARACTER.taskBoxPos)
   end)
 
   it("keeps the guide per character, in a table made on the first write", function()
@@ -106,10 +111,10 @@ describe("Settings", function()
 
   it("aboutLine with and without data meta", function()
     local ns = setup()
-    assert.equals("Leveling Advisor 0.4.0 — GPL-3.0 — " .. SOURCES .. " Game data not built.",
+    assert.equals("Leveling Advisor 0.5.0 — GPL-3.0 — " .. SOURCES .. " Game data not built.",
       ns.Settings.aboutLine())
     ns.Data = { meta = { gameData = "1.60.1" } }
-    assert.equals("Leveling Advisor 0.4.0 — GPL-3.0 — " .. SOURCES .. " Game data 1.60.1.",
+    assert.equals("Leveling Advisor 0.5.0 — GPL-3.0 — " .. SOURCES .. " Game data 1.60.1.",
       ns.Settings.aboutLine())
   end)
 
@@ -133,9 +138,10 @@ describe("Settings", function()
       "Show minimap button",
       "Mark recommended quests at quest givers",
       "Guide: set a waypoint to the next step automatically",
+      "Show what to do at the waypoint",
     }
 
-    it("uses Settings when present and builds seven labelled checkboxes", function()
+    it("uses Settings when present and builds eight labelled checkboxes", function()
       local registered = {}
       local cat = { GetID = function() return 42 end }
       local ns, _, _, created = setup({
@@ -150,7 +156,7 @@ describe("Settings", function()
       assert.equals(cat, registered.cat)
       assert.equals("Leveling Advisor", registered.name)
       local boxes = checkboxes(created)
-      assert.equals(7, #boxes)
+      assert.equals(8, #boxes)
       for i, b in ipairs(boxes) do assert.equals(LABELS[i], b.Text.text) end
       -- OnShow reflects settings
       registered.frame.scripts.OnShow(registered.frame)
@@ -240,5 +246,85 @@ describe("Settings pinStyle removal", function()
     for _, b in ipairs(checkboxes(created)) do
       assert.is_nil(b.Text.text:find("Green pins", 1, true))
     end
+  end)
+end)
+
+-- 0.5.0 (Task 3): the marker picker below the checkboxes, on the strict widget fake with
+-- the whole addon loaded (UI/Mark.lua gives the icons).
+describe("Settings marker row", function()
+  local ui = require("spec.helpers.ui")
+
+  -- The panel frame as the client's Settings API receives it at login.
+  local function panel(opts)
+    opts = opts or {}
+    local registered = {}
+    opts.state = "S18"
+    opts.globals = { Settings = {
+      RegisterCanvasLayoutCategory = function(frame)
+        registered.frame = frame
+        return { GetID = function() return 1 end }
+      end,
+      RegisterAddOnCategory = function() end,
+    } }
+    local ns, env, fake = ui.load(opts)
+    return ns, env, fake, assert(registered.frame)
+  end
+
+  local function row(fake, frame)
+    local buttons = fake.findAll(function(w) return w.kind == "Button" and w.parent == frame end)
+    local highlight = fake.find(function(w) return w.kind == "Texture" and w.parent == frame and w.color ~= nil end)
+    return buttons, highlight
+  end
+
+  local function on(highlight)
+    return highlight.points[1] and highlight.points[1][2]
+  end
+
+  it("the marker row sets markerIcon", function()
+    local ns, env, fake, frame = panel()
+    local Mark = ns.UI.Mark
+    local label = fake.find(function(w) return w.text == "Marker for Shift+click" end)
+    assert.is_truthy(label)
+    assert.equal(frame, label:GetParent())
+    local buttons, highlight = row(fake, frame)
+    assert.equal(8, #buttons)
+    for i, b in ipairs(buttons) do
+      assert.equal(Mark.icon(i), b.normal)
+      assert.same({ 20, 20 }, { b:GetSize() })
+    end
+    assert.is_truthy(highlight)
+    frame:GetScript("OnShow")(frame)
+    assert.equal(buttons[7], on(highlight)) -- the default, Cross
+    assert.is_true(highlight:IsShown())
+    fake.click(buttons[8])
+    assert.equal(8, ns.Settings.get("markerIcon"))
+    assert.equal(8, ns.db.settings.markerIcon) -- per account
+    assert.equal(buttons[8], on(highlight))
+    assert.equal(8, fake.named("LevelingAdvisorMarkButton"):GetAttribute("marker"))
+    -- a change made elsewhere moves the highlight too
+    ns.Settings.set("markerIcon", 2)
+    assert.equal(buttons[2], on(highlight))
+    assert.same({}, env.errors)
+  end)
+
+  it("the highlight shows the saved marker, and the about line sits below the row", function()
+    local _, env, fake, frame = panel({ db = { settings = { markerIcon = 3 } } })
+    local buttons, highlight = row(fake, frame)
+    frame:GetScript("OnShow")(frame)
+    assert.equal(buttons[3], on(highlight))
+    local about = fake.find(function(w)
+      return w.kind == "FontString" and w.parent == frame and tostring(w.text):find("^Leveling Advisor ") ~= nil
+    end)
+    local _, _, _, _, aboutY = about:GetPoint(1)
+    local _, _, _, _, buttonY = buttons[1]:GetPoint(1)
+    assert.is_true(aboutY < buttonY - 20)
+    assert.same({}, env.errors)
+  end)
+
+  it("a saved marker out of range highlights the one in use", function()
+    local _, _, fake, frame = panel({ db = { settings = { markerIcon = 12 } } })
+    local buttons, highlight = row(fake, frame)
+    frame:GetScript("OnShow")(frame)
+    assert.equal(buttons[7], on(highlight))
   end)
 end)
