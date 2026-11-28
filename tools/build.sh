@@ -75,7 +75,7 @@ fi
 rm -rf "$STAGE"
 mkdir -p "$STAGE"
 cp "$ADDON/LevelingAdvisor.toc" "$ADDON/Bindings.xml" "$STAGE/"
-cp -R "$ADDON/Core" "$ADDON/Engine" "$ADDON/UI" "$ADDON/Media" "$STAGE/"
+cp -R "$ADDON/Core" "$ADDON/Engine" "$ADDON/Locales" "$ADDON/UI" "$ADDON/Media" "$STAGE/"
 [ -d "$ADDON/Data" ] && cp -R "$ADDON/Data" "$STAGE/"
 cp "$ROOT/LICENSE" "$ROOT/README.md" "$ROOT/NOTICE.md" "$STAGE/"
 find "$STAGE" -name '.DS_Store' -delete

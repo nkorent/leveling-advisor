@@ -84,6 +84,23 @@
 --   row(questID)  the Contract C row of that quest in the current rec
 --   rowFrame(questID)  the list row frame now showing that quest
 --   out           the printed lines (also the 4th value of ui.load)
+--
+-- Game names (UI/Names.lua):
+--   fake.npcNames     [npcID] = nil (the game has not cached it: GetHyperlink answers with no
+--                     lines), a string, or fake.SECRET; C_TooltipInfo.GetHyperlink("unit:
+--                     Creature-0-0-0-0-<id>-...") reads it; fake.npcAsks counts the calls
+--   fake.SECRET       the opaque secret value (issecretvalue(fake.SECRET) is true; ordering, #,
+--                     indexing, calling and concatenating it raise); fake.secretChecks counts
+--                     issecretvalue calls
+--   fake.zoneNames    [mapID] = name for C_Map.GetMapInfo (nil: GetMapInfo returns nil)
+--   fake.questTitles  [questID] = title; C_QuestLog.GetTitleForQuestID reads it,
+--                     RequestLoadQuestByID appends to fake.questRequests. Installed on demand
+--                     (a bare C_QuestLog would change the Adapter's reads): call
+--                     fake.useQuestTitles() first.
+--   fake.itemNames    [itemID] = name for C_Item.GetItemInfo's first result (nil: not loaded);
+--                     C_Item.RequestLoadItemDataByID appends to fake.itemRequests
+--   fake.useClock()   installs GetTime (absent by default); it returns fake.time (default 0);
+--                     fake.advance(s) adds s
 -- env.errors collects errors sent to geterrorhandler() (assert it is empty in
 -- "no error" tests: the addon pcalls listeners, events and refreshes).
 --
@@ -862,6 +879,12 @@ local function newClient(opts)
   -- Input and units (fake.shift, fake.unit, fake.raid; see the top).
   local SECRET = newproxy(true)
   getmetatable(SECRET).__tostring = function() return "<secret value>" end
+  -- Any use of it other than issecretvalue / rawequal raises, as on the client:
+  -- ordering, length, indexing, calling and concatenation (== with another type is
+  -- never reached by Lua, so specs spy on issecretvalue's order instead).
+  for _, m in ipairs({ "__lt", "__le", "__len", "__index", "__call", "__concat" }) do
+    getmetatable(SECRET)[m] = function() error("attempt to use a secret value", 2) end
+  end
   local function target(unit, key)
     if unit ~= "target" or type(fake.unit) ~= "table" then return nil end
     return fake.unit[key]
@@ -874,7 +897,38 @@ local function newClient(opts)
     if target(unit, "secret") then return SECRET end
     return target(unit, "name")
   end
-  g.issecretvalue = function(v) return rawequal(v, SECRET) end
+  g.issecretvalue = function(v)
+    fake.secretChecks = fake.secretChecks + 1
+    return rawequal(v, SECRET)
+  end
+  fake.secretChecks = 0
+  fake.SECRET = SECRET
+  -- Game names (see the top).
+  fake.npcNames, fake.npcAsks = {}, 0
+  fake.zoneNames, fake.questTitles, fake.questRequests = {}, {}, {}
+  fake.itemNames, fake.itemRequests = {}, {}
+  fake.time = 0
+  -- GetTime is absent unless asked for (the Guide's "no GetTime" path relies on it).
+  function fake.useClock()
+    env.GetTime = function() return fake.time end
+  end
+  function fake.advance(s) fake.time = fake.time + s end
+  g.C_TooltipInfo = {
+    GetHyperlink = function(link)
+      fake.npcAsks = fake.npcAsks + 1
+      local id = tonumber(tostring(link):match("^unit:Creature%-0%-0%-0%-0%-(%d+)%-"))
+      local name = id and fake.npcNames[id]
+      if name == nil then return { lines = {} } end
+      return { lines = { { leftText = name } } }
+    end,
+  }
+  function fake.useQuestTitles()
+    env.C_QuestLog = env.C_QuestLog or {}
+    env.C_QuestLog.GetTitleForQuestID = function(id) return fake.questTitles[id] end
+    env.C_QuestLog.RequestLoadQuestByID = function(id)
+      fake.questRequests[#fake.questRequests + 1] = id
+    end
+  end
   g.IsInRaid = function() return raid("inRaid") end
   g.UnitIsGroupLeader = function(unit) return unit == "player" and raid("leader") end
   g.UnitIsGroupAssistant = function(unit) return unit == "player" and raid("assistant") end
@@ -951,6 +1005,10 @@ local function newClient(opts)
       waypointChanged()
     end,
     GetUserWaypoint = function() return fake.userWaypoint end,
+    GetMapInfo = function(mapID)
+      local n = fake.zoneNames[mapID]
+      if n ~= nil then return { mapID = mapID, name = n } end
+    end,
     ClearUserWaypoint = function()
       fake.cleared = (fake.cleared or 0) + 1
       fake.userWaypoint = nil
@@ -1049,10 +1107,12 @@ local function newClient(opts)
     end,
     GetItemInfo = function(id)
       local it = ITEMS[id]
+      if fake.itemNames[id] ~= nil then return fake.itemNames[id] end
       if not (it and loaded[id]) then return nil end
       return it[1], "|cff0070dd|Hitem:" .. id .. "|h[" .. it[1] .. "]|h|r", it[2]
     end,
     GetItemCount = function(id) return fake.itemCounts[id] or 0 end,
+    RequestLoadItemDataByID = function(id) fake.itemRequests[#fake.itemRequests + 1] = id end,
     GetItemQualityColor = function(q)
       local c = ({ [1] = { 1, 1, 1 }, [2] = { 0.12, 1, 0 } })[q] or { 0.6, 0.6, 0.6 }
       return c[1], c[2], c[3], "ff"

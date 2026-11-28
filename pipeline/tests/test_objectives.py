@@ -167,8 +167,8 @@ def test_kill_credit_dummies_are_events_without_a_name():
 
 def test_unknown_entity_keeps_its_place_without_a_name():
     obs, _ = build_objectives([{"group": 3, "id": 999, "text": None}], [], "Bring the thing.", names())
-    assert obs == [{"kind": "item", "id": 999, "name": None, "count": None, "from": None, "from_kind": None,
-                    "from_more": False}]
+    assert obs == [{"kind": "item", "id": 999, "name": None, "count": None, "from": None, "from_ids": None,
+                    "from_kind": None, "from_more": False}]
 
 
 def test_a_count_needs_the_objective_name():
@@ -199,6 +199,26 @@ def test_item_from_names_prefer_point_names_then_the_quest_maps_then_ids():
     assert o["from"] == ["Young Wolf", "Ragged Young Wolf", "Timber Wolf"]
     assert (o["from_kind"], o["from_more"]) == ("npc", True)
     assert o["count"] == 8
+
+
+def test_item_from_ids_follow_from_one_first_id_per_name():
+    """fromIds is parallel to from: the first (ranked) id of each name, so the two Young Wolf NPCs
+    give one id, the one that ranks first."""
+    obs, _ = build_objectives([{"group": 3, "id": 750, "text": None}], [point("Young Wolf")], WOLF_TEXT,
+                              names(), maps={1429})
+    o = obs[0]
+    assert len(o["from_ids"]) == len(o["from"]) == 3
+    assert [names().npcs[i] for i in o["from_ids"]] == o["from"]
+    # the same name's other id is not listed
+    same = [i for i, n in names().npcs.items() if n == "Young Wolf"]
+    assert len(same) >= 2 and sum(i in o["from_ids"] for i in same) == 1
+
+
+def test_object_sources_and_no_sources_have_ids_or_none():
+    obs, _ = build_objectives([{"group": 3, "id": 3910, "text": None}], [], "Bring 15 shares of Snuff.", names())
+    assert [names().objects[i] for i in obs[0]["from_ids"]] == obs[0]["from"]
+    obs, _ = build_objectives([{"group": 3, "id": 999, "text": None}], [], "x", names())
+    assert obs[0]["from_ids"] is None
 
 
 def test_item_found_in_objects_only():

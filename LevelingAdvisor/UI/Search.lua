@@ -3,55 +3,90 @@ local UI = ns.UI
 local Search = UI.Search
 local Style, List, QuestInfo, QuestRow, QuestDetail = UI.Style, UI.List, UI.QuestInfo, UI.QuestRow, UI.QuestDetail
 local method = ns.Util.method
+local L, Locale = ns.L, ns.Locale
 
 -- Quest search (spec 5.10): a box in the book's title strip; the matches fill
 -- the left page, the picked quest's detail the right.
 Search.LIMIT = 50
-local HINT = "Type at least 2 letters."
-local PROMPT = "Pick a quest to see its details."
+local HINT = L["Type at least 2 letters."]
+local PROMPT = L["Pick a quest to see its details."]
 local W = Style.CONTENT_W
 
--- db -> { ids = {...}, names = { lowercased name per id } }, built once per db.
+-- Names are matched in lower case, Util.fold's: Latin-1 and Cyrillic capitals fold too
+-- ("über" finds "Über", "кровь" finds "Кровь").
+local fold = ns.Util.fold
+
+-- db -> { ids = {...}, names = { folded name per id }, client = { folded client title
+-- per id } }, built once per db; client titles are added as the game has them.
 local cache = setmetatable({}, { __mode = "k" })
+local RESCAN = 2 -- seconds: titles the client did not have are read again at most this often
 
 local function index(db)
   local c = cache[db]
   if c then return c end
-  c = { ids = {}, names = {} }
+  c = { ids = {}, names = {}, client = {} }
   for _, id in ipairs(method(db, "questIDs") or {}) do
     local q = method(db, "quest", id)
     if type(q) == "table" and type(q.name) == "string" then
       c.ids[#c.ids + 1] = id
-      c.names[#c.ids] = q.name:lower()
+      c.names[#c.ids] = fold(q.name)
     end
   end
   cache[db] = c
   return c
 end
 
+-- On a non-English client a quest also matches by its title in the client's language
+-- (UI/Names.lua). Only titles the game has are read (Names.cached): a search never asks
+-- the game to load thousands of quests. A title it does not have yet is read again on
+-- a later search, at most every RESCAN seconds. The function, or nil on an English
+-- client (and without UI/Names.lua).
+local function clientTitles(idx)
+  local N = UI.Names
+  if ns.Locale.code == "enUS" or type(N) ~= "table" or type(N.cached) ~= "function" then return nil end
+  local now = ns.Util.call(GetTime)
+  local rescan = not (now and idx.scannedAt and now - idx.scannedAt < RESCAN)
+  if rescan then idx.scannedAt = now end
+  return function(i, id)
+    local t = idx.client[i]
+    if t == nil and rescan then
+      local title = ns.Util.call(N.cached, "quest", id)
+      if type(title) == "string" then
+        t = fold(title)
+        idx.client[i] = t
+      end
+    end
+    return t
+  end
+end
+
 -- -> rows (at most `limit` QuestInfo rows), total matches, hint.
 -- Status is computed for every match (the sort needs the group); rows are
--- built only for the shown ones.
+-- built only for the shown ones. A match by either name counts; the order uses the
+-- name shown (the client's title when it has one).
 function Search.find(db, query, state, limit)
   limit = limit or Search.LIMIT
-  local q = tostring(query or ""):match("^%s*(.-)%s*$"):lower()
+  local q = fold(tostring(query or ""):match("^%s*(.-)%s*$"))
   local numeric = q:match("^%d+$") ~= nil
   if not numeric and #q < 2 then return {}, 0, HINT end
   if type(db) ~= "table" or type(state) ~= "table" then return {}, 0, nil end
   local idx = index(db)
+  local titleOf = clientTitles(idx)
   local exactID = numeric and tonumber(q) or nil
   local level = tonumber(state.level) or 0
   local matches = {}
   for i, name in ipairs(idx.names) do
     local id = idx.ids[i]
     local byName = string.find(name, q, 1, true)
-    if byName or id == exactID then
+    local client = titleOf and titleOf(i, id)
+    local byClient = client and string.find(client, q, 1, true)
+    if byName or byClient or id == exactID then
       local quest = method(db, "quest", id)
       local status = QuestInfo.availability(db, quest, state)
       matches[#matches + 1] = {
-        id = id, name = name,
+        id = id, name = client or name,
         exact = id == exactID and 0 or 1,
-        prefix = (byName == 1) and 0 or 1,
+        prefix = (byName == 1 or byClient == 1) and 0 or 1,
         group = QuestInfo.STATUS_GROUP[status] or 3,
         dist = math.abs((tonumber(quest.level) or 0) - level),
       }
@@ -73,12 +108,13 @@ function Search.find(db, query, state, limit)
 end
 
 function Search.summary(query, shown, total)
-  if total == 0 then return 'No quests match "' .. query .. '".' end
+  if total == 0 then return Locale.format('No quests match "%s".', query) end
+  -- the noun agrees with the total; "Showing 50 of 1234" has always shown its numbers
+  -- ungrouped, the count of a full list is grouped ("1,234 quests")
   if total > shown then
-    return "Showing " .. shown .. " of " .. total .. ' quests for "' .. query .. '"'
+    return Locale.plural(total, 'Showing %d of %d quests for "%s"', shown, total, query)
   end
-  if total == 1 then return '1 quest for "' .. query .. '"' end
-  return total .. ' quests for "' .. query .. '"'
+  return Locale.plural(total, '%d quests for "%s"', Locale.number(total), query)
 end
 
 ---------------------------------------------------------------------------
@@ -104,7 +140,7 @@ local function build(leftParent, rightParent)
 
   view.heading = Style.text(left, "QuestTitleFont", Style.INK)
   view.heading:SetPoint("TOPLEFT", left, "TOPLEFT", 0, 0)
-  view.heading:SetText("Search")
+  view.heading:SetText(L["Search"])
   view.summary = Style.text(left, "QuestFont", Style.INK_SOFT)
   view.summary:SetPoint("TOPLEFT", left, "TOPLEFT", 0, -34)
   view.summary:SetWidth(W)
@@ -142,7 +178,7 @@ local function update(v, ctx)
   end
 end
 
-UI.registerView("search", { build = build, update = update, title = function() return "Search" end })
+UI.registerView("search", { build = build, update = update, title = function() return L["Search"] end })
 
 ---------------------------------------------------------------------------
 -- The box.
@@ -151,7 +187,7 @@ UI.onBuild(function(frame)
   local box = CreateFrame("EditBox", "LevelingAdvisorSearchBox", frame, "SearchBoxTemplate")
   box:SetSize(200, 20)
   box:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -40, -34)
-  if type(box.Instructions) == "table" then box.Instructions:SetText("Search quests") end
+  if type(box.Instructions) == "table" then box.Instructions:SetText(L["Search quests"]) end
   method(box, "SetAutoFocus", false)
   -- Hooked, not replaced: the template's own handler hides the placeholder
   -- and shows the clear button.

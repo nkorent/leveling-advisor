@@ -626,7 +626,7 @@ def test_fixture_4763_merged_with_questie():
     # no QuestieDB names here: the item objective has no name, so its point stays unattributed
     assert q["objective_points"] == [{"map_id": 1439, "x": 52.5, "y": 33.4, "objective": None}]
     assert q["objectives"] == [{"kind": "item", "id": 12355, "name": None, "count": None, "from": None,
-                                "from_kind": None, "from_more": False}]
+                                "from_ids": None, "from_kind": None, "from_more": False}]
     assert report["excluded"] == {}
 
 
@@ -1421,7 +1421,8 @@ def test_objectives_and_point_indices_from_questiedb():
     q = quests[33]
     # Young Wolf is one of the quest's points, so it comes before Timber Wolf
     assert q["objectives"] == [{"kind": "item", "id": 750, "name": "Tough Wolf Meat", "count": 8,
-                                "from": ["Young Wolf", "Timber Wolf"], "from_kind": "npc", "from_more": False}]
+                                "from": ["Young Wolf", "Timber Wolf"], "from_ids": [299, 69], "from_kind": "npc",
+                                    "from_more": False}]
     assert q["objective_points"] == [{"map_id": 1439, "x": 45.2, "y": 35.2, "objective": 1},
                                      {"map_id": 1439, "x": 46.0, "y": 35.2, "objective": 1},
                                      {"map_id": 1439, "x": 47.0, "y": 35.2, "objective": None}]
@@ -1465,7 +1466,7 @@ def test_objectives_fall_back_to_the_point_names():
     quests, _ = run([o], [], without={"questie"})
     q = quests[100]
     assert q["objectives"] == [{"kind": "other", "id": None, "name": "Strange Glow", "count": 3, "from": None,
-                                "from_kind": None, "from_more": False}]
+                                "from_ids": None, "from_kind": None, "from_more": False}]
     assert [p["objective"] for p in q["objective_points"]] == [1, 1]
     assert q["provenance"]["objectives"] == "outofgames"
 

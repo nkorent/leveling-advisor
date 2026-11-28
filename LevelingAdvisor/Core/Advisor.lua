@@ -10,6 +10,7 @@ local mapShown = false
 local inited = false
 
 local inCombat = ns.Util.inCombat
+local L, Locale = ns.L, ns.Locale
 
 local function now()
   if type(debugprofilestop) == "function" then return debugprofilestop() end
@@ -259,37 +260,38 @@ function Advisor.init(deps)
 end
 
 ---------------------------------------------------------------------------
--- Chat summary (pure).
+-- Chat summary (pure but for the names: zone and quest names are the client's,
+-- UI/Names.lua through Util.name, the data's until the game has them).
 ---------------------------------------------------------------------------
-local function plural(n, word)
-  return n .. " " .. word .. (n == 1 and "" or "s")
-end
-
 function Advisor.summaryLines(rec, db)
   local lines = {}
   if not rec then return lines end
+  local gameName = ns.Util.name
   local zones = rec.zones or {}
   if #zones > 0 then
-    lines[#lines + 1] = "Zones:"
+    lines[#lines + 1] = L["Zones:"]
     for i, z in ipairs(zones) do
-      lines[#lines + 1] = string.format("  %d. %s (%d–%d) — %s, ~%d XP — %s",
-        i, tostring(z.name), z.minLevel or 0, z.maxLevel or 0,
-        plural(z.questCount or 0, "quest"), math.floor((z.xp or 0) + 0.5), tostring(z.reason))
+      local name = gameName("zone", z.mapID, z.name)
+      local reason = ns.ZoneScore and ns.ZoneScore.reasonNamed and ns.ZoneScore.reasonNamed(z, name) or z.reason
+      lines[#lines + 1] = "  " .. Locale.format("%d. %s (%d–%d) — %s, ~%d XP — %s",
+        i, tostring(name), z.minLevel or 0, z.maxLevel or 0,
+        Locale.plural(z.questCount or 0, "%d quests"), math.floor((z.xp or 0) + 0.5), tostring(reason))
     end
   end
   local d = rec.dungeon
   if d then
-    lines[#lines + 1] = string.format("Dungeon: %s (%d–%d) — %s",
+    lines[#lines + 1] = Locale.format("Dungeon: %s (%d–%d) — %s",
       tostring(d.name), d.minLevel or 0, d.maxLevel or 0, tostring(d.reason))
   end
   for _, s in ipairs(rec.sections or {}) do
     local rows = s.rows or {}
     lines[#lines + 1] = string.format("%s (%d):", tostring(s.title), #rows)
     for _, r in ipairs(rows) do
-      local line = string.format("  [%s] %s", tostring(r.level), tostring(r.name))
-      if r.yards then line = line .. " — " .. math.floor(r.yards + 0.5) .. " yd" end
-      if r.soon then line = line .. " (soon)" end
-      if r.state == "complete" then line = line .. " (ready)" end
+      local name = r.name and gameName("quest", r.questID, r.name)
+      local line = string.format("  [%s] %s", tostring(r.level), tostring(name))
+      if r.yards then line = line .. " — " .. Locale.format("%d yd", math.floor(r.yards + 0.5)) end
+      if r.soon then line = line .. " " .. L["(soon)"] end
+      if r.state == "complete" then line = line .. " " .. L["(ready)"] end
       lines[#lines + 1] = line
     end
   end

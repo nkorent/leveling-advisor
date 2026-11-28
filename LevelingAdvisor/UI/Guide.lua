@@ -26,13 +26,14 @@ local _, ns = ...; ns.UI = ns.UI or {}; ns.UI.Guide = ns.UI.Guide or {}
 -- Every client API is optional: a missing one never errors.
 local Guide = ns.UI.Guide
 local call = ns.Util.call
+local L, Locale = ns.L, ns.Locale
 
 Guide.MAX_ASKS = 2 -- results asked for one target, so a disagreement never loops
 -- Seconds after these events in which SUPER_TRACKING_CHANGED is the game's own
 -- auto-tracking, not the player's choice.
 Guide.AUTO_TRACK_S = { QUEST_ACCEPTED = 2, QUEST_TURNED_IN = 2, QUEST_REMOVED = 2, PLAYER_ENTERING_WORLD = 5 }
 
-local WHAT = { pickup = "pick up", objective = "objectives", turnin = "turn in" }
+local WHAT = { pickup = L["pick up"], objective = L["objectives"], turnin = L["turn in"] }
 
 local listeners = {}
 local lastKey -- the target set last (per session: a reload sets it again unless the player reached it)
@@ -110,7 +111,7 @@ local function setPaused(on, why)
   if on then
     pending, pendingForce = false, false
     setSpot(nil)
-    ns.Util.say("guide paused — click Resume guide to continue.")
+    ns.Util.say(Locale.format("guide paused — click %s to continue.", L["Resume guide"]))
   end
   notify("paused")
 end
@@ -287,25 +288,29 @@ end
 
 -- "Guide: On", "Guide: Paused" or "Guide: Off" (the book's toggle and the minimap menu).
 function Guide.label()
-  if not Guide.enabled() then return "Guide: Off" end
-  return Guide.paused() and "Guide: Paused" or "Guide: On"
+  if not Guide.enabled() then return L["Guide: Off"] end
+  return Guide.paused() and L["Guide: Paused"] or L["Guide: On"]
 end
 
 ---------------------------------------------------------------------------
 -- Text for /advisor guide and /advisor debug.
 ---------------------------------------------------------------------------
 function Guide.describe()
-  if not Guide.enabled() then return "Guide: off. Type /advisor guide on to turn it on." end
+  if not Guide.enabled() then return Locale.format("Guide: off. Type %s to turn it on.", "/advisor guide on") end
   if Guide.paused() then
     local s = saved(false) or {}
-    local why = { removed = "you removed its waypoint", tracking = "you are tracking a quest" }
-    return "Guide: paused — " .. (why[s.why] or "another waypoint was set")
-      .. ". Type /advisor guide resume to continue."
+    local resume = "/advisor guide resume"
+    if s.why == "removed" then
+      return Locale.format("Guide: paused — you removed its waypoint. Type %s to continue.", resume)
+    elseif s.why == "tracking" then
+      return Locale.format("Guide: paused — you are tracking a quest. Type %s to continue.", resume)
+    end
+    return Locale.format("Guide: paused — another waypoint was set. Type %s to continue.", resume)
   end
   local t = Guide.target()
-  if not t then return "Guide: on — no next step right now." end
-  local zone = ns.UI.QuestInfo.zoneName(ns.Advisor.db, t.mapID) or ("map " .. tostring(t.mapID))
-  return string.format("Guide: on — next: %s (%s), %s %s.", tostring(t.label),
+  if not t then return L["Guide: on — no next step right now."] end
+  local zone = ns.UI.QuestInfo.zoneName(ns.Advisor.db, t.mapID) or Locale.format("map %s", tostring(t.mapID))
+  return Locale.format("Guide: on — next: %s (%s), %s %s.", tostring(t.label),
     WHAT[t.kind] or tostring(t.kind), zone, ns.UI.Style.coords(t.x, t.y))
 end
 

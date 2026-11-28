@@ -1,13 +1,25 @@
 local _, ns = ...; ns.UI = ns.UI or {}; ns.UI.Model = ns.UI.Model or {}
 local Model = ns.UI.Model
 local Style = ns.UI.Style
+local L, Locale = ns.L, ns.Locale
 
--- Pure view models for the book. No widgets, no client calls.
+-- Pure view models for the book. No widgets, no client calls but the names: quest,
+-- NPC and zone names are the client's (UI/Names.lua through Util.name and QuestInfo),
+-- the data's until the game has them; on an English client always the data's.
+local gameName = ns.Util.name
 
 local function statsLine(questCount, xp, chains)
-  local s = Style.plural(questCount or 0, "quest") .. " for you · ~" .. Style.number(xp or 0) .. " XP"
-  if (chains or 0) > 0 then s = s .. " · " .. Style.plural(chains, "chain") end
+  local s = Locale.plural(questCount or 0, "%d quests for you") .. " · " .. Locale.format("~%s XP", Style.number(xp or 0))
+  if (chains or 0) > 0 then s = s .. " · " .. Locale.plural(chains, "%d chains") end
   return s
+end
+
+-- A zone card's reason. One that names a transport to the zone ("Alternative — boat to
+-- <zone>") names it in the client's language.
+local function zoneReason(z, name)
+  local ZS = ns.ZoneScore
+  if type(ZS) == "table" and type(ZS.reasonNamed) == "function" then return ZS.reasonNamed(z, name) end
+  return z.reason
 end
 
 -- The character line, up to three zone cards and the dungeon card of the main
@@ -16,7 +28,7 @@ end
 function Model.left(rec, state, db, info)
   rec, state, info = rec or {}, state or {}, info or {}
   local zone = db and db:zone(state.mapID)
-  local zoneName = type(zone) == "table" and zone.name or info.zoneName
+  local zoneName = type(zone) == "table" and zone.name and gameName("zone", state.mapID, zone.name) or info.zoneName
 
   local who = {}
   if info.name then who[#who + 1] = info.name end
@@ -27,24 +39,25 @@ function Model.left(rec, state, db, info)
   if zoneName then who[#who + 1] = zoneName end
 
   local xp, xpMax = tonumber(state.xp) or 0, tonumber(state.xpMax) or 0
-  local right = "Level " .. tostring(state.level or "?")
-  if xpMax > 0 then right = right .. " · " .. math.floor(xp / xpMax * 100) .. "%" end
+  local right = Locale.format("Level %s", tostring(state.level or "?"))
+  if xpMax > 0 then right = right .. " · " .. Locale.format("%d%%", math.floor(xp / xpMax * 100)) end
 
   local left = {
     char = { left = table.concat(who, " · "), right = right, xp = xp, xpMax = xpMax, rested = tonumber(info.rested) or 0 },
     zones = {},
   }
   for i, z in ipairs(rec.zones or {}) do
+    local name = gameName("zone", z.mapID, z.name)
     left.zones[i] = {
-      mapID = z.mapID, name = z.name, levels = Style.levels(z.minLevel, z.maxLevel),
-      stats = statsLine(z.questCount, z.xp, z.chains), reason = z.reason, isHere = z.isHere and true or false,
+      mapID = z.mapID, name = name, levels = Style.levels(z.minLevel, z.maxLevel),
+      stats = statsLine(z.questCount, z.xp, z.chains), reason = zoneReason(z, name), isHere = z.isHere and true or false,
     }
   end
   local d = rec.dungeon
   if d then
     left.dungeon = {
       key = d.key, name = d.name, levels = Style.levels(d.minLevel, d.maxLevel),
-      group = Style.number(d.groupSize or 5) .. " players",
+      group = Locale.plural(d.groupSize or 5, "%d players"),
       stats = statsLine(d.questCount, d.xp, 0), reason = d.reason,
       artMapID = d.entrance and d.entrance.mapID,
     }
@@ -52,7 +65,7 @@ function Model.left(rec, state, db, info)
   return left
 end
 
-local EMPTY_TEXT = "Nothing to do right here. Pick one of the recommended zones."
+local EMPTY_TEXT = L["Nothing to do right here. Pick one of the recommended zones."]
 
 -- The right page's list elements: a header per section, then its quest rows
 -- unless the section is collapsed (`collapsed[key]`). The Later section is the other way
@@ -82,10 +95,16 @@ end
 ---------------------------------------------------------------------------
 -- The zone route (page left of the zone view).
 ---------------------------------------------------------------------------
-local WHAT = { pickup = "pick up", objective = "objectives", turnin = "turn in" }
-local DROPPED = "no longer available"
+local WHAT = { pickup = L["pick up"], objective = L["objectives"], turnin = L["turn in"] }
+local DROPPED = L["no longer available"]
 local KIND_ORDER = { "pickup", "objective", "turnin" }
-local SUB_PARTS = { { "pickup", "Pick up" }, { "objective", "Objectives" }, { "turnin", "Turn in" } }
+
+-- "Pick up 2" and the like: one part of a step's line.
+local function subPart(kind, n)
+  if kind == "pickup" then return Locale.format("Pick up %d", n) end
+  if kind == "objective" then return Locale.format("Objectives %d", n) end
+  return Locale.format("Turn in %d", n)
+end
 
 local function actionDone(id, kind, state)
   local A = ns.Advisor
@@ -126,18 +145,18 @@ local function stepTitle(step, db, zoneName)
   end
   if npcName then return npcName end
   if (step.counts and (step.counts.pickup or 0) + (step.counts.turnin or 0) or 0) == 0 then
-    return "Objectives near " .. coords
+    return Locale.format("Objectives near %s", coords)
   end
   return zoneName .. " " .. coords
 end
 
 local function stepSub(step)
   local parts = {}
-  for _, p in ipairs(SUB_PARTS) do
-    local n = step.counts and step.counts[p[1]] or 0
-    if n > 0 then parts[#parts + 1] = p[2] .. " " .. n end
+  for _, kind in ipairs(KIND_ORDER) do
+    local n = step.counts and step.counts[kind] or 0
+    if n > 0 then parts[#parts + 1] = subPart(kind, n) end
   end
-  if (step.xp or 0) > 0 then parts[#parts + 1] = "~" .. Style.number(step.xp) .. " XP" end
+  if (step.xp or 0) > 0 then parts[#parts + 1] = Locale.format("~%s XP", Style.number(step.xp)) end
   return table.concat(parts, " · ")
 end
 
@@ -152,7 +171,7 @@ function Model.route(plan, state, db, selectedID)
   if type(plan) ~= "table" then return nil end
   state = state or {}
   local zone = db and db:zone(plan.mapID)
-  local zoneName = type(zone) == "table" and zone.name or "Zone"
+  local zoneName = type(zone) == "table" and zone.name and gameName("zone", plan.mapID, zone.name) or L["Zone"]
   local out = { steps = {} }
   local leftQuests = {}
   local current
@@ -164,7 +183,8 @@ function Model.route(plan, state, db, selectedID)
       local line = byID[id]
       if not line then
         local q = db and db:quest(id)
-        line = { questID = id, name = type(q) == "table" and q.name or ("Quest " .. tostring(id)),
+        line = { questID = id, name = type(q) == "table" and q.name and gameName("quest", id, q.name)
+            or Locale.format("Quest %s", tostring(id)),
           kinds = {}, state = liveState(id, state, db), done = true, selected = id == selectedID,
           dropped = questDropped(db, id, state) }
         byID[id] = line
@@ -199,13 +219,13 @@ function Model.route(plan, state, db, selectedID)
   for _ in pairs(leftQuests) do n = n + 1 end
   local levels = type(zone) == "table" and zone.minLevel and zone.maxLevel
     and Style.levels(zone.minLevel, zone.maxLevel) or nil
-  out.header = zoneName .. (levels and (" · " .. levels) or "") .. " · " .. Style.plural(n, "quest") .. " left"
+  out.header = zoneName .. (levels and (" · " .. levels) or "") .. " · " .. Locale.plural(n, "%d quests left")
   if #out.steps == 0 then
-    out.progress = "Nothing to do here right now."
+    out.progress = L["Nothing to do here right now."]
   elseif current then
-    out.progress = "Your route · step " .. current .. " of " .. #out.steps
+    out.progress = Locale.format("Your route · step %d of %d", current, #out.steps)
   else
-    out.progress = "Your route is done."
+    out.progress = L["Your route is done."]
   end
   return out
 end
@@ -222,15 +242,16 @@ function Model.dungeon(d, state, db)
   local current
   for i, p in ipairs(d.pickups or {}) do
     local q = db and db:quest(p.questID)
-    local name = type(q) == "table" and q.name or ("Quest " .. tostring(p.questID))
+    local name = type(q) == "table" and q.name and gameName("quest", p.questID, q.name)
+      or Locale.format("Quest %s", tostring(p.questID))
     local zone = QI.zoneName(db, p.mapID)
     local isDone = actionDone(p.questID, "pickup", state)
     local sub
     if isDone then
-      sub = "In your quest log"
+      sub = L["In your quest log"]
       done = done + 1
     else
-      sub = type(q) == "table" and QI.npcName(db, q.giver) or "Not picked up yet"
+      sub = type(q) == "table" and QI.npcName(db, q.giver) or L["Not picked up yet"]
     end
     if not isDone and not current then current = i end
     steps[i] = { index = i, title = zone and (zone .. " — " .. name) or name, sub = sub, done = isDone,
@@ -241,23 +262,23 @@ function Model.dungeon(d, state, db)
   end
   local e = d.entrance or {}
   local known = e.mapID ~= nil and type(e.x) == "number" and type(e.y) == "number"
-  local coords = known and Style.coords(e.x, e.y) or "Entrance unknown"
+  local coords = known and Style.coords(e.x, e.y) or L["Entrance unknown"]
   local zoneName = known and QI.zoneName(db, e.mapID) or nil
   local place = known and { mapID = e.mapID, x = e.x, y = e.y } or nil
   local n = #steps + 1
-  steps[n] = { index = n, title = "Dungeon entrance" .. (zoneName and (" — " .. zoneName) or ""),
+  steps[n] = { index = n, title = L["Dungeon entrance"] .. (zoneName and (" — " .. zoneName) or ""),
     sub = coords, done = false, current = current == nil, entrance = true, quests = {}, place = place }
   if current then steps[current].current = true end
 
   local entry = db and db:dungeon(d.key)
   return {
     title = d.name,
-    header = "Before You Go · pick these up first",
-    progress = done .. " of " .. #(d.pickups or {}) .. " done",
+    header = L["Before You Go · pick these up first"],
+    progress = Locale.format("%d of %d done", done, #(d.pickups or {})),
     steps = steps,
     info = {
-      meta = "Level " .. Style.levels(d.minLevel, d.maxLevel) .. " · " .. Style.plural(d.groupSize or 5, "player")
-        .. " · " .. Style.plural(d.questCount or 0, "quest") .. " · ~" .. Style.number(d.xp or 0) .. " XP from quests",
+      meta = Locale.format("Level %s@@a level range, 22–28", Style.levels(d.minLevel, d.maxLevel)) .. " · " .. Locale.plural(d.groupSize or 5, "%d players")
+        .. " · " .. Locale.plural(d.questCount or 0, "%d quests") .. " · " .. Locale.format("~%s XP from quests", Style.number(d.xp or 0)),
       why = d.reason,
       entrance = (zoneName and (zoneName .. " ") or "") .. coords,
       place = place,

@@ -10,6 +10,8 @@ local MapPins = {}
 ns.MapPins = MapPins
 
 local call, method = ns.Util.call, ns.Util.method
+local gameName = ns.Util.name -- the client's names (UI/Names.lua), else the data's
+local L, Locale = ns.L, ns.Locale
 
 local TEMPLATE = "LevelingAdvisorMapPinTemplate"
 local LEVEL_TYPE = "PIN_FRAME_LEVEL_AREA_POI"
@@ -67,12 +69,19 @@ local function giverName(db, place)
   return type(npc) == "table" and npc[1] or nil
 end
 
--- kind: "pickup" or "turnin", what the player does with the quest at this pin.
+-- The NPC's ID when an NPC is at the place: the tooltip shows its name in the
+-- client's language.
+local function giverID(place)
+  return place and place.kind == 1 and place.id or nil
+end
+
+-- kind: "pickup" or "turnin", what the player does with the quest at this pin. The
+-- names are the data's; the tooltip shows the client's (quest id, giverID).
 local function questEntry(db, row, section, place, kind)
   return {
     id = row.questID, name = row.name, level = row.level, color = row.color,
     section = section.title, sectionKey = section.key, xp = row.xp, kind = kind,
-    giverName = giverName(db, place),
+    giverName = giverName(db, place), giverID = giverID(place),
   }
 end
 
@@ -120,8 +129,8 @@ local function routeEntry(db, q, mapID, place, state, kind)
   end
   return {
     id = q.id, name = q.name, level = q.level, color = color,
-    section = type(z) == "table" and z.name or "This zone", sectionKey = "route",
-    xp = q.xp, kind = kind, giverName = giverName(db, place),
+    section = type(z) == "table" and gameName("zone", mapID, z.name) or L["This zone"], sectionKey = "route",
+    xp = q.xp, kind = kind, giverName = giverName(db, place), giverID = giverID(place),
   }
 end
 
@@ -231,7 +240,7 @@ end
 -- on its own map even when pinsAll is off, and only when the client
 -- could not set a waypoint (the game's super-track pinpoint marks it otherwise).
 local focus
-local FOCUS_SECTION = "Shown on map"
+local FOCUS_SECTION = L["Shown on map"]
 
 -- The focus goes once its quest is done, or (for a pickup) accepted.
 local function focusStale(state)
@@ -289,19 +298,19 @@ end
 
 local function mapName(mapID)
   local z = method(ns.Advisor and ns.Advisor.db, "zone", mapID)
-  if type(z) == "table" and z.name then return z.name end
+  if type(z) == "table" and z.name then return gameName("zone", mapID, z.name) end
   local info = type(C_Map) == "table" and call(C_Map.GetMapInfo, mapID)
   if type(info) == "table" and info.name then return info.name end
-  return "map " .. tostring(mapID)
+  return Locale.format("map %s", tostring(mapID))
 end
 
 -- The /advisor pins line.
 function MapPins.describe()
   local last = ns.Advisor and ns.Advisor.last
-  if not (last and last.rec) then return "No recommendation yet: type /advisor first" end
+  if not (last and last.rec) then return Locale.format("No recommendation yet: type %s first", "/advisor") end
   local id = currentMapID()
-  if not id then return "No map to count pins on." end
-  return string.format("Pins on map %s (%s): %d", mapName(id), tostring(id), #MapPins.model(id))
+  if not id then return L["No map to count pins on."] end
+  return Locale.format("Pins on map %s (%s): %d", mapName(id), tostring(id), #MapPins.model(id))
 end
 
 ---------------------------------------------------------------------------
@@ -484,13 +493,15 @@ local function markApi()
 end
 
 -- The NPC a Shift+click on the pin marks, or nil: no Mark, an object, an NPC
--- without a known name, a pin that names no one, or a name the macro refuses.
+-- without a known name (on a non-English client: until the client knows it), a
+-- pin that names no one, or a name the macro refuses. The name is the client's.
 local function markName(entry)
   local M = markApi()
   local who = type(entry) == "table" and entry.who or nil
   if not (M and type(who) == "table" and who.kind == 1) then return nil end
-  if not M.markable(who.name) then return nil end
-  return who.name
+  local name = gameName("npc", who.id, who.name)
+  if not M.markable(name, who.id) then return nil end
+  return name
 end
 
 -- The hover look: the shield grows and glows.
@@ -522,13 +533,15 @@ function Pin:LAShowTooltip(owner)
   tip:AddLine("Leveling Advisor")
   for _, q in ipairs(entry.quests) do
     local c = COLORS[q.color] or COLORS.yellow
-    tip:AddDoubleLine("[" .. tostring(q.level or "?") .. "] " .. tostring(q.name), q.section or "",
+    local title = q.id ~= nil and gameName("quest", q.id, q.name) or q.name
+    tip:AddDoubleLine("[" .. tostring(q.level or "?") .. "] " .. tostring(title), q.section or "",
       c[1], c[2], c[3], GREY_TEXT[1], GREY_TEXT[2], GREY_TEXT[3])
-    local detail = "~" .. tostring(math.floor((q.xp or 0) + 0.5)) .. " XP"
-    if q.giverName then detail = detail .. " \194\183 " .. q.giverName end
+    local detail = Locale.format("~%s XP", tostring(math.floor((q.xp or 0) + 0.5)))
+    local giver = q.giverID ~= nil and gameName("npc", q.giverID, q.giverName) or q.giverName
+    if giver then detail = detail .. " \194\183 " .. giver end
     tip:AddLine(detail, LIGHT_TEXT[1], LIGHT_TEXT[2], LIGHT_TEXT[3])
   end
-  tip:AddLine("Click: set waypoint", GREY_TEXT[1], GREY_TEXT[2], GREY_TEXT[3])
+  tip:AddLine(L["Click: set waypoint"], GREY_TEXT[1], GREY_TEXT[2], GREY_TEXT[3])
   local name = markName(entry)
   if name then tip:AddLine(markApi().tooltipLine(name)) end
   tip:Show()
@@ -557,12 +570,36 @@ local function markHandlers(pin, entry)
   }
 end
 
+-- The pin's NPC, asked for while the mouse is on it: a name the game has not cached
+-- yet arrives by itself (Names.prefetch), and the tooltip follows (onNames below).
+local function prefetch(entry)
+  local who = type(entry) == "table" and entry.who or nil
+  if type(who) == "table" and who.kind == 1 then ns.Util.prefetchName("npc", who.id) end
+end
+
 function Pin:LAOnEnter()
   hoverPin = self
   lift(self)
+  prefetch(self.entry)
   self:LAShowTooltip(self)
   local name = markName(self.entry)
   if name then markApi().shiftEnter(self, name, markHandlers(self, self.entry)) end
+end
+
+-- A name arrived in the client's language: the tooltip of the pin under the mouse shows
+-- it, and a pin whose NPC the client now knows gets its Shift+click line and, with Shift
+-- held, its cover, all without leaving the pin.
+local function onNames()
+  local pin = hoverPin
+  if not (pin and pin.entry and GameTooltip) then return end
+  if method(GameTooltip, "GetOwner") ~= pin or not method(GameTooltip, "IsShown") then return end
+  pin:LAShowTooltip(pin)
+  local M, name = markApi(), markName(pin.entry)
+  if name and not M.covering(pin) then M.shiftEnter(pin, name, markHandlers(pin, pin.entry)) end
+end
+
+if type(ns.UI) == "table" and type(ns.UI.Names) == "table" then
+  ns.UI.Names.onChange(onNames)
 end
 
 -- A tooltip the cover owns stays: the cover came up under the mouse.
@@ -821,7 +858,7 @@ function MapPins.setWaypoint(entry, opts)
   end
   if not ok then
     ours = previous
-    if not quiet then ns.Util.say("Waypoints are not available on this client.") end
+    if not quiet then ns.Util.say(L["Waypoints are not available on this client."]) end
     return false
   end
   ourTask = entry.task
@@ -830,8 +867,9 @@ function MapPins.setWaypoint(entry, opts)
   notifyListeners()
   if quiet then return true end
   local first = entry.quests[1]
-  ns.Util.say(string.format("Waypoint set: %s (%s %.1f, %.1f)",
-    tostring(first and first.name), mapName(entry.mapID), entry.x, entry.y))
+  local title = first and (first.id ~= nil and gameName("quest", first.id, first.name) or first.name)
+  ns.Util.say(Locale.format("Waypoint set: %s (%s %.1f, %.1f)",
+    tostring(title), mapName(entry.mapID), entry.x, entry.y))
   return true
 end
 

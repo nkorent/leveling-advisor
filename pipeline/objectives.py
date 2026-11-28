@@ -1,6 +1,6 @@
 """Quest objectives: Contract A field 26 and the objective index of each field 13 point.
 
-Each objective is ``{"kind", "id", "name", "count", "from", "from_kind", "from_more"}``:
+Each objective is ``{"kind", "id", "name", "count", "from", "from_ids", "from_kind", "from_more"}``:
   kind       "npc" (kill or talk), "object", "item" or "other" (an event or area); the emitter
              encodes them 1-4
   id         the NPC, object or item id, or None
@@ -10,6 +10,8 @@ Each objective is ``{"kind", "id", "name", "count", "from", "from_kind", "from_m
   count      how many, from the objective text by ``count_in_text`` (never guessed), or None
   from       for an item: up to FROM_LIMIT names of the NPCs it drops from (or, without NPC sources,
              the objects it is found in), most relevant first; else None
+  from_ids   the first id of each ``from`` name, parallel to it (the ranked one when two NPCs share a
+             name); None without ``from``
   from_kind  "npc" | "object" (which of the two ``from`` names), or None
   from_more  True when the item has more distinct source names than ``from`` shows
 
@@ -244,9 +246,10 @@ def rows_from_ids(z: dict) -> list[dict]:
     return out
 
 
-def _sources(item: dict, names: Names, point_names: set, maps) -> tuple[list[str], str | None, bool]:
-    """(from, from_kind, from_more) of an item: its NPC sources, else its object sources; names that
-    are points of the quest first, then those spawning on the quest's maps, then by id; distinct."""
+def _sources(item: dict, names: Names, point_names: set, maps) -> tuple[list[str], list[int], str | None, bool]:
+    """(from, from_ids, from_kind, from_more) of an item: its NPC sources, else its object sources; names
+    that are points of the quest first, then those spawning on the quest's maps, then by id; distinct
+    names, each with the first id that ranks for it (``from_ids`` runs parallel to ``from``)."""
     for kind, ids, table, spawns in (("npc", item.get("npc_drops"), names.npcs, names.npc_spawns),
                                      ("object", item.get("object_drops"), names.objects, names.object_spawns)):
         rows = [(i, table[i]) for i in sorted(set(ids or ())) if table.get(i)]
@@ -257,9 +260,12 @@ def _sources(item: dict, names: Names, point_names: set, maps) -> tuple[list[str
             ident, name = row
             here = any(s.get("map_id") in maps for s in spawns.get(ident) or ())
             return (norm_text(name) not in point_names, not here, ident)
-        ordered = list(dict.fromkeys(name for _i, name in sorted(rows, key=rank)))
-        return ordered[:FROM_LIMIT], kind, len(ordered) > FROM_LIMIT
-    return [], None, False
+        first = {}
+        for ident, name in sorted(rows, key=rank):
+            first.setdefault(name, ident)
+        ordered = list(first)
+        return ordered[:FROM_LIMIT], [first[n] for n in ordered[:FROM_LIMIT]], kind, len(ordered) > FROM_LIMIT
+    return [], [], None, False
 
 
 def _entry(kind, ident, name, aliases, sources=()) -> dict:
@@ -349,8 +355,9 @@ def build_objectives(rows, points, text: str | None, names: Names, maps=()) -> t
     for e in entries:
         others = [a for o in entries if o is not e for a in o["aliases"]]
         item = names.items.get(e["id"]) if e["kind"] == "item" and e["id"] is not None else None
-        sources, from_kind, more = _sources(item, names, point_names, maps) if item else ([], None, False)
+        sources, from_ids, from_kind, more = (_sources(item, names, point_names, maps) if item
+                                              else ([], [], None, False))
         objectives.append({"kind": e["kind"], "id": e["id"], "name": e["name"],
                            "count": count_in_text(text, e["aliases"], exclude=others),
-                           "from": sources or None, "from_kind": from_kind, "from_more": more})
+                           "from": sources or None, "from_ids": from_ids or None, "from_kind": from_kind, "from_more": more})
     return objectives, [_index(p.get("name"), entries) for p in points]

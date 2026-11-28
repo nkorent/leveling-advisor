@@ -12,7 +12,7 @@ local ADDON = "LevelingAdvisor"
 local DIR = ADDON
 
 local FILES = {
-  "Core/DB.lua", "Engine/Tuning.lua", "Engine/Difficulty.lua", "Engine/XP.lua",
+  "Core/Locale.lua", "Core/DB.lua", "Engine/Tuning.lua", "Engine/Difficulty.lua", "Engine/XP.lua",
   "Engine/Geo.lua", "Engine/Eligibility.lua", "Engine/Unlock.lua", "Engine/Hubs.lua",
   "Engine/Travel.lua", "Engine/Candidates.lua", "Engine/ZoneScore.lua",
   "Engine/Sections.lua", "Engine/Dungeons.lua", "Engine/Route.lua",

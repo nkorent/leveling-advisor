@@ -133,10 +133,14 @@ def _objective_point(p: dict) -> list:
 
 
 def _objective(ob: dict) -> list:
-    """Merged objective -> {kind, id, name, count, from, fromKind, fromMore} (field 26)."""
-    return [_enum(OBJECTIVE_KIND, ob.get("kind"), "objective kind"), ob.get("id"), ob.get("name"), ob.get("count"),
+    """Merged objective -> {kind, id, name, count, from, fromKind, fromMore, fromIds} (field 26); the 8th
+    element, fromIds (parallel to from), is there only when the objective has source ids."""
+    row = [_enum(OBJECTIVE_KIND, ob.get("kind"), "objective kind"), ob.get("id"), ob.get("name"), ob.get("count"),
             list(ob.get("from") or []) or None, _enum(SOURCE_KIND, ob.get("from_kind"), "objective source kind"),
             True if ob.get("from_more") else None]
+    if ob.get("from_ids"):
+        row.append(list(ob["from_ids"]))
+    return row
 
 
 def _pairs(entries, a: str, b: str) -> list | None:

@@ -3,6 +3,8 @@ local _, ns = ...
 local Settings_ = {}
 ns.Settings = Settings_
 
+local L, Locale = ns.L, ns.Locale
+
 local PANEL_NAME = "Leveling Advisor"
 
 -- markerIcon: the raid target marker that Shift+click puts on an NPC (1 Star .. 8 Skull; 7 Cross).
@@ -15,14 +17,14 @@ Settings_.DEFAULTS = { elite = true, dungeons = true, pinsAll = true, recorder =
 Settings_.PER_CHARACTER = { guide = true }
 
 local OPTIONS = {
-  { key = "elite", label = "Include elite and group quests" },
-  { key = "dungeons", label = "Recommend dungeons and their quests" },
-  { key = "pinsAll", label = "Show pins for all recommended quest givers" },
-  { key = "recorder", label = "Record quest data (local only)" },
-  { key = "minimap", label = "Show minimap button" },
-  { key = "giverRibbon", label = "Mark recommended quests at quest givers" },
-  { key = "guide", label = "Guide: set a waypoint to the next step automatically" },
-  { key = "taskBox", label = "Show what to do at the waypoint" },
+  { key = "elite", label = L["Include elite and group quests"] },
+  { key = "dungeons", label = L["Recommend dungeons and their quests"] },
+  { key = "pinsAll", label = L["Show pins for all recommended quest givers"] },
+  { key = "recorder", label = L["Record quest data (local only)"] },
+  { key = "minimap", label = L["Show minimap button"] },
+  { key = "giverRibbon", label = L["Mark recommended quests at quest givers"] },
+  { key = "guide", label = L["Guide: set a waypoint to the next step automatically"] },
+  { key = "taskBox", label = L["Show what to do at the waypoint"] },
 }
 
 local listeners = {}
@@ -68,11 +70,10 @@ end
 
 function Settings_.aboutLine()
   local meta = ns.Data and ns.Data.meta
-  local game = (meta and meta.gameData) or "not built"
-  return "Leveling Advisor " .. tostring(ns.VERSION)
-    .. " — GPL-3.0 — data: QuestieDB Forever (GPL-3.0), outof.games, OpenMap (MIT), an in-game census"
-    .. " of map sizes and your own recorder. Game data "
-    .. game .. "."
+  local game = meta and meta.gameData
+  return Locale.format("Leveling Advisor %s — GPL-3.0 — data: QuestieDB Forever (GPL-3.0), outof.games, OpenMap (MIT), an in-game census of map sizes and your own recorder.",
+    tostring(ns.VERSION)) .. " "
+    .. (game and Locale.format("Game data %s.", tostring(game)) or L["Game data not built."])
 end
 
 local function addCheckbox(frame, index, opt)
@@ -100,7 +101,7 @@ local function addMarkerRow(frame, top)
   if type(Mark) ~= "table" or type(Mark.icon) ~= "function" then return nil, 0 end
   local label = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
   label:SetPoint("TOPLEFT", frame, "TOPLEFT", 20, top)
-  label:SetText("Marker for Shift+click")
+  label:SetText(L["Marker for Shift+click"])
   local row = { buttons = {} }
   -- behind the chosen icon, a little larger: a gold frame around it
   row.highlight = frame:CreateTexture(nil, "BACKGROUND")

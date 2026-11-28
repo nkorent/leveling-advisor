@@ -30,7 +30,7 @@ describe("TOC", function()
     local got = {}
     for _, f in ipairs(files) do
       local p = f:gsub("\\", "/")
-      if p:match("^Engine/") or p == "Core/DB.lua" then got[#got + 1] = p end
+      if p:match("^Engine/") or p == "Core/DB.lua" or p == "Core/Locale.lua" then got[#got + 1] = p end
     end
     assert.same(engineFiles(), got)
   end)
@@ -49,7 +49,7 @@ describe("TOC", function()
       local n = f:match("^Core\\(.+)%.lua$")
       if n and n ~= "DB" then got[#got + 1] = n end
     end
-    assert.same({ "Util", "Init", "Settings", "Adapter", "Recorder", "Scheduler", "Export", "Advisor", "Slash" }, got)
+    assert.same({ "Locale", "Util", "Init", "Settings", "Adapter", "Recorder", "Scheduler", "Export", "Advisor", "Slash" }, got)
   end)
 
   it("files exist", function()

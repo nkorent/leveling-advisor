@@ -3,6 +3,7 @@ local QuestRow = ns.UI.QuestRow
 local UI = ns.UI
 local Style, List, QuestInfo = UI.Style, UI.List, UI.QuestInfo
 local method = ns.Util.method
+local L, Locale = ns.L, ns.Locale
 
 -- One quest row of the book's lists (44 px): marker, level, title, tags, sub line
 -- and the Show on Map button.
@@ -23,7 +24,7 @@ local CHAIN_READY = { 0.18, 0.42, 0.12 }   -- chain ready: green
 local CHAIN_GREY = { 0.45, 0.45, 0.45 }    -- blocked path: grey, never the ready green
 local CHAIN_COUNT = { 0.62, 0.12, 0.09 }
 local CHAIN_BLOCKED = { 1, 0.2, 0.2 }
-local NOT_AVAILABLE = "Not available to your character"
+local NOT_AVAILABLE = L["Not available to your character"]
 
 -- The chain badge: a link icon (a Frame, so it can show a tooltip) and, while earlier
 -- quests are left, their count.
@@ -53,14 +54,13 @@ function QuestRow.buildBadge(root)
     local path = b.path
     if not path or type(GameTooltip) ~= "table" then return end
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-    GameTooltip:SetText("Chain quest", 1, 1, 1)
+    GameTooltip:SetText(L["Chain quest"], 1, 1, 1)
     if path.blocked then
       GameTooltip:AddLine(NOT_AVAILABLE, CHAIN_BLOCKED[1], CHAIN_BLOCKED[2], CHAIN_BLOCKED[3])
     elseif path.remaining > 0 then
-      GameTooltip:AddLine(path.remaining .. (path.remaining == 1 and " earlier quest" or " earlier quests")
-        .. " to do first", 1, 1, 1)
+      GameTooltip:AddLine(Locale.plural(path.remaining, "%d earlier quests to do first"), 1, 1, 1)
     else
-      GameTooltip:AddLine("Earlier quests done", 1, 1, 1)
+      GameTooltip:AddLine(L["Earlier quests done"], 1, 1, 1)
     end
     GameTooltip:Show()
   end)
@@ -165,12 +165,14 @@ local function chainSub(db, path, row)
   if path.first then
     local step = path.steps[path.first]
     local zone = step and step.giver and QuestInfo.zoneName(db, step.giver.mapID)
-    return "Start: " .. ((step and step.name) or "Unknown quest") .. (zone and (" · " .. zone) or "")
+    local name = step and step.name and QuestInfo.questName(step.questID, step.name)
+    return (name and Locale.format("Start: %s", name) or L["Start: Unknown quest"]) .. (zone and (" · " .. zone) or "")
   end
   for _, s in ipairs(path.steps) do
     if s.status ~= "done" then
       if s.status == "unknown" and (s.reason == "stub" or s.reason == "missing") then
-        return "First: " .. (s.name or "Unknown quest") .. " · not in the advisor's data"
+        return (s.name and Locale.format("First: %s", QuestInfo.questName(s.questID, s.name)) or L["First: Unknown quest"])
+          .. " · " .. L["not in the advisor's data"]
       end
       break
     end
@@ -244,7 +246,7 @@ function QuestRow.render(frame, row, opts)
   local c = Style.DIFFICULTY[row.color] or Style.DIFFICULTY.yellow
   p.level:SetText(tostring(row.level or ""))
   Style.setTextColor(p.level, c[1], c[2], c[3])
-  p.title:SetText(row.name or "")
+  p.title:SetText(QuestInfo.questName(row.questID, row.name) or "")
   local A = ns.Advisor
   local q = A and A.db and method(A.db, "quest", row.questID)
   local path = opts.chain and A and A.db and A.last

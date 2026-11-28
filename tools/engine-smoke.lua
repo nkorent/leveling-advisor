@@ -2,8 +2,8 @@
 --   luajit tools/engine-smoke.lua [faction raceMask classFile classMask level mapID x y]
 -- With no arguments the player is the Night Elf Druid below; with arguments (all eight) it is
 -- that player, e.g.  luajit tools/engine-smoke.lua Horde 16 ROGUE 8 1 1420 30.8 66.2
--- Loads the Data\, Core\DB.lua and Engine\ files listed in LevelingAdvisor.toc, in TOC
--- order, the way the client does, chunk("LevelingAdvisor", ns), builds
+-- Loads the Data\, Core\Locale.lua, Core\DB.lua and Engine\ files listed in LevelingAdvisor.toc,
+-- in TOC order, the way the client does, chunk("LevelingAdvisor", ns), builds
 -- ns.DB.new(ns.Data), runs ns.Engine.compute for one fixed player and prints the zones,
 -- each section's title and row count, and its first 3 rows.
 -- Exits non-zero on any Lua error.
@@ -12,15 +12,18 @@ local ROOT = ((arg and arg[0]) or ""):match("^(.*)/tools/[^/]*$") or "."
 local DIR = ROOT .. "/" .. ADDON
 
 -- Data, then Core/DB.lua and the Engine files, as the TOC lists them (so the list cannot drift).
+-- Core/Locale.lua (the engine's text) is loaded first and not counted.
 local function tocFiles()
   local f, err = io.open(DIR .. "/" .. ADDON .. ".toc", "r")
   if not f then error(err, 0) end
-  local data, engine = {}, {}
+  local data, engine, locale = {}, {}, {}
   for line in f:lines() do
     local path = line:gsub("\r$", ""):match("^%s*(.-)%s*$"):gsub("\\", "/")
     if path ~= "" and not path:match("^#") then
       if path:match("^Data/") then
         data[#data + 1] = path
+      elseif path == "Core/Locale.lua" then
+        locale[1] = path
       elseif path == "Core/DB.lua" or path:match("^Engine/") then
         engine[#engine + 1] = path
       end
@@ -30,7 +33,7 @@ local function tocFiles()
   if #data == 0 or engine[1] ~= "Core/DB.lua" or #engine < 2 then
     error("TOC does not list Data files, then Core\\DB.lua before the Engine files", 0)
   end
-  return data, engine
+  return data, engine, locale
 end
 
 local USAGE = "usage: luajit tools/engine-smoke.lua [faction raceMask classFile classMask level mapID x y]\n"
@@ -93,10 +96,10 @@ end
 local function main()
   local ns = {}
   local started = os.clock()
-  local DATA, ENGINE = tocFiles()
+  local DATA, ENGINE, LOCALE = tocFiles()
   print(string.format("files (from %s.toc): %d Data, %d engine (%s .. %s)", ADDON, #DATA, #ENGINE, ENGINE[1],
     ENGINE[#ENGINE]))
-  for _, list in ipairs({ DATA, ENGINE }) do
+  for _, list in ipairs({ LOCALE, DATA, ENGINE }) do
     for _, f in ipairs(list) do
       local chunk, err = loadfile(DIR .. "/" .. f)
       if not chunk then error(err, 0) end

@@ -8,13 +8,16 @@ local _, ns = ...
 local Sections = {}
 ns.Sections = Sections
 
+-- Core/Locale.lua loads first; without it (an engine-only load) the text is English.
+local L = ns.L or setmetatable({}, { __index = function(_, k) return k end })
+
 local TITLES = {
-  turnin = "Ready to Turn In",
-  here = "Right Here",
-  class = "Class Quests",
-  chains = "Continue Your Chains",
-  next = "For Your Next Zone",
-  later = "Later — too high for now",
+  turnin = L["Ready to Turn In"],
+  here = L["Right Here"],
+  class = L["Class Quests"],
+  chains = L["Continue Your Chains"],
+  next = L["For Your Next Zone"],
+  later = L["Later — too high for now"],
 }
 local DISPLAY_ORDER = { "turnin", "here", "class", "chains", "next", "later" }
 

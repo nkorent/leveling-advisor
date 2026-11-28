@@ -13,6 +13,7 @@
 -- else next to the map's close button. /advisor tab <dx> <dy> nudges it.
 local addonName, ns = ...; ns.UI = ns.UI or {}; ns.UI.QuestLogTab = ns.UI.QuestLogTab or {}
 local QuestLogTab = ns.UI.QuestLogTab
+local L, Locale = ns.L, ns.Locale
 
 -- QuestMapFrame is the quest log on this client; QuestLogFrame is only a
 -- fallback for a client without it (never both).
@@ -510,7 +511,7 @@ end
 local function showTooltip(self)
   GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
   GameTooltip:SetText("Leveling Advisor")
-  GameTooltip:AddLine("Open the leveling book", 1, 1, 1)
+  GameTooltip:AddLine(L["Open the leveling book"], 1, 1, 1)
   GameTooltip:Show()
 end
 
@@ -738,9 +739,9 @@ end
 local function mmTooltip(self)
   GameTooltip:SetOwner(self, "ANCHOR_LEFT")
   GameTooltip:SetText("Leveling Advisor")
-  GameTooltip:AddLine("Click: open the book", 0.7, 0.7, 0.7)
-  GameTooltip:AddLine("Right-click: guide and settings", 0.7, 0.7, 0.7)
-  GameTooltip:AddLine("Drag: move", 0.7, 0.7, 0.7)
+  GameTooltip:AddLine(L["Click: open the book"], 0.7, 0.7, 0.7)
+  GameTooltip:AddLine(L["Right-click: guide and settings"], 0.7, 0.7, 0.7)
+  GameTooltip:AddLine(L["Drag: move"], 0.7, 0.7, 0.7)
   GameTooltip:Show()
 end
 
@@ -819,7 +820,7 @@ end
 ns.UI.GiverRibbon = ns.UI.GiverRibbon or {}
 local Ribbon = ns.UI.GiverRibbon
 Ribbon.W, Ribbon.H = 260, 36
-Ribbon.TITLE = "Recommended — take it"
+Ribbon.TITLE = L["Recommended — take it"]
 Ribbon.GREEN = { 0.25, 0.75, 0.25 }
 local PARCHMENT_ATLAS, PARCHMENT_FILE = "QuestBG-Parchment", "Interface\\QuestFrame\\QuestBG"
 local ribbonFrame
@@ -841,7 +842,7 @@ end
 
 local function withXP(text, xp)
   if type(xp) == "number" and xp > 0 then
-    return text .. " · ~" .. ns.UI.Style.number(xp) .. " XP"
+    return text .. " · " .. Locale.format("~%s XP", ns.UI.Style.number(xp))
   end
   return text
 end
@@ -894,14 +895,14 @@ function Ribbon.reason(last, questID)
   for i, step in ipairs(plan and plan.steps or {}) do
     for _, a in ipairs(step.actions or {}) do
       if a[1] == questID and a[2] == "pickup" then
-        return withXP("Zone route step " .. i, estimate(db, questID, state))
+        return withXP(Locale.format("Zone route step %d", i), estimate(db, questID, state))
       end
     end
   end
   local d = rec.dungeon
   for _, p in ipairs(type(d) == "table" and d.pickups or {}) do
     if p.questID == questID then
-      return withXP(tostring(d.name) .. ": pick up before you go", estimate(db, questID, state))
+      return withXP(Locale.format("%s: pick up before you go", tostring(d.name)), estimate(db, questID, state))
     end
   end
   return nil

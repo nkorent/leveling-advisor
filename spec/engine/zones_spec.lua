@@ -430,4 +430,31 @@ describe("ZoneScore level fit", function()
     assert.is_true(lm.isHere)
     assert.equals("You are here — finish before you leave", lm.reason)
   end)
+
+  -- 0.6.0: the book names a transport's zone in the client's language; the engine stays English.
+  it("a transport to the zone carries its kind (reasonVia); reasonNamed puts another name in", function()
+    local zones = {
+      [1] = { name = "Here", links = {
+        { to = 3, kind = "boat", label = "boat to Wetlands" },
+        { to = 4, kind = "walk", label = "walk south" },
+        { to = 5, kind = "boat", label = "boat from Menethil" },
+      } },
+      [3] = { name = "Wetlands" }, [4] = { name = "South" }, [5] = { name = "Far" },
+    }
+    local stub = { zone = function(_, id) return zones[id] end }
+    local state = { mapID = 1, faction = "Alliance" }
+    local text, via = ZoneScore.reasonFor(stub, state, 3, false, 0, 1)
+    assert.same({ "Alternative — boat to Wetlands", "boat" }, { text, via })
+    -- only a transport to the zone by its name has a kind
+    assert.same({ "Next zone — walk south" }, { ZoneScore.reasonFor(stub, state, 4, false, 0, 1) })
+    assert.same({ "Alternative — boat from Menethil" }, { ZoneScore.reasonFor(stub, state, 5, false, 0, 1) })
+    local z = { name = "Wetlands", reason = text, reasonVia = via }
+    assert.equals("Alternative — boat to Feuchtgebiete", ZoneScore.reasonNamed(z, "Feuchtgebiete"))
+    assert.equals(text, ZoneScore.reasonNamed(z, "Wetlands"))
+    assert.equals("Next zone — walk south", ZoneScore.reasonNamed({ name = "South", reason = "Next zone — walk south" }, "Süden"))
+    for _, kind in ipairs({ "zeppelin", "tram", "portal", "flight" }) do
+      assert.equals("Alternative — " .. kind .. " to X", ZoneScore.transportReason(kind, "X"))
+    end
+    assert.is_nil(ZoneScore.transportReason("walk", "X"))
+  end)
 end)

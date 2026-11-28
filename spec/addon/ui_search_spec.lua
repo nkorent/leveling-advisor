@@ -46,6 +46,14 @@ describe("quest search", function()
     assert.equal('Showing 50 of 120 quests for "wolf"', ns.UI.Search.summary("wolf", 50, 120))
   end)
 
+  it("summary counts of 1,000 and more read as before", function()
+    local S = ns.UI.Search
+    -- the shown and total numbers of a cut list have always been ungrouped
+    assert.equal('Showing 50 of 1200 quests for "the"', S.summary("the", 50, 1200))
+    -- a full list's count is grouped like every other count
+    assert.equal('1,234 quests for "the"', S.summary("the", 1234, 1234))
+  end)
+
   it("summary texts", function()
     local S = ns.UI.Search
     assert.equal('No quests match "%".', S.summary("%", 0, 0))

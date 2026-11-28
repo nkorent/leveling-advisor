@@ -2,26 +2,28 @@ local _, ns = ...; ns.UI = ns.UI or {}; ns.UI.Menu = ns.UI.Menu or {}
 local Menu = ns.UI.Menu
 local method = ns.Util.method
 local say = ns.Util.say
+local L, Locale = ns.L, ns.Locale
 
 -- The quest right-click menu, Link to Chat and Ignore (spec 5.6).
 local function quest(db, questID)
   return db and method(db, "quest", questID)
 end
 
+-- The quest's title in the client's language, else the data's.
 local function questName(questID)
   local A = ns.Advisor
   local q = A and quest(A.db, questID)
-  return q and q.name or ("quest " .. tostring(questID))
+  return q and q.name and ns.Util.name("quest", questID, q.name) or Locale.format("quest %s", tostring(questID))
 end
 
 function Menu.entries(questID)
   local ignored = ns.chardb and ns.chardb.ignored and ns.chardb.ignored[questID]
   return {
-    { label = "Show on Map", action = "show" },
-    { label = "Link to Chat", action = "link" },
-    ignored and { label = "Stop Ignoring This Quest", action = "unignore" }
-      or { label = "Ignore This Quest", action = "ignore" },
-    { label = "Cancel", action = "cancel" },
+    { label = L["Show on Map"], action = "show" },
+    { label = L["Link to Chat"], action = "link" },
+    ignored and { label = L["Stop Ignoring This Quest"], action = "unignore" }
+      or { label = L["Ignore This Quest"], action = "ignore" },
+    { label = L["Cancel"], action = "cancel" },
   }
 end
 
@@ -30,7 +32,8 @@ function Menu.questLink(db, questID)
   if ok and type(link) == "string" and link ~= "" then return link end
   local q = quest(db, questID)
   if not q then return nil end
-  return string.format("|cffffff00|Hquest:%d:%s|h[%s]|h|r", questID, tostring(q.level or 0), tostring(q.name))
+  return string.format("|cffffff00|Hquest:%d:%s|h[%s]|h|r", questID, tostring(q.level or 0),
+    tostring(q.name and ns.Util.name("quest", questID, q.name)))
 end
 
 -- Tries each way to put the link in chat until one works and records the
@@ -83,18 +86,18 @@ function Menu.linkQuest(questID)
   elseif type(ChatFrame_OpenChat) == "function" then
     if ran("ChatFrame_OpenChat", function() ChatFrame_OpenChat(link) end) then return true end
   end
-  say("Quest link: " .. link)
+  say(Locale.format("Quest link: %s", link))
   return false
 end
 
 function Menu.ignore(questID)
   ns.Slash.setIgnored(questID, true)
-  say("Ignoring " .. questName(questID) .. ". Type /advisor unignore " .. questID .. " to undo.")
+  say(Locale.format("Ignoring %s. Type %s to undo.", questName(questID), "/advisor unignore " .. questID))
 end
 
 function Menu.unignore(questID)
   ns.Slash.setIgnored(questID, false)
-  say("No longer ignoring " .. questName(questID) .. ".")
+  say(Locale.format("No longer ignoring %s.", questName(questID)))
 end
 
 local ACTIONS = {
@@ -145,11 +148,11 @@ function Menu.openGuide(owner)
     if Guide then
       local on = Guide.enabled()
       method(root, "CreateButton", Guide.label(), function() Guide.setEnabled(not on) end)
-      local item = method(root, "CreateButton", "Resume guide", function()
+      local item = method(root, "CreateButton", L["Resume guide"], function()
         if Guide.enabled() then Guide.continue() end
       end)
       if not on then method(item, "SetEnabled", false) end
     end
-    method(root, "CreateButton", "Settings", function() ns.Settings.open() end)
+    method(root, "CreateButton", L["Settings"], function() ns.Settings.open() end)
   end)
 end

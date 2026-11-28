@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.0 (beta), 2026-11-28
+
+- **In your language:** the addon follows the language of your game (the launcher's choice): German, French, Spanish (Europe and Latin America), Brazilian Portuguese, Russian, Korean and Chinese (Traditional and Simplified). Quest, NPC and zone names come from the game in your language; object names, dungeon names and reputation faction names stay English. Shift+click on a non-English client works once the game knows the NPC, usually when you are near it.
+- **Shift+click marking now works in every language** (it needed an English client before).
+- Objective counts ("3/10") now work in every language.
+- The translations are machine-made with Blizzard's own terms; corrections are welcome on the project's issue tracker.
+- **Restart the game after updating** (new addon files).
+
 ## 0.5.0 (beta), 2026-11-28
 
 - **Shift+click** a quest giver, turn-in or enemy marker on the map (or on the book's mini map) to put a raid marker on that NPC (X by default; pick another in the settings). The click also sets the waypoint as before. It works when the NPC is close enough for the game to see it, and not in combat. Marking needs an English game client for now.

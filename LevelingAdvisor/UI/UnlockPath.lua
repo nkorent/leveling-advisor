@@ -3,6 +3,7 @@ local UnlockPath = ns.UI.UnlockPath
 local UI = ns.UI
 local Style, QuestInfo = UI.Style, UI.QuestInfo
 local method = ns.Util.method
+local L, Locale = ns.L, ns.Locale
 
 -- The Unlock Path section of the quest detail page: the quests to do before this one
 -- (Engine/Unlock.lua), earliest first, then the quest itself. A row is a status dot on a
@@ -26,7 +27,7 @@ local GREEN = { 0.24, 0.48, 0.12 }
 local DONE_INK = { 0.36, 0.28, 0.17 }
 local LINK = { 0.48, 0.31, 0.07 }
 local PARCHMENT = { 0.92, 0.84, 0.65 }
-local NOT_IN_DATA = "Not in the advisor's data"
+local NOT_IN_DATA = L["Not in the advisor's data"]
 
 -- Dot looks: ring and fill colours, the glyph's ink; the start step has a gold halo.
 local LOOKS = {
@@ -39,11 +40,11 @@ local LOOKS = {
   this = { ring = { 0.08, 0.06, 0.05 }, fill = { 0.08, 0.06, 0.05 }, ink = Style.GOLD },
 }
 
-local FACTION_ONLY = { [1] = "Alliance only", [2] = "Horde only" }
+local FACTION_ONLY = { [1] = L["Alliance only"], [2] = L["Horde only"] }
 local BLOCKED = {
-  race = "other race", class = "other class",
-  exclusive = "ruled out by another quest", unavailable = "ruled out by another quest",
-  breadcrumb = "ruled out by another quest",
+  race = L["other race"], class = L["other class"],
+  exclusive = L["ruled out by another quest"], unavailable = L["ruled out by another quest"],
+  breadcrumb = L["ruled out by another quest"],
 }
 
 ---------------------------------------------------------------------------
@@ -63,11 +64,11 @@ end
 local function startText(db, start)
   if type(start) ~= "table" then return NOT_IN_DATA end
   local name = start.name
-  if start.kind == 3 then return name and ("Starts from an item: " .. name) or "Starts from an item" end
-  if start.kind == 2 then return name and ("Starts at an object: " .. name) or "Starts at an object" end
+  if start.kind == 3 then return name and Locale.format("Starts from an item: %s", name) or L["Starts from an item"] end
+  if start.kind == 2 then return name and Locale.format("Starts at an object: %s", name) or L["Starts at an object"] end
   if start.kind == 1 and name then
     local zone = QuestInfo.zoneName(db, start.mapID)
-    return zone and (name .. ", " .. zone) or (name .. " (location unknown)")
+    return zone and (name .. ", " .. zone) or Locale.format("%s (location unknown)", name)
   end
   return NOT_IN_DATA
 end
@@ -76,7 +77,7 @@ end
 local function blockedText(step, rec)
   local why = BLOCKED[step.reason]
   if step.reason == "faction" then why = FACTION_ONLY[rec and rec.faction] end
-  return why and ("Not available: " .. why) or "Not available to your character"
+  return why and Locale.format("Not available: %s", why) or L["Not available to your character"]
 end
 
 -- The sub line of a step row. `q` is the step's DB quest (nil for stubs and missing quests);
@@ -85,12 +86,12 @@ local function subText(s, step, q, first)
   local status, reason = step.status, step.reason
   if status == "blocked" then return blockedText(step, q or step.stub) end
   if status == "unknown" then
-    if reason == "conflict" then return "Unclear in the advisor's data" end
+    if reason == "conflict" then return L["Unclear in the advisor's data"] end
     if reason == "stub" then return startText(s.db, step.stub and step.stub.start) end
     return NOT_IN_DATA
   end
   if status == "locked" and reason == "level" and q and q.requiredLevel then
-    return "Unlocks at level " .. q.requiredLevel
+    return Locale.format("Unlocks at level %d", q.requiredLevel)
   end
   local parts = {}
   local place = where(s.db, step.giver)
@@ -101,15 +102,15 @@ local function subText(s, step, q, first)
   end
   if first and q then
     local xp = ns.XP.estimate(q, s.state.level, s.state.recordedXP)
-    if xp > 0 then parts[#parts + 1] = "~" .. Style.number(xp) .. " XP" end
+    if xp > 0 then parts[#parts + 1] = Locale.format("~%s XP", Style.number(xp)) end
   end
   return table.concat(parts, " · ")
 end
 
 local function groupLabel(g)
-  if g.kind == "any" then return "ONE OF" end
-  if (g.size or 0) <= 2 then return "NEEDS BOTH" end
-  return "NEEDS ALL " .. g.size
+  if g.kind == "any" then return L["ONE OF"] end
+  if (g.size or 0) <= 2 then return L["NEEDS BOTH"] end
+  return Locale.format("NEEDS ALL %d", g.size)
 end
 
 ---------------------------------------------------------------------------
@@ -183,7 +184,7 @@ local function newRow(s)
   r.name:SetWordWrap(false)
   r.tag = Style.text(r, "GameFontNormalSmall", RED)
   r.tag:SetPoint("LEFT", r.name, "RIGHT", 6, 0)
-  r.tag:SetText("START HERE")
+  r.tag:SetText(L["START HERE"])
   r.sub = Style.text(r, "GameFontNormalSmall", Style.INK_SOFT)
   r.sub:SetPoint("TOPLEFT", r, "TOPLEFT", NAME_X, -20)
   r.sub:SetWordWrap(false)
@@ -230,7 +231,8 @@ local function stepRow(s, r, ix, step, index, path)
   setDot(r.dot, LOOKS[status] and status or "unknown", glyph)
   local state = s.state
   setLevel(r, step.level, ns.Difficulty.color(step.level, state.level, state.greyAtOrBelow))
-  r.name:SetText((step.reason ~= "missing" and step.name) or "Unknown quest")
+  r.name:SetText((step.reason ~= "missing" and step.name and QuestInfo.questName(step.questID, step.name))
+    or L["Unknown quest"])
   local ink = status == "done" and DONE_INK or Style.INK
   Style.setTextColor(r.name, ink[1], ink[2], ink[3])
   -- the anti-goal: only the path's first startable step says where to start
@@ -257,10 +259,10 @@ local function thisRow(s, r, path, quest)
   local level = quest.level or (q and q.level)
   local state = s.state
   setLevel(r, level, quest.color or ns.Difficulty.color(level, state.level, state.greyAtOrBelow))
-  r.name:SetText(quest.title or (q and q.name) or "Unknown quest")
+  r.name:SetText(quest.title or (q and q.name and QuestInfo.questName(q.id, q.name)) or L["Unknown quest"])
   Style.setTextColor(r.name, Style.INK[1], Style.INK[2], Style.INK[3])
   local place = where(s.db, q and q.giver)
-  r.sub:SetText("This quest" .. (place and (" · " .. place) or ""))
+  r.sub:SetText(L["This quest"] .. (place and (" · " .. place) or ""))
   r.bg:Hide()
   r.tag:Hide()
   r.pin:Hide()
@@ -329,11 +331,11 @@ end
 -- The summary right of the heading; returns the y below the header.
 local function header(s, path)
   local total, done = path.total or #path.steps, path.done or 0
-  local line1 = Style.plural(total, "quest") .. " before this one"
-  if done > 0 then line1 = line1 .. " · " .. Style.number(done) .. " done" end
+  local line1 = Locale.plural(total, "%d quests before this one")
+  if done > 0 then line1 = line1 .. " · " .. Locale.plural(done, "%d done") end
   s.summary:SetText(line1)
   local two = (path.xp or 0) > 0 and (path.remaining or 0) > 0
-  s.summary2:SetText(two and ("~" .. Style.number(path.xp) .. " XP on the way") or "")
+  s.summary2:SetText(two and Locale.format("~%s XP on the way", Style.number(path.xp)) or "")
   s.summary2:SetShown(two)
   -- a second summary line pushes the heading's rule down
   local rule = s.heading.rule
@@ -364,7 +366,7 @@ local function newFold(s)
   local fs = Style.text(b, "GameFontNormalSmall", LINK)
   fs:SetPoint("LEFT", b, "LEFT", 0, 0)
   b:SetFontString(fs)
-  b:SetText("Show all")
+  b:SetText(L["Show all"])
   b:SetSize(math.max(fs:GetStringWidth() or 0, 40), 16)
   b:SetPoint("LEFT", f.text, "RIGHT", 6, 0)
   b:SetScript("OnEnter", function() Style.setTextColor(fs, Style.INK[1], Style.INK[2], Style.INK[3]) end)
@@ -378,7 +380,7 @@ end
 function UnlockPath.new(parent)
   local s = { frame = parent, rows = {}, labels = {}, lines = {}, expanded = false,
     nRows = 0, nLabels = 0, nLines = 0 }
-  s.heading = Style.heading(parent, "Unlock Path")
+  s.heading = Style.heading(parent, L["Unlock Path"])
   s.heading:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, 0)
   s.summary = Style.text(parent, "GameFontNormalSmall", Style.INK_SOFT)
   s.summary:SetJustifyH("RIGHT")
@@ -389,7 +391,7 @@ function UnlockPath.new(parent)
   s.blockedLine = Style.text(parent, "GameFontNormalSmall", RED)
   s.blockedLine:SetWidth(W)
   s.blockedLine:SetWordWrap(true)
-  s.blockedLine:SetText("This chain is not available to your character.")
+  s.blockedLine:SetText(L["This chain is not available to your character."])
   newFold(s)
   s.showAll:SetScript("OnClick", function() s:expand() end)
 
@@ -415,7 +417,7 @@ function UnlockPath.new(parent)
         if not self.fold:IsShown() then -- the first done step's place holds them all
           self.fold:ClearAllPoints()
           self.fold:SetPoint("TOPLEFT", self.frame, "TOPLEFT", 0, -y)
-          self.fold.text:SetText(Style.number(folded) .. " earlier steps done")
+          self.fold.text:SetText(Locale.plural(folded, "%d earlier steps done"))
           self.fold:Show()
           connect(self, y + FOLD_H / 2, true)
           y = y + FOLD_H

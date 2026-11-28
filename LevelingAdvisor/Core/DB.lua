@@ -27,13 +27,15 @@ local function copyList(list)
   return out
 end
 
--- Field 26: { {kind, id, name, count, from, fromKind, fromMore}, ... } (kind 1 npc, 2 object,
--- 3 item, 4 other; fromKind 1 NPCs, 2 objects). `from` is copied.
+-- Field 26: { {kind, id, name, count, from, fromKind, fromMore, fromIds}, ... } (kind 1 npc, 2 object,
+-- 3 item, 4 other; fromKind 1 NPCs, 2 objects). `from` and `fromIds` (the first id of each
+-- `from` name, parallel to it; absent in older data) are copied.
 local function decodeObjectives(list)
   local out = {}
   for i, o in ipairs(list or {}) do
     out[i] = { index = i, kind = o[1], id = o[2], name = o[3], count = o[4],
-      from = o[5] and copyList(o[5]) or nil, fromKind = o[6], fromMore = o[7] }
+      from = o[5] and copyList(o[5]) or nil, fromKind = o[6], fromMore = o[7],
+      fromIds = o[8] and copyList(o[8]) or nil }
   end
   return out
 end

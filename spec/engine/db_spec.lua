@@ -53,7 +53,7 @@ describe("DB", function()
     r[13] = { { 1439, 45.2, 35.2, 2 }, { 1439, 46.0, 36.0 }, { 1440, 10.0, 10.0, 1 } }
     r[26] = {
       { 1, 6, "Kobold Vermin", 10 },
-      { 3, 750, "Tough Wolf Meat", 8, { "Young Wolf", "Timber Wolf" }, 1, true },
+      { 3, 750, "Tough Wolf Meat", 8, { "Young Wolf", "Timber Wolf" }, 1, true, { 299, 69 } },
       { 4, nil, nil, nil },
     }
     data.quests[7010] = r
@@ -62,7 +62,7 @@ describe("DB", function()
     assert.equals(3, #q.objectives)
     assert.same({ index = 1, kind = 1, id = 6, name = "Kobold Vermin", count = 10 }, q.objectives[1])
     assert.same({ index = 2, kind = 3, id = 750, name = "Tough Wolf Meat", count = 8,
-      from = { "Young Wolf", "Timber Wolf" }, fromKind = 1, fromMore = true }, q.objectives[2])
+      from = { "Young Wolf", "Timber Wolf" }, fromKind = 1, fromMore = true, fromIds = { 299, 69 } }, q.objectives[2])
     assert.same({ index = 3, kind = 4 }, q.objectives[3])
     -- the {mapID, x, y} reading is unchanged; an indexed point also has its objective
     assert.same({ 1439, 45.2, 35.2 }, { q.points[1].mapID, q.points[1].x, q.points[1].y })

@@ -1,14 +1,17 @@
 local _, ns = ...; ns.UI = ns.UI or {}; ns.UI.TaskBox = ns.UI.TaskBox or {}
 local TaskBox = ns.UI.TaskBox
 local method = ns.Util.method
+local L, Locale = ns.L, ns.Locale
 
 -- The task box (design 2026-11-28, section 4): what to do at the waypoint.
 -- First the model, pure (no frames, no API calls): the first open action of the
 -- task decides the content; a quest with no usable data gives the single line
--- "Go to the waypoint". Then the frame that shows it.
+-- "Go to the waypoint". Names come from the resolver the caller passes (the frame
+-- passes Util.name: the client's names, UI/Names.lua), else from the data. Then the
+-- frame that shows it.
 
 local MAX_QUESTS = 3
-local FALLBACK = "Go to the waypoint"
+local FALLBACK = L["Go to the waypoint"]
 
 local function nonEmpty(s)
   return type(s) == "string" and s ~= "" and s or nil
@@ -18,38 +21,50 @@ local function waypointModel(title)
   return { title = title, lines = { { text = FALLBACK, done = false } } }
 end
 
+-- The data names: the resolver without `names`.
+local function dataName(_, _, fallback) return fallback end
+
+-- A line that names an NPC to mark: its name, and with a client resolver its ID, which
+-- Mark.markable needs to tell whether the client knows that name.
+local function setMark(line, names, name, id)
+  line.mark = name
+  if names ~= dataName then line.markID = id end
+end
+
 -- Pickup or turn-in: the place's line, then the quest names when there are several.
-local function placeModel(db, q, qname, group, kind)
+local function placeModel(db, q, qname, group, kind, names)
   local QI = ns.UI.QuestInfo
   local place = q[kind == "pickup" and "giver" or "turnIn"]
-  local title = #group > 1 and ns.UI.Style.plural(#group, "quest") or qname
-  local name = type(place) == "table" and nonEmpty(QI.placeName(db, place)) or nil
+  local title = #group > 1 and Locale.plural(#group, "%d quests") or qname
+  local name = type(place) == "table" and nonEmpty(QI.placeName(db, place, names)) or nil
   if not name then return waypointModel(title) end
   local npc = place.kind == 1
   local text
   if kind == "pickup" then
-    text = npc and ("Talk to " .. name) or ("Look for " .. name)
+    text = npc and Locale.format("Talk to %s", name) or Locale.format("Look for %s", name)
   else
-    text = npc and ("Turn in to " .. name) or ("Turn in at " .. name)
+    text = npc and Locale.format("Turn in to %s", name) or Locale.format("Turn in at %s", name)
   end
-  local lines = { { text = text, mark = npc and name or nil, done = false } }
+  local lines = { { text = text, done = false } }
+  if npc then setMark(lines[1], names, name, place.id) end
   if #group > 1 then
     for i = 1, math.min(#group, MAX_QUESTS) do
       lines[#lines + 1] = { text = group[i], done = false }
     end
     if #group > MAX_QUESTS then
-      lines[#lines + 1] = { text = "+" .. (#group - MAX_QUESTS) .. " more", done = false }
+      lines[#lines + 1] = { text = Locale.plural(#group - MAX_QUESTS, "+%d more"), done = false }
     end
   end
   return { title = title, lines = lines }
 end
 
 -- `live` is the quest's live objective list, or nil when it has none (not in the log).
-local function objectiveLine(o, objectiveText, live)
+-- Live entries are matched by the data or client name, else by position (`total` objectives).
+local function objectiveLine(o, objectiveText, live, names, total)
   local QI = ns.UI.QuestInfo
-  local name = nonEmpty(o.name)
-  if not name then return nil end
-  local progress = QI.liveProgress(live, name)
+  if not nonEmpty(o.name) then return nil end
+  local name = nonEmpty(QI.objectiveName(o, names)) or o.name
+  local progress = QI.liveProgress(live, o.name, nil, o, total)
   if progress and progress.done then return nil end
   -- the live count; the data's only without a live list (one the line is not
   -- found in shows no count); never a count of nothing
@@ -62,23 +77,24 @@ local function objectiveLine(o, objectiveText, live)
   if need and need <= 0 then need = nil end
   local line = { done = false }
   if o.kind == 1 then
-    line.text = (QI.objectiveKind(o, nil, objectiveText) == "Talk to" and "Talk to " or "Kill ") .. name
+    line.text = QI.isTalkTo(o, objectiveText) and Locale.format("Talk to %s", name) or Locale.format("Kill %s", name)
   elseif o.kind == 3 then
-    line.text = "Collect " .. name
-    line.sub = QI.objectiveSources(o)
+    line.text = Locale.format("Collect %s", name)
+    line.sub = QI.objectiveSources(o, names)
   elseif o.kind == 2 then
-    line.text = "Look for " .. name
+    line.text = Locale.format("Look for %s", name)
   else
     line.text = name
   end
   if need and o.kind ~= 4 then
     line.progress = (progress and progress.have or 0) .. "/" .. need
   end
-  line.mark = QI.markName(nil, { kind = "objective", objective = o })
+  local mark, id = QI.markName(nil, { kind = "objective", objective = o }, names)
+  if mark then setMark(line, names, mark, id) end
   return line
 end
 
-local function objectivesModel(q, qname, task, liveFor)
+local function objectivesModel(q, qname, task, liveFor, names)
   local objs = type(q.objectives) == "table" and q.objectives or nil
   if not objs or #objs == 0 then return waypointModel(qname) end
   local live = type(liveFor) == "function" and liveFor(q.id) or nil
@@ -94,17 +110,21 @@ local function objectivesModel(q, qname, task, liveFor)
   end
   local lines = {}
   for _, o in ipairs(ordered) do
-    lines[#lines + 1] = objectiveLine(o, q.objectiveText, live)
+    lines[#lines + 1] = objectiveLine(o, q.objectiveText, live, names, #objs)
   end
   if #lines == 0 then return waypointModel(qname) end
   return { title = qname, lines = lines }
 end
 
 -- `task` is { actions = { {questID, kind}, ... }, objectiveIndex = n|nil } (MapPins.task);
--- `liveFor(questID)` gives the quest's live objectives or nil. Returns the model
--- { title, lines = { {text, progress, done, mark, sub}, ... } }, or nil when there
--- is no task or every action is done.
-function TaskBox.model(task, db, state, liveFor)
+-- `liveFor(questID)` gives the quest's live objectives or nil; `names` (optional) is
+-- names(kind, id, fallback) -> the name to show (kind "quest", "npc" or "item"), the
+-- data names without it. Returns the model { title, lines = { {text, progress, done,
+-- mark, markID, sub}, ... } }, or nil when there is no task or every action is done.
+-- markID (the marked NPC's ID; nil for a drop source of data without fromIds) comes
+-- with `names` only.
+function TaskBox.model(task, db, state, liveFor, names)
+  names = type(names) == "function" and names or dataName
   if type(task) ~= "table" or type(task.actions) ~= "table" then return nil end
   local open = {}
   for _, a in ipairs(task.actions) do
@@ -116,9 +136,9 @@ function TaskBox.model(task, db, state, liveFor)
   if not first then return nil end
   local kind = first[2]
   local q = method(db, "quest", first[1])
-  if type(q) ~= "table" then return waypointModel("Quest") end
-  local qname = nonEmpty(q.name) or "Quest"
-  if kind == "objective" then return objectivesModel(q, qname, task, liveFor) end
+  if type(q) ~= "table" then return waypointModel(L["Quest"]) end
+  local qname = nonEmpty(q.name) and (nonEmpty(names("quest", q.id, q.name)) or q.name) or L["Quest"]
+  if kind == "objective" then return objectivesModel(q, qname, task, liveFor, names) end
 
   -- Open pickups (turn-ins) at the same place as the first: one box for all of them.
   local field = kind == "pickup" and "giver" or "turnIn"
@@ -130,11 +150,11 @@ function TaskBox.model(task, db, state, liveFor)
       local other = method(db, "quest", a[1])
       local p = type(other) == "table" and other[field] or nil
       if type(p) == "table" and p.kind == here.kind and p.id == here.id and nonEmpty(other.name) then
-        group[#group + 1] = other.name
+        group[#group + 1] = nonEmpty(names("quest", other.id, other.name)) or other.name
       end
     end
   end
-  return placeModel(db, q, qname, group, kind)
+  return placeModel(db, q, qname, group, kind, names)
 end
 
 ---------------------------------------------------------------------------
@@ -165,7 +185,7 @@ local LIGHT = { 0.8, 0.8, 0.8 }
 local DONE = { 0.1, 1, 0.1 }
 local GOLD = { 1.0, 0.82, 0.0 } -- the quest tracker's titles
 local CAPTION = "Leveling Advisor"
-local COMBAT_TIP = "Marking is off in combat"
+local COMBAT_TIP = L["Marking is off in combat"]
 local DEFAULT_X, DEFAULT_Y = -80, -260 -- from UIParent's top right, without the quest tracker
 
 local frame -- TaskBox.frame
@@ -182,8 +202,8 @@ local function height(fs, least)
   return math.max(least, math.ceil(tonumber(fs:GetStringHeight()) or 0))
 end
 
-local function markable(name)
-  return type(name) == "string" and type(Mark) == "table" and call(Mark.markable, name) == true
+local function markable(name, npcID)
+  return type(name) == "string" and type(Mark) == "table" and call(Mark.markable, name, npcID) == true
 end
 
 -- The [✖] tooltip: what a click does, or that marking waits for the end of combat.
@@ -193,7 +213,7 @@ local function showTip(owner, name)
   if noMarking() then
     method(tip, "SetText", COMBAT_TIP, GREY[1], GREY[2], GREY[3])
   else
-    method(tip, "SetText", "Click: mark " .. tostring(name) .. " " .. Mark.iconText(), 1, 1, 1)
+    method(tip, "SetText", Locale.format("Click: mark %s %s", tostring(name), Mark.iconText()), 1, 1, 1)
   end
   method(tip, "Show")
 end
@@ -258,7 +278,7 @@ local function layoutLine(r, line, y, dim)
   r.dash:Show()
   local right = 0
   -- [✖] only for a name a click can mark
-  r.markName = markable(line.mark) and line.mark or nil
+  r.markName = markable(line.mark, line.markID) and line.mark or nil
   if r.markName then
     r.icon:SetTexture(Mark.icon(Mark.marker()))
     r.icon:SetAlpha(dim and DIM or 1)
@@ -368,12 +388,13 @@ local function openTask(task)
 end
 
 -- The model of our waypoint's task, or nil (no task, all done, or the setting off).
+-- Names are the client's (UI/Names.lua), the data's until the game has them.
 local function currentModel()
   if not ns.Settings.get("taskBox") then return nil end
   local task = openTask(call(ns.MapPins and ns.MapPins.task))
   if task == nil then return nil end
   local A, QI = ns.Advisor, ns.UI.QuestInfo
-  return TaskBox.model(task, A.db, A.last and A.last.state, QI and QI.liveObjectives)
+  return TaskBox.model(task, A.db, A.last and A.last.state, QI and QI.liveObjectives, ns.Util.name)
 end
 
 local function update()
@@ -515,6 +536,32 @@ end
 
 local function refreshSoon() TaskBox.refresh() end
 
+-- The names the new task will show, asked for now (design "Calls settled" 3): its
+-- quests, the NPC at a pickup or turn-in, an objective's NPC or item. An NPC the game
+-- has not cached is watched (Names.prefetch), so the box gets the name and its [✖]
+-- by itself; the box is refreshed when a name arrives (Names.onChange).
+local function prefetchTask()
+  local task = call(ns.MapPins and ns.MapPins.task)
+  local db = ns.Advisor and ns.Advisor.db
+  if type(task) ~= "table" or type(task.actions) ~= "table" then return end
+  local prefetch = ns.Util.prefetchName
+  for _, a in ipairs(task.actions) do
+    local q = type(a) == "table" and method(db, "quest", a[1]) or nil
+    if type(q) == "table" then
+      prefetch("quest", q.id)
+      local place = (a[2] == "pickup" and q.giver) or (a[2] == "turnin" and q.turnIn) or nil
+      if type(place) == "table" and place.kind == 1 then prefetch("npc", place.id) end
+      if a[2] == "objective" then
+        for _, o in ipairs(type(q.objectives) == "table" and q.objectives or {}) do
+          if type(o) == "table" then
+            if o.kind == 1 then prefetch("npc", o.id) elseif o.kind == 3 then prefetch("item", o.id) end
+          end
+        end
+      end
+    end
+  end
+end
+
 for _, event in ipairs({ "USER_WAYPOINT_UPDATED", "QUEST_LOG_UPDATE", "QUEST_ACCEPTED",
     "QUEST_TURNED_IN", "QUEST_REMOVED" }) do
   ns.Events.on(event, refreshSoon)
@@ -533,7 +580,15 @@ end)
 ns.Events.on("ADDON_LOADED", function(name)
   if name == "Blizzard_ObjectiveTracker" and not hasSavedSpot() then placeSoon() end
 end)
-if ns.MapPins and type(ns.MapPins.onWaypoint) == "function" then ns.MapPins.onWaypoint(refreshSoon) end
+-- The refresh first: the prefetch is fail-soft and never keeps the box from updating.
+if ns.MapPins and type(ns.MapPins.onWaypoint) == "function" then
+  ns.MapPins.onWaypoint(function()
+    refreshSoon()
+    call(prefetchTask)
+  end)
+end
+-- a name the box shows arrived in the client's language
+if type(ns.UI.Names) == "table" then ns.UI.Names.onChange(refreshSoon) end
 -- a new advisor result: an action of the task may be done now
 ns.Advisor.onUpdate(refreshSoon)
 ns.Settings.onChange(function(key)

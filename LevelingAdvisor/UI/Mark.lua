@@ -2,6 +2,7 @@ local _, ns = ...; ns.UI = ns.UI or {}; ns.UI.Mark = ns.UI.Mark or {}
 local Mark = ns.UI.Mark
 local call, method = ns.Util.call, ns.Util.method
 local inCombat = ns.Util.inCombat
+local L, Locale = ns.L, ns.Locale
 
 -- Shift+click marking (design 2026-11-28, "1. Mark core" and Amendment A).
 -- SetRaidTarget is protected on this client: only a hardware click that runs a
@@ -32,7 +33,7 @@ local MACRO_MAX = 255
 local VERDICT_DELAY = 0.3
 local VALID_EVERY = 0.1
 local LEVELS_ABOVE = 3 -- a cover's frame level over its region's frame
-local RAID_MSG = "In a raid only the leader or an assistant can mark."
+local RAID_MSG = L["In a raid only the leader or an assistant can mark."]
 
 ---------------------------------------------------------------------------
 -- Pure parts.
@@ -84,9 +85,9 @@ function Mark.verdict(name, info)
   name = tostring(name)
   if info.inRaid and not info.canMark then return RAID_MSG end
   if info.exists and not info.dead and info.targetName == name then
-    return "Marked " .. name .. " " .. Mark.iconText(Mark.marker()) .. "."
+    return Locale.format("Marked %s %s.", name, Mark.iconText(Mark.marker()))
   end
-  return name .. " is not in sight — try again when you're closer."
+  return Locale.format("%s is not in sight — try again when you're closer.", name)
 end
 
 -- Without issecretvalue nothing is secret.
@@ -305,7 +306,7 @@ end
 -- a plain click lands on the region itself.
 ---------------------------------------------------------------------------
 local GREY = 0.62
-local COMBAT_LINE = "Shift+click marking is off in combat"
+local COMBAT_LINE = L["Shift+click marking is off in combat"]
 local SHIFT_KEYS = { LSHIFT = true, RSHIFT = true }
 
 -- The hovered region: { region, name, handlers }, or nil.
@@ -315,16 +316,20 @@ local function shiftHeld()
   return call(IsShiftKeyDown) and true or false
 end
 
--- True when a Shift+click could mark name: the secure template is there and the
--- macro can carry the name.
-function Mark.markable(name)
-  return button ~= nil and Mark.macro(name) ~= nil
+-- True when a click could mark name, the name of NPC npcID: the secure template is
+-- there, the macro can carry the name, and it is the name the client shows
+-- (/targetexact matches only that). On an English client the data name is; on any
+-- other client only the client's own name (UI/Names.lua) is, once the game has it,
+-- so an NPC without an ID (an item's drop source) is never marked there.
+function Mark.markable(name, npcID)
+  return button ~= nil and Mark.macro(name) ~= nil and ns.Util.nameKnown("npc", npcID)
+    and ns.Util.name("npc", npcID, name) == name
 end
 
 -- The grey tooltip line of a markable region: text, r, g, b.
 function Mark.tooltipLine(name)
   if inCombat() then return COMBAT_LINE, GREY, GREY, GREY end
-  return "Shift+click: mark " .. tostring(name) .. " " .. Mark.iconText(), GREY, GREY, GREY
+  return Locale.format("Shift+click: mark %s %s", tostring(name), Mark.iconText()), GREY, GREY, GREY
 end
 
 -- The mouse entered region: it is the hovered one, and with Shift down it is

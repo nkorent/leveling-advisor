@@ -4,14 +4,28 @@ local _, ns = ...
 local Dungeons = {}
 ns.Dungeons = Dungeons
 
-local WORDS = { [2] = "two", [3] = "three", [4] = "four" }
+-- Core/Locale.lua loads first; without it (an engine-only load) the text is English
+-- (a plural then takes its key's form for every count).
+local L = ns.L or setmetatable({}, { __index = function(_, k) return k end })
+local Locale = ns.Locale or {
+  format = string.format,
+  plural = function(n, key) return (key:gsub("%%d", tostring(n), 1)) end,
+}
+
+-- How many of the quests start on the way, in words up to four.
+local function onWayText(n)
+  if n == 1 then return L["one of its quests starts on your way"] end
+  if n == 2 then return L["two of its quests start on your way"] end
+  if n == 3 then return L["three of its quests start on your way"] end
+  if n == 4 then return L["four of its quests start on your way"] end
+  return Locale.plural(n, "%d of its quests start on your way")
+end
 
 -- The reason line: the best level, and how many of the quests start on the way.
 local function reasonFor(bestLevel, onWay)
-  local text = "Best at " .. bestLevel
+  local text = Locale.format("Best at %d", bestLevel)
   if onWay <= 0 then return text end
-  if onWay == 1 then return text .. " — one of its quests starts on your way" end
-  return text .. " — " .. (WORDS[onWay] or tostring(onWay)) .. " of its quests start on your way"
+  return text .. " — " .. onWayText(onWay)
 end
 Dungeons.reasonFor = reasonFor
 

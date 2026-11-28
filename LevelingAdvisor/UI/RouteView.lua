@@ -3,16 +3,17 @@ local UI = ns.UI
 local RouteView = UI.RouteView
 local Style, QuestDetail, Model, List, QuestInfo = UI.Style, UI.QuestDetail, UI.Model, UI.List, UI.QuestInfo
 local call, method = ns.Util.call, ns.Util.method
+local L, Locale = ns.L, ns.Locale
 
 -- The zone page: the route on the left, the quest detail on the right.
 local view = {}
 
 local function zoneName(mapID, ctx)
   local z = ctx and ctx.db and mapID and method(ctx.db, "zone", mapID)
-  if type(z) == "table" and z.name then return z.name end
+  if type(z) == "table" and z.name then return QuestInfo.zoneName(ctx.db, mapID) end
   local info = type(C_Map) == "table" and mapID and call(C_Map.GetMapInfo, mapID)
   if type(info) == "table" and info.name then return info.name end
-  return "Zone"
+  return L["Zone"]
 end
 
 function RouteView.title(v, ctx)
@@ -24,7 +25,7 @@ local DISC = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
 local CHECK = "Interface\\Buttons\\UI-CheckBox-Check"
 local WHITE = "Interface\\Buttons\\WHITE8X8"
 local RED, GREEN = { 0.62, 0.12, 0.09 }, { 0.24, 0.35, 0.12 }
-local NO_PLAN = "Your route is worked out after combat."
+local NO_PLAN = L["Your route is worked out after combat."]
 local LINE_H, HEAD_H, SUB_H, DISC_SIZE = 18, 30, 18, 26
 
 -- Height of a step element with n quest lines.
@@ -145,7 +146,7 @@ local function build(leftParent, rightParent)
   local right = CreateFrame("Frame", nil, rightParent)
   right:SetAllPoints(rightParent)
 
-  view.back = Style.button(left, "Back", 80)
+  view.back = Style.button(left, L["Back"], 80)
   view.back:SetPoint("TOPLEFT", left, "TOPLEFT", 0, 0)
   view.back:SetScript("OnClick", function() UI.back() end)
   view.heading = Style.text(left, "QuestTitleFont", Style.INK)
@@ -166,7 +167,7 @@ local function build(leftParent, rightParent)
     view.list.bar:SetPoint("TOPLEFT", view.list.box, "TOPRIGHT", 4, 0)
     view.list.bar:SetPoint("BOTTOMLEFT", view.list.box, "BOTTOMRIGHT", 4, 0)
   end
-  view.recalc = Style.button(left, "Recalculate route", 140)
+  view.recalc = Style.button(left, L["Recalculate route"], 140)
   view.recalc:SetPoint("BOTTOMLEFT", left, "BOTTOMLEFT", 0, 0)
   view.recalc:SetScript("OnClick", function()
     local v = UI.current()
@@ -235,7 +236,7 @@ local function update(v, ctx)
     if source == nil then source = stepSource(route, sel, name) end
     view.detail:show(sel, source)
   else
-    view.detail:clear("Pick a quest to see its details.")
+    view.detail:clear(L["Pick a quest to see its details."])
   end
 end
 
@@ -247,7 +248,7 @@ UI.registerView("zone", { build = build, update = update, title = RouteView.titl
 ---------------------------------------------------------------------------
 local dv = {}
 RouteView.dungeonParts = dv -- the dungeon page widgets (specs)
-local NOT_RECOMMENDED = "This dungeon is not recommended right now."
+local NOT_RECOMMENDED = L["This dungeon is not recommended right now."]
 
 local function currentDungeon(v, ctx)
   local d = ctx and ctx.rec and ctx.rec.dungeon
@@ -260,7 +261,7 @@ local function dungeonTitle(v, ctx)
   local d = currentDungeon(v, ctx)
   if d then return d.name end
   local rec = ctx.db and v.key and method(ctx.db, "dungeon", v.key)
-  return type(rec) == "table" and rec.name or "Dungeon"
+  return type(rec) == "table" and rec.name or L["Dungeon"]
 end
 
 local function dungeonRow(frame, e)
@@ -297,7 +298,7 @@ local function buildDungeon(leftParent, rightParent)
   local right = CreateFrame("Frame", nil, rightParent)
   right:SetAllPoints(rightParent)
 
-  dv.back = Style.button(left, "Back", 80)
+  dv.back = Style.button(left, L["Back"], 80)
   dv.back:SetPoint("TOPLEFT", left, "TOPLEFT", 0, 0)
   dv.back:SetScript("OnClick", function() UI.back() end)
   dv.notRecommended = Style.text(left, "QuestFont", Style.INK_SOFT)
@@ -327,23 +328,23 @@ local function buildDungeon(leftParent, rightParent)
   dv.meta = Style.text(dv.info, "QuestFont", Style.INK_SOFT)
   dv.meta:SetPoint("TOPLEFT", dv.name, "BOTTOMLEFT", 0, -4)
   dv.meta:SetWidth(W)
-  dv.whyHeading = Style.heading(dv.info, "Why Now")
+  dv.whyHeading = Style.heading(dv.info, L["Why Now"])
   dv.whyHeading:SetPoint("TOPLEFT", dv.meta, "BOTTOMLEFT", 0, -12)
   dv.why = Style.text(dv.info, "QuestFont", Style.INK)
   dv.why:SetPoint("TOPLEFT", dv.whyHeading, "BOTTOMLEFT", 0, -10)
   dv.why:SetWidth(W)
-  dv.entranceHeading = Style.heading(dv.info, "Entrance")
+  dv.entranceHeading = Style.heading(dv.info, L["Entrance"])
   dv.entranceHeading:SetPoint("TOPLEFT", dv.why, "BOTTOMLEFT", 0, -12)
   dv.entrance = Style.text(dv.info, "QuestFont", Style.INK)
   dv.entrance:SetPoint("TOPLEFT", dv.entranceHeading, "BOTTOMLEFT", 0, -10)
   dv.entrance:SetWidth(W - 34)
   dv.pin = Style.pinButton(dv.info, nil)
   dv.pin:SetPoint("LEFT", dv.entrance, "RIGHT", 4, 0)
-  dv.questsHeading = Style.heading(dv.info, "Quests")
+  dv.questsHeading = Style.heading(dv.info, L["Quests"])
   dv.questsHeading:SetPoint("TOPLEFT", dv.entrance, "BOTTOMLEFT", 0, -12)
   dv.questList = List.new(dv.info, dungeonRow)
   listBox(dv.questList, dv.info, dv.questsHeading, -10, 32, -20)
-  dv.mapButton = Style.button(dv.info, "Show Entrance on Map", 180)
+  dv.mapButton = Style.button(dv.info, L["Show Entrance on Map"], 180)
   dv.mapButton:SetPoint("BOTTOMLEFT", dv.info, "BOTTOMLEFT", 0, 0)
 
   -- right page, a quest selected
@@ -383,11 +384,11 @@ local function updateDungeon(v, ctx)
     dv.list:set(elements, "dungeon:" .. tostring(v.key))
   end
 
-  local place, label = m.info.place, m.title .. " entrance"
+  local place, label = m.info.place, Locale.format("%s entrance", m.title)
   local function showEntrance() UI.Nav.showPlace(place, label, "entrance") end
   if v.questID then
     dv.detailBox:SetShown(true)
-    dv.backToDungeon:SetText("Back to " .. m.title)
+    dv.backToDungeon:SetText(Locale.format("Back to %s", m.title))
     dv.detail:show(v.questID, { dungeon = v.key })
     return
   end
@@ -414,7 +415,7 @@ local function updateDungeon(v, ctx)
       if a.group ~= b.group then return a.group < b.group end
       return a.order < b.order
     end)
-    dv.questsHeading:SetText("All quests (" .. #rows .. ")")
+    dv.questsHeading:SetText(Locale.format("All quests (%d)", #rows))
     dv.questList:set(rows, "dungeon:" .. tostring(v.key))
   end
 end

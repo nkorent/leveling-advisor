@@ -80,6 +80,35 @@ describe("tools/build.sh", function()
     assert.is_falsy(list:find("LevelingAdvisor/Data/", 1, true))
   end)
 
+  it("ships every file the TOC lists (and Bindings.xml, Media)", function()
+    local tmp = copyWithoutData()
+    local code, out = build(tmp, tmp .. "/LevelingAdvisor", "--allow-missing-data")
+    local zip = zipIn(out, tmp, "%-nodata")
+    local c2, list = run("unzip -l " .. tostring(zip))
+    local f = assert(io.open(ROOT .. "/LevelingAdvisor/LevelingAdvisor.toc"))
+    local toc = f:read("*a")
+    f:close()
+    run("rm -rf " .. tmp)
+    assert.are.equal(0, code, out)
+    assert.are.equal(0, c2, list)
+    local n, locales = 0, 0
+    for line in toc:gmatch("[^\r\n]+") do
+      if not line:match("^%s*#") and line:match("%S") then
+        local path = line:gsub("\\", "/"):gsub("%s+$", "")
+        -- Data is generated and absent from this no-data build
+        if not path:match("^Data/") then
+          n = n + 1
+          if path:match("^Locales/") then locales = locales + 1 end
+          assert.is_truthy(list:find("LevelingAdvisor/" .. path, 1, true), "TOC file missing from zip: " .. path)
+        end
+      end
+    end
+    assert.is_true(n > 30)
+    assert.are.equal(8, locales)
+    assert.is_truthy(list:find("LevelingAdvisor/Bindings.xml", 1, true))
+    assert.is_truthy(list:find("LevelingAdvisor/Media/Logo", 1, true))
+  end)
+
   it("names the zip -provisional and warns when Meta.lua says provisional = true", function()
     local tmp = copyWithoutData()
     local dir = tmp .. "/LevelingAdvisor"

@@ -161,9 +161,9 @@ def test_field_25_unavailable_after(tmp_path):
     assert encode_quest(mq(1, unavailable_after=[7]))[24] == [7]     # 0-based list index 24 == Lua 25
 
 
-def _ob(kind, ident, name, count=None, sources=None, from_kind=None, more=False):
+def _ob(kind, ident, name, count=None, sources=None, from_kind=None, more=False, ids=None):
     return {"kind": kind, "id": ident, "name": name, "count": count, "from": sources, "from_kind": from_kind,
-            "from_more": more}
+            "from_more": more, "from_ids": ids}
 
 
 def test_field_13_objective_index_and_field_26_objectives(tmp_path):
@@ -171,7 +171,8 @@ def test_field_13_objective_index_and_field_26_objectives(tmp_path):
     {kind, id, name, count, from, fromKind, fromMore} per objective (kinds 1 npc, 2 object, 3 item,
     4 other; fromKind 1 NPCs, 2 objects; fromMore true or nil)."""
     obs = [_ob("npc", 6, "Kobold Vermin", 10),
-           _ob("item", 750, "Tough Wolf Meat", 8, ["Young Wolf", "Timber Wolf", "Ragged Wolf"], "npc", True),
+           _ob("item", 750, "Tough Wolf Meat", 8, ["Young Wolf", "Timber Wolf", "Ragged Wolf"], "npc", True,
+               [100, 101, 102]),
            _ob("item", 3910, "Snuff", None, ["Old Crate"], "object"),
            _ob("other", None, None)]
     q = emit_one(tmp_path, mq(
@@ -185,6 +186,9 @@ def test_field_13_objective_index_and_field_26_objectives(tmp_path):
     assert [f[1][k] for k in range(1, 8)] == [1, 6, "Kobold Vermin", 10, None, None, None]
     assert [f[2][k] for k in (1, 2, 3, 4, 6, 7)] == [3, 750, "Tough Wolf Meat", 8, 1, True]
     assert lua_values(f[2][5]) == ["Young Wolf", "Timber Wolf", "Ragged Wolf"]
+    assert lua_values(f[2][8]) == [100, 101, 102]     # fromIds: the 8th element, only when present
+    assert f[3][8] is None and f[1][8] is None
+    assert len(encode_quest(mq(objectives=obs))[25][1]) == 8 and len(encode_quest(mq(objectives=obs))[25][0]) == 7
     assert [f[3][k] for k in (1, 2, 3, 4, 6, 7)] == [3, 3910, "Snuff", None, 2, None]
     assert lua_values(f[3][5]) == ["Old Crate"]
     assert [f[4][k] for k in range(1, 8)] == [4, None, None, None, None, None, None]

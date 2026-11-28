@@ -6,8 +6,11 @@ describe("spec.helpers.ui", function()
   before_each(function() ns, env, fake = ui.load({ noData = true }) end)
 
   it("FILES follows the TOC without Data/", function()
-    assert.equal("Core/DB.lua", ui.FILES[1])
-    assert.equal("Engine/Tuning.lua", ui.FILES[2])
+    assert.equal("Core/Locale.lua", ui.FILES[1])
+    assert.equal("Locales/deDE.lua", ui.FILES[2])
+    assert.equal("Locales/zhCN.lua", ui.FILES[9])
+    assert.equal("Core/DB.lua", ui.FILES[10])
+    assert.equal("Engine/Tuning.lua", ui.FILES[11])
     local pos = {}
     for i, f in ipairs(ui.FILES) do
       pos[f] = i

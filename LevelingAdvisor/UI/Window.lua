@@ -14,6 +14,7 @@ local UI = ns.UI
 
 local call, method = ns.Util.call, ns.Util.method
 local Style = UI.Style
+local L, Locale = ns.L, ns.Locale
 
 local TITLE = "Leveling Advisor"
 local FRAME_NAME = "LevelingAdvisorFrame"
@@ -28,16 +29,15 @@ local GEAR_ATLAS, GEAR_FILE = "QuestLog-icon-setting", "Interface\\Buttons\\UI-O
 local HIGHLIGHT_FILE = "Interface\\Buttons\\UI-Common-MouseHilight"
 
 local FOOTER_TOGGLES = {
-  { key = "elite", label = "Elite quests" },
-  { key = "dungeons", label = "Dungeons" },
+  { key = "elite", label = L["Elite quests"] },
+  { key = "dungeons", label = L["Dungeons"] },
 }
 local TOGGLE_X, TOGGLE_SPACING, TOGGLE_Y, TOGGLE_SIZE = 14, 140, 6, 24
 
 local MESSAGES = {
-  noData = "No quest data loaded. Run the data pipeline and /reload.",
-  loadError = "Quest data failed to load: ",
-  loading = "Working out your recommendations…",
-  unregistered = "Not available yet.",
+  noData = L["No quest data loaded. Run the data pipeline and /reload."],
+  loading = L["Working out your recommendations…"],
+  unregistered = L["Not available yet."],
 }
 
 local views = {} -- kind -> def
@@ -203,7 +203,8 @@ end
 
 local function versionText()
   local meta = type(ns.Data) == "table" and ns.Data.meta
-  return "Game data " .. tostring(type(meta) == "table" and meta.gameData or "not built")
+  local game = type(meta) == "table" and meta.gameData
+  return game and Locale.format("Game data %s", tostring(game)) or L["Game data not built"]
 end
 
 local function buildFooter(f)
@@ -257,7 +258,7 @@ local function buildGear(f)
   -- Settings.open refuses in combat with its own message.
   gear:SetScript("OnClick", function() ns.Settings.open() end)
   gear:SetScript("OnEnter", function(self)
-    showTooltip(self, "ANCHOR_BOTTOM", { { "Settings", 1, 1, 1 } })
+    showTooltip(self, "ANCHOR_BOTTOM", { { L["Settings"], 1, 1, 1 } })
   end)
   gear:SetScript("OnLeave", hideTooltip)
   f.laGear = gear
@@ -304,7 +305,7 @@ end
 local function statusMessage(ctx, def)
   if ctx.status == "no-data" then
     local err = ns.Advisor and ns.Advisor.loadError
-    return err and (MESSAGES.loadError .. tostring(err)) or MESSAGES.noData
+    return err and Locale.format("Quest data failed to load: %s", tostring(err)) or MESSAGES.noData
   elseif ctx.status == "loading" then
     return MESSAGES.loading
   elseif not def then
@@ -529,6 +530,8 @@ end
 
 -- Advisor results re-render the open book.
 ns.Advisor.onUpdate(function() UI.refresh() end)
+-- So does a name that arrived in the client's language (UI/Names.lua; throttled there).
+if type(UI.Names) == "table" then UI.Names.onChange(function() UI.refresh() end) end
 
 -- A route page opened in combat has no plan; draw it once the fight is over.
 ns.Events.on("PLAYER_REGEN_ENABLED", function()
@@ -539,7 +542,7 @@ end)
 -- Key binding (Bindings.xml).
 ---------------------------------------------------------------------------
 BINDING_HEADER_LEVELINGADVISOR = "Leveling Advisor"
-BINDING_NAME_LEVELINGADVISOR_TOGGLE = "Toggle Leveling Advisor"
+BINDING_NAME_LEVELINGADVISOR_TOGGLE = L["Toggle Leveling Advisor"]
 
 function LevelingAdvisor_Toggle()
   UI.toggle()

@@ -2,6 +2,7 @@ local _, ns = ...; ns.UI = ns.UI or {}; ns.UI.QuestInfo = ns.UI.QuestInfo or {}
 local QuestInfo = ns.UI.QuestInfo
 local Style = ns.UI.Style
 local call, method = ns.Util.call, ns.Util.method
+local L, Locale = ns.L, ns.Locale
 
 -- Pure helpers shared by the book's quest rows, detail page and search.
 
@@ -25,19 +26,46 @@ function QuestInfo.marker(state)
   return MARKERS[state] or MARKERS.available
 end
 
--- A place's name, or nil: an NPC's from the data (kind 1), an object's own name (kind 2).
-function QuestInfo.placeName(db, place)
+-- Names. Quest, NPC, zone and item names show in the client's language (UI/Names.lua
+-- through Util.name), the data name until the game has the client's. The `names`
+-- argument of the helpers below (optional) is a resolver of the same shape,
+-- names(kind, id, fallback) -> name: the task box model passes its own to stay pure.
+local gameName = ns.Util.name
+
+local function nameOf(names, kind, id, fallback)
+  return (names or gameName)(kind, id, fallback)
+end
+
+-- A place's name, or nil: an NPC's (kind 1; the data's name until the client's is
+-- known), an object's own name from the data (kind 2: objects have no name lookup).
+function QuestInfo.placeName(db, place, names)
   if type(place) ~= "table" then return nil end
   if place.kind == 2 then return place.name end
   if place.kind ~= 1 then return nil end
   local npc = method(db, "npc", place.id)
-  return type(npc) == "table" and npc[1] or nil
+  return nameOf(names, "npc", place.id, type(npc) == "table" and npc[1] or nil)
 end
 QuestInfo.npcName = QuestInfo.placeName -- older callers
 
+-- A zone's name, or nil for a map that is not a zone of the data.
 function QuestInfo.zoneName(db, mapID)
   local z = mapID and method(db, "zone", mapID)
-  return type(z) == "table" and z.name or nil
+  if type(z) ~= "table" then return nil end
+  return gameName("zone", mapID, z.name)
+end
+
+-- A quest's title: the client's, else the data's (fallback).
+function QuestInfo.questName(questID, fallback)
+  return gameName("quest", questID, fallback)
+end
+
+-- What an objective (Contract A field 26) is called: an NPC's or an item's name in the
+-- client's language once known; an object's or a free text's as the data has it.
+function QuestInfo.objectiveName(o, names)
+  if type(o) ~= "table" then return nil end
+  if o.kind == 1 then return nameOf(names, "npc", o.id, o.name) end
+  if o.kind == 3 then return nameOf(names, "item", o.id, o.name) end
+  return o.name
 end
 
 -- Localized class name for a class file ("DRUID"), else Title-case.
@@ -62,8 +90,8 @@ end
 -- "Turn in: Marine Tidehunter · 134 yd · ~880 XP"
 function QuestInfo.subLine(db, row, state)
   if row.later and row.goodAt then
-    if row.state == "progress" then return "In your log — better at level " .. row.goodAt end
-    return "Good at level " .. row.goodAt
+    if row.state == "progress" then return Locale.format("In your log — better at level %d", row.goodAt) end
+    return Locale.format("Good at level %d", row.goodAt)
   end
   local place, isTurnIn
   if row.state == "complete" then
@@ -74,20 +102,20 @@ function QuestInfo.subLine(db, row, state)
   local known = type(place) == "table"
   local here = known and type(state) == "table" and place.mapID == state.mapID
   local who = known and QuestInfo.npcName(db, place) or nil
-  if who and isTurnIn then who = "Turn in: " .. who end
+  if who and isTurnIn then who = Locale.format("Turn in: %s", who) end
   if known and place.mapID and not here then
     local zone = QuestInfo.zoneName(db, place.mapID)
     if zone then who = who and (who .. ", " .. zone) or zone end
   end
   if who then parts[#parts + 1] = who end
-  if here and row.yards then parts[#parts + 1] = math.floor(row.yards + 0.5) .. " yd" end
-  if (row.xp or 0) > 0 then parts[#parts + 1] = "~" .. Style.number(row.xp) .. " XP" end
+  if here and row.yards then parts[#parts + 1] = Locale.format("%d yd", math.floor(row.yards + 0.5)) end
+  if (row.xp or 0) > 0 then parts[#parts + 1] = Locale.format("~%s XP", Style.number(row.xp)) end
   return table.concat(parts, " · ")
 end
 
 -- "Chain 15/21": a chain position (QuestInfo.chainPosition).
 function QuestInfo.chainText(pos)
-  return "Chain " .. pos.index .. "/" .. pos.length
+  return Locale.format("Chain %d/%d", pos.index, pos.length)
 end
 
 -- Tag chips for a row: { { text, color } } in display order. `q` is the DB quest. With `db`
@@ -103,20 +131,18 @@ function QuestInfo.tags(row, q, db, state)
     out[#out + 1] = { text = QuestInfo.className(t.class),
       color = c and { c.r, c.g, c.b } or soft }
   end
-  if t.group then out[#out + 1] = { text = t.group .. " players", color = soft } end
-  if t.elite then out[#out + 1] = { text = "Elite", color = soft } end
+  if t.group then out[#out + 1] = { text = Locale.plural(t.group, "%d players"), color = soft } end
+  if t.elite then out[#out + 1] = { text = L["Elite"], color = soft } end
   if row.soon and q and q.requiredLevel then
-    out[#out + 1] = { text = "Unlocks at " .. q.requiredLevel, color = soft }
+    out[#out + 1] = { text = Locale.format("Unlocks at %d", q.requiredLevel), color = soft }
   end
-  if t.unverified then out[#out + 1] = { text = "unverified", color = soft } end
+  if t.unverified then out[#out + 1] = { text = L["unverified"], color = soft } end
   return out
 end
 
 ---------------------------------------------------------------------------
 -- Availability, rows, chains, "Why Now" and the detail model.
 ---------------------------------------------------------------------------
-local FACTION_NAMES = { [1] = "Alliance", [2] = "Horde" }
-
 local function firstMissingPrereq(q, state)
   local completed = state.completed or {}
   local prereq = q.prereq or {}
@@ -157,48 +183,52 @@ end
 local function pathTexts(path)
   if type(path) ~= "table" then return nil end
   if path.blocked then
-    return "Needs earlier quests that are not available to your character.", "Needs unavailable quests"
+    return L["Needs earlier quests that are not available to your character."], L["Needs unavailable quests"]
   end
   if (path.remaining or 0) <= 1 or not path.first then return nil end
   local step = path.steps[path.first]
-  local n = Style.number(path.remaining)
-  return "Needs " .. n .. " earlier quests first. Start with " .. tostring(step.name or "Unknown quest") .. ".",
-    "Needs " .. n .. " earlier quests"
+  local n = path.remaining
+  local start = step.name and Locale.format("Start with %s.", tostring(QuestInfo.questName(step.questID, step.name)))
+    or L["Start with Unknown quest.@@the quest's name is not known"]
+  return Locale.plural(n, "Needs %d earlier quests first.") .. " " .. start,
+    Locale.plural(n, "Needs %d earlier quests")
 end
 
 -- One entry per Eligibility reason code: function(db, q, state, path) -> text, short.
 -- `path` is the quest's unlock path when the caller has it.
 local REASONS = {
-  completed = function() return "You have completed this quest.", "Completed" end,
-  ignored = function() return "You are ignoring this quest.", "Ignored" end,
-  ["no-data"] = function() return "Not enough data to recommend this quest.", "No data" end,
+  completed = function() return L["You have completed this quest."], L["Completed"] end,
+  ignored = function() return L["You are ignoring this quest."], L["Ignored"] end,
+  ["no-data"] = function() return L["Not enough data to recommend this quest."], L["No data"] end,
   faction = function(_, q)
-    local f = FACTION_NAMES[q.faction] or "Other faction"
-    return f .. " only.", f .. " only"
+    if q.faction == 1 then return L["Alliance only."], L["Alliance only"] end
+    if q.faction == 2 then return L["Horde only."], L["Horde only"] end
+    return L["Other faction only."], L["Other faction only"]
   end,
-  race = function() return "Not available to your race.", "Other race" end,
-  class = function() return "Not available to your class.", "Other class" end,
-  exclusive = function() return "You did a quest that rules this one out.", "Ruled out" end,
-  unavailable = function() return "You did a quest that rules this one out.", "Ruled out" end,
-  breadcrumb = function() return "You already have the quest it leads to.", "Not needed" end,
+  race = function() return L["Not available to your race."], L["Other race"] end,
+  class = function() return L["Not available to your class."], L["Other class"] end,
+  exclusive = function() return L["You did a quest that rules this one out."], L["Ruled out"] end,
+  unavailable = function() return L["You did a quest that rules this one out."], L["Ruled out"] end,
+  breadcrumb = function() return L["You already have the quest it leads to."], L["Not needed"] end,
   prereq = function(db, q, state, path)
     local text, short = pathTexts(path)
     if text then return text, short end
     local p = firstMissingPrereq(q, state)
     local pq = p and method(db, "quest", p)
-    local name = type(pq) == "table" and pq.name or "an earlier quest"
-    return "Needs " .. name .. " first.", "Needs an earlier quest"
+    local name = type(pq) == "table" and pq.name and QuestInfo.questName(p, pq.name)
+    return name and Locale.format("Needs %s first.", name) or L["Needs an earlier quest first."],
+      L["Needs an earlier quest"]
   end,
   level = function(_, q)
-    return "Requires level " .. q.requiredLevel .. ".", "Requires level " .. q.requiredLevel
+    return Locale.format("Requires level %d.", q.requiredLevel), Locale.format("Requires level %d", q.requiredLevel)
   end,
   ["max-level"] = function(_, q)
-    return "Only up to level " .. q.requiredMaxLevel .. ".", "Too late"
+    return Locale.format("Only up to level %d.", q.requiredMaxLevel), L["Too late"]
   end,
   ["too-high"] = function(_, q)
-    return "Quest level " .. q.level .. " is too high for you yet.", "Too high"
+    return Locale.format("Quest level %d is too high for you yet.", q.level), L["Too high"]
   end,
-  grey = function() return "Too low for your level (grey).", "Grey" end,
+  grey = function() return L["Too low for your level (grey)."], L["Grey"] end,
 }
 
 -- -> status ("available" | "soon" | "progress" | "complete" | "done" | "unavailable"),
@@ -207,16 +237,16 @@ local REASONS = {
 function QuestInfo.availability(db, q, state, path)
   local E = ns.Eligibility
   local ok, result, reason = pcall(E.check, db, q, state)
-  if not ok then return "unavailable", "Not enough data to recommend this quest.", "No data" end
-  if result == "eligible" then return "available", "You can pick it up now.", "Available" end
+  if not ok then return "unavailable", L["Not enough data to recommend this quest."], L["No data"] end
+  if result == "eligible" then return "available", L["You can pick it up now."], L["Available"] end
   if result == "soon" then
-    return "soon", "Unlocks at level " .. q.requiredLevel .. ".", "Unlocks at " .. q.requiredLevel
+    return "soon", Locale.format("Unlocks at level %d.", q.requiredLevel), Locale.format("Unlocks at %d", q.requiredLevel)
   end
   if reason == "in-log" then
     if E.logState(state, q.id) == "complete" then
-      return "complete", "Ready to turn in.", "Ready to turn in"
+      return "complete", L["Ready to turn in."], L["Ready to turn in"]
     end
-    return "progress", "In your quest log.", "In your log"
+    return "progress", L["In your quest log."], L["In your log"]
   end
   if reason == "completed" then return "done", REASONS.completed() end
   local f = REASONS[reason] or REASONS["no-data"]
@@ -353,7 +383,8 @@ function QuestInfo.why(db, q, state, source)
   source = type(source) == "table" and source or {}
   if ns.Eligibility.logState(state, q.id) == "complete" then
     local who = QuestInfo.npcName(db, q.turnIn)
-    return "It is complete: turn it in to " .. (who or "the quest giver") .. "."
+    return who and Locale.format("It is complete: turn it in to %s.", who)
+      or L["It is complete: turn it in to the quest giver."]
   end
   -- the source only explains quests that can still be picked up or are underway
   local status, text = QuestInfo.availability(db, q, state)
@@ -361,54 +392,58 @@ function QuestInfo.why(db, q, state, source)
   local section = source.section
   if section == "later" then
     local good = source.goodAt or ns.Difficulty.goodAt(q)
-    return "Too high for now — good at level " .. good .. "."
+    return Locale.format("Too high for now — good at level %d.", good)
   end
   if section == "here" then
     if source.yards then
-      return "Its quest giver is " .. math.floor(source.yards + 0.5) .. " yd from you."
+      return Locale.format("Its quest giver is %d yd from you.", math.floor(source.yards + 0.5))
     end
-    return "Its quest giver is close to you."
+    return L["Its quest giver is close to you."]
   elseif section == "class" then
-    return "A " .. (QuestInfo.className(state.classFile) or "class") .. " class quest."
+    local class = QuestInfo.className(state.classFile)
+    return class and Locale.format("A %s class quest.", class)
+      or L["A class class quest.@@the player's class is not known"]
   elseif section == "chains" then
     local pos = QuestInfo.chainPosition(db, q.id, state)
-    if not pos then return "The next step of a chain you have started." end
-    return "The next step of a chain you have started (step " .. pos.index .. " of " .. pos.length .. ")."
+    if not pos then return L["The next step of a chain you have started."] end
+    return Locale.format("The next step of a chain you have started (step %d of %d).", pos.index, pos.length)
   elseif section == "next" then
-    return "One of the first quests in " .. (QuestInfo.zoneName(db, q.zone) or "that zone")
-      .. ", your next recommended zone."
+    local zone = QuestInfo.zoneName(db, q.zone)
+    return zone and Locale.format("One of the first quests in %s, your next recommended zone.", zone)
+      or L["One of the first quests in that zone, your next recommended zone."]
   end
   if source.stepIndex then
-    local text = "Step " .. source.stepIndex .. " of your " .. tostring(source.zoneName or "zone") .. " route."
+    local text = source.zoneName
+      and Locale.format("Step %d of your %s route.", source.stepIndex, tostring(source.zoneName))
+      or Locale.format("Step %d of your zone route.", source.stepIndex)
     if (source.others or 0) > 0 then
-      text = text .. " Done together with " .. source.others .. " other "
-        .. (source.others == 1 and "quest" or "quests") .. " there."
+      text = text .. " " .. Locale.plural(source.others, "Done together with %d other quests there.")
     end
     return text
   end
   if source.dungeon then
-    return "A quest for " .. dungeonName(db, source.dungeon) .. ": pick it up before you go."
+    return Locale.format("A quest for %s: pick it up before you go.", dungeonName(db, source.dungeon))
   end
   return text
 end
 
-local STATE_WORDS = { available = "Not picked up yet", progress = "In your quest log",
-  complete = "Ready to turn in", done = "Completed" }
+local STATE_WORDS = { available = L["Not picked up yet"], progress = L["In your quest log"],
+  complete = L["Ready to turn in"], done = L["Completed"] }
 
 local function placeTitle(db, place)
   local zone = QuestInfo.zoneName(db, place.mapID)
-  if place.kind == 2 then return "An object" .. (zone and (", " .. zone) or "") end
-  if place.kind == 3 then return "Starts from an item" end
-  local name = QuestInfo.npcName(db, place) or "Quest giver"
+  if place.kind == 2 then return L["An object"] .. (zone and (", " .. zone) or "") end
+  if place.kind == 3 then return L["Starts from an item"] end
+  local name = QuestInfo.npcName(db, place) or L["Quest giver"]
   return name .. (zone and (", " .. zone) or "")
 end
 
 local function turnInPart(db, q)
   local g, t = q.giver, q.turnIn
   if type(t) ~= "table" then return nil end
-  if type(g) == "table" and g.kind == t.kind and g.id == t.id then return " · turn in to the same NPC" end
+  if type(g) == "table" and g.kind == t.kind and g.id == t.id then return " · " .. L["turn in to the same NPC"] end
   local name = QuestInfo.npcName(db, t)
-  return name and (" · turn in to " .. name) or nil
+  return name and (" · " .. Locale.format("turn in to %s", name)) or nil
 end
 
 -- `startText`: the whole status of a quest locked behind its unlock path (pathTexts).
@@ -418,10 +453,10 @@ local function giverBox(db, q, state, status, short, startText)
   local status_text = startText
   if not status_text then
     local word = STATE_WORDS[status]
-    if status == "soon" then word = "Unlocks at level " .. tostring(q.requiredLevel) end
+    if status == "soon" then word = Locale.format("Unlocks at level %d", q.requiredLevel) end
     status_text = word or short
     local d = dist(db, state, place)
-    if d then status_text = status_text .. " · " .. math.floor(d + 0.5) .. " yd" end
+    if d then status_text = status_text .. " · " .. Locale.format("%d yd", math.floor(d + 0.5)) end
     if status ~= "complete" and status ~= "done" then
       status_text = status_text .. (turnInPart(db, q) or "")
     end
@@ -443,8 +478,8 @@ function QuestInfo.detail(db, questID, state, source)
   local status, _, short, reason = QuestInfo.availability(db, q, state, unlock)
   local startText = reason == "prereq" and (pathTexts(unlock)) or nil
   local d = {
-    questID = q.id, title = q.name, level = q.level, color = row.color, state = status,
-    requiredText = q.requiredLevel and ("Requires level " .. q.requiredLevel) or nil,
+    questID = q.id, title = QuestInfo.questName(q.id, q.name), level = q.level, color = row.color, state = status,
+    requiredText = q.requiredLevel and Locale.format("Requires level %d", q.requiredLevel) or nil,
     giver = giverBox(db, q, state, status, short, startText),
     why = QuestInfo.why(db, q, state, source),
     objective = q.objectiveText,
@@ -453,14 +488,14 @@ function QuestInfo.detail(db, questID, state, source)
   -- the chain position counts the quests the Unlock Path counts, with or without a path
   local pos = QuestInfo.chainPosition(db, questID, state)
   if pos then
-    d.chainText = QuestInfo.chainText(pos) .. (pos.index == pos.length and " · last step" or "")
+    d.chainText = QuestInfo.chainText(pos) .. (pos.index == pos.length and (" · " .. L["last step"]) or "")
   end
   -- the chain has its own text; the chips (no db and state: no chain chip) are the other tags
   d.tags = QuestInfo.tags(row, q)
-  if row.xp > 0 then d.xpText = "~" .. Style.number(row.xp) .. " XP" end
+  if row.xp > 0 then d.xpText = Locale.format("~%s XP", Style.number(row.xp)) end
   local chainXP = QuestInfo.chainXP(db, q, state)
   if chainXP and chainXP > row.xp then
-    d.chainXpText = "~" .. Style.number(chainXP) .. " XP for the rest of the chain"
+    d.chainXpText = Locale.format("~%s XP for the rest of the chain", Style.number(chainXP))
   end
   return d
 end
@@ -475,12 +510,19 @@ local function hasXY(p)
   return type(p) == "table" and p.mapID ~= nil and type(p.x) == "number" and type(p.y) == "number"
 end
 
-local function labelFor(db, prefix, place)
+-- "Quest giver: Name", or the bare word without a name.
+local function labelFor(db, kind, place)
   local who = QuestInfo.placeName(db, place)
-  return who and (prefix .. ": " .. who) or prefix
+  if kind == "both" then
+    return who and Locale.format("Quest giver and turn-in: %s", who) or L["Quest giver and turn-in"]
+  elseif kind == "giver" then
+    return who and Locale.format("Quest giver: %s", who) or L["Quest giver"]
+  end
+  return who and Locale.format("Turn in: %s", who) or L["Turn in"]
 end
 
--- Pure. Returns { mapID, mapName, points, others, complete, questID, objectiveText }
+-- Pure. Returns { mapID, mapName (nil for a zone not in the data), points, others, complete,
+-- questID, objectiveText }
 -- or nil when no point of the quest has coordinates. A giver or turn-in point carries
 -- its place (the one its label names); a giver and turn-in close together share one
 -- point of kind "giver" with merged = true, which also carries the giver's place
@@ -520,12 +562,12 @@ function QuestInfo.miniMap(db, q, state)
   if giver and turnin and math.abs(giver.x - turnin.x) <= MERGE_DISTANCE
     and math.abs(giver.y - turnin.y) <= MERGE_DISTANCE then
     points[#points + 1] = { kind = "giver", merged = true, x = giver.x, y = giver.y, place = turnin,
-      giverPlace = giver, label = labelFor(db, "Quest giver and turn-in", turnin) }
+      giverPlace = giver, label = labelFor(db, "both", turnin) }
   else
     if giver then points[#points + 1] = { kind = "giver", x = giver.x, y = giver.y, place = giver,
-      label = labelFor(db, "Quest giver", giver) } end
+      label = labelFor(db, "giver", giver) } end
     if turnin then points[#points + 1] = { kind = "turnin", x = turnin.x, y = turnin.y, place = turnin,
-      label = labelFor(db, "Turn in", turnin) } end
+      label = labelFor(db, "turnin", turnin) } end
   end
   local others, otherIdx = {}, {}
   local objectivePoints = {}
@@ -535,12 +577,12 @@ function QuestInfo.miniMap(db, q, state)
       if c.kind == "objective" then
         local o = type(p.objective) == "table" and p.objective or nil
         objectivePoints[#objectivePoints + 1] = { kind = "objective", x = p.x, y = p.y,
-          label = o and o.name or "Objective", objective = o, order = #objectivePoints + 1 }
+          label = QuestInfo.objectiveName(o) or L["Objective"], objective = o, order = #objectivePoints + 1 }
       end
     else
       local o = otherIdx[p.mapID]
       if not o then
-        o = { mapID = p.mapID, name = QuestInfo.zoneName(db, p.mapID) or ("map " .. tostring(p.mapID)), count = 0 }
+        o = { mapID = p.mapID, name = QuestInfo.zoneName(db, p.mapID) or Locale.format("map %s", tostring(p.mapID)), count = 0 }
         otherIdx[p.mapID] = o
         others[#others + 1] = o
       end
@@ -560,8 +602,9 @@ function QuestInfo.miniMap(db, q, state)
     points[#points + 1] = p
   end
 
-  local mm = { mapID = mapID, mapName = QuestInfo.zoneName(db, mapID) or "Map", points = points, others = others,
-    questID = q.id, objectiveText = q.objectiveText }
+  local mm = { mapID = mapID, mapName = QuestInfo.zoneName(db, mapID), points = points, others = others,
+    questID = q.id, objectiveText = q.objectiveText,
+    objectiveTotal = type(q.objectives) == "table" and #q.objectives or nil }
   local _, complete = QuestInfo.place(db, q, state)
   mm.complete = complete and true or false
   return mm
@@ -571,13 +614,22 @@ local function nonEmpty(s)
   return type(s) == "string" and s ~= "" and s or nil
 end
 
--- Pure. The NPC a Shift+click on a mini map point marks (design 2026-11-28, Calls
--- settled 8), or nil: a giver or turn-in point at an NPC gives its name; a kill or
+-- name and its NPC's ID (nil when the data has none), or nil without a name.
+local function npcMark(name, id)
+  name = nonEmpty(name)
+  if not name then return nil end
+  return name, id
+end
+
+-- Pure but for the names (the client's, or the `names` resolver's). The NPC a
+-- Shift+click on a mini map point marks (design 2026-11-28, Calls settled 8): its
+-- name and NPC ID, or nil. A giver or turn-in point at an NPC gives that NPC; a kill or
 -- talk-to objective (kind 1) its NPC; an item objective (kind 3) its drop source when
--- that is exactly one NPC. Objects, other objectives and unknown names give nil, and
--- so does a merged giver and turn-in point whose giver is someone else (the world
--- map's rule for a pin that merges two NPCs).
-function QuestInfo.markName(db, point)
+-- that is exactly one NPC, whose ID is the data's fromIds[1] (without it, no ID: Mark.markable
+-- then marks it on an English client only). Objects, other objectives and unknown names
+-- give nil, and so does a merged giver and turn-in point whose giver is someone else
+-- (the world map's rule for a pin that merges two NPCs).
+function QuestInfo.markName(db, point, names)
   if type(point) ~= "table" then return nil end
   if point.kind == "giver" or point.kind == "turnin" then
     local place = point.place
@@ -586,13 +638,14 @@ function QuestInfo.markName(db, point)
       local giver = point.giverPlace
       if not (type(giver) == "table" and giver.kind == place.kind and giver.id == place.id) then return nil end
     end
-    return nonEmpty(QuestInfo.placeName(db, place))
+    return npcMark(QuestInfo.placeName(db, place, names), place.id)
   end
   local o = point.kind == "objective" and point.objective or nil
   if type(o) ~= "table" then return nil end
-  if o.kind == 1 then return nonEmpty(o.name) end
+  if o.kind == 1 then return npcMark(nameOf(names, "npc", o.id, o.name), o.id) end
   if o.kind == 3 and o.fromKind == 1 and type(o.from) == "table" and #o.from == 1 and not o.fromMore then
-    return nonEmpty(o.from[1])
+    local id = type(o.fromIds) == "table" and o.fromIds[1] or nil
+    return npcMark(id and nameOf(names, "npc", id, o.from[1]) or o.from[1], id)
   end
   return nil
 end
@@ -603,7 +656,7 @@ end
 local LIGHT = { 0.8, 0.8, 0.8 }
 local GREY = { 0.62, 0.62, 0.62 }
 local DONE = { 0.1, 1, 0.1 }
-local KIND_WORDS = { [1] = "Kill", [2] = "Object · use or collect", [3] = "Item", [4] = "Objective" }
+local KIND_WORDS = { [1] = L["Kill"], [2] = L["Object · use or collect"], [3] = L["Item"], [4] = L["Objective"] }
 
 -- C_QuestLog.GetQuestObjectives(questID) for a quest in the player's log, else nil.
 -- Fail-soft: a missing or failing API reads as no live data.
@@ -627,33 +680,69 @@ local function counts(entry)
   return have, need
 end
 
+local fold = ns.Util.fold
+
 local function liveLabel(text)
-  return (text:gsub(SUFFIX, ""):gsub(PREFIX, ""):lower())
+  return fold((text:gsub(SUFFIX, ""):gsub(PREFIX, "")))
+end
+
+local LIVE_TYPE = { [1] = "monster", [2] = "object", [3] = "item" }
+
+local function progressOf(e)
+  local have, need = counts(e)
+  if not need then return nil end
+  have = have or 0
+  return { have = have, need = need, done = e.finished == true or have >= need }
+end
+
+-- The live entry whose label is one of the folded `keys`: an exact label wins; several
+-- partial matches are ambiguous (nil).
+local function findByName(list, keys, wantType)
+  local exact, partial = nil, {}
+  for _, e in ipairs(list) do
+    if type(e) == "table" and type(e.text) == "string" and (not wantType or e.type == wantType) then
+      local label = liveLabel(e.text)
+      local hit, part = false, false
+      for _, key in ipairs(keys) do
+        if label == key or label == key .. " slain" then hit = true
+        elseif label:find(key, 1, true) then part = true end
+      end
+      if hit then exact = exact or e elseif part then partial[#partial + 1] = e end
+    end
+  end
+  return exact or (#partial == 1 and partial[1]) or nil
 end
 
 -- The live entry of the objective called `name` (its text holds the name; "Name: 3/8",
 -- "3/8 Name", "Name slain: 3/8"), with type `wantType` when given. An exact label wins;
 -- several partial matches are ambiguous (nil). Returns { have, need, done } or nil.
-function QuestInfo.liveProgress(list, name, wantType)
-  if type(list) ~= "table" or type(name) ~= "string" or name == "" then return nil end
-  local key = name:lower()
-  local exact, partial = nil, {}
-  for _, e in ipairs(list) do
-    if type(e) == "table" and type(e.text) == "string" and (not wantType or e.type == wantType) then
-      local label = liveLabel(e.text)
-      if label == key or label == key .. " slain" then
-        exact = exact or e
-      elseif label:find(key, 1, true) then
-        partial[#partial + 1] = e
-      end
+-- `objective` (field-26 entry) adds the client's name of its NPC or item to the names
+-- tried, and a fallback by position (objective.index in the live list) when the live
+-- list and the data's objectives are the same length (`total`, or objective.total) and the
+-- live type fits the kind (not on an English client, where names always match); kind 4 is never matched by position.
+function QuestInfo.liveProgress(list, name, wantType, objective, total)
+  if type(list) ~= "table" then return nil end
+  local keys = {}
+  if type(name) == "string" and name ~= "" then keys[1] = fold(name) end
+  local o = type(objective) == "table" and objective or nil
+  if o and (o.kind == 1 or o.kind == 3) and o.id then
+    local kind = o.kind == 1 and "npc" or "item"
+    local local_ = ns.Util.name(kind, o.id, nil)
+    if type(local_) == "string" and local_ ~= "" and ns.Util.nameKnown(kind, o.id) then
+      keys[#keys + 1] = fold(local_)
     end
   end
-  local e = exact or (#partial == 1 and partial[1]) or nil
-  if not e then return nil end
-  local have, need = counts(e)
-  if not need then return nil end
-  have = have or 0
-  return { have = have, need = need, done = e.finished == true or have >= need }
+  if #keys == 0 and not o then return nil end
+  local e = #keys > 0 and findByName(list, keys, wantType) or nil
+  if not e and o and LIVE_TYPE[o.kind] and Locale.code ~= "enUS" then
+    total = tonumber(total or o.total)
+    local at = list[tonumber(o.index)]
+    if total and total == #list and type(at) == "table" and at.type == LIVE_TYPE[o.kind]
+      and (not wantType or at.type == wantType) then
+      e = at
+    end
+  end
+  return e and progressOf(e) or nil
 end
 
 local function says(text, ...)
@@ -665,21 +754,34 @@ local function says(text, ...)
   return false
 end
 
+-- An NPC objective without a count whose quest text says speak or talk: a talk-to.
+function QuestInfo.isTalkTo(o, objectiveText)
+  return o.kind == 1 and o.count == nil and says(objectiveText, "speak", "talk")
+end
+
 -- "Item · 8 needed", "Kill · 10 needed", "Talk to", "Object · use or collect", "Objective".
 function QuestInfo.objectiveKind(o, need, objectiveText)
-  if o.kind == 1 and o.count == nil and says(objectiveText, "speak", "talk") then return "Talk to" end
-  local text = KIND_WORDS[o.kind] or "Objective"
-  if need then text = text .. " · " .. need .. " needed" end
+  if QuestInfo.isTalkTo(o, objectiveText) then return L["Talk to"] end
+  local text = KIND_WORDS[o.kind] or L["Objective"]
+  if need then text = text .. " · " .. Locale.format("%d needed", need) end
   return text
 end
 
 -- "Drops from: Young Wolf, Timber Wolf, …" / "Found in: Old Crate", or nil.
-function QuestInfo.objectiveSources(o)
+-- NPC sources show in the client's language when the data has their ids (fromIds); `names` is
+-- the optional resolver of the helpers above.
+function QuestInfo.objectiveSources(o, names)
   if type(o.from) ~= "table" or #o.from == 0 then return nil end
-  local names = {}
-  for i = 1, math.min(#o.from, 3) do names[i] = tostring(o.from[i]) end
-  if o.fromMore or #o.from > 3 then names[#names + 1] = "…" end
-  return (o.fromKind == 2 and "Found in: " or "Drops from: ") .. table.concat(names, ", ")
+  local list = {}
+  local ids = o.fromKind == 1 and type(o.fromIds) == "table" and o.fromIds or nil
+  for i = 1, math.min(#o.from, 3) do
+    local name = tostring(o.from[i])
+    list[i] = ids and ids[i] and tostring(nameOf(names, "npc", ids[i], name)) or name
+  end
+  if o.fromMore or #o.from > 3 then list[#list + 1] = "…" end
+  list = table.concat(list, ", ")
+  if o.fromKind == 2 then return Locale.format("Found in: %s", list) end
+  return Locale.format("Drops from: %s", list)
 end
 
 -- Tooltip lines { {text, r, g, b}, ... } of an objective dot. `point` is a mini map
@@ -687,19 +789,19 @@ end
 -- live objectives (QuestInfo.liveObjectives) or nil. Live counts win over the data.
 function QuestInfo.objectiveTooltip(point, model, live)
   local o = type(point.objective) == "table" and point.objective or nil
-  local lines = { { (o and o.name) or "Objective", 1, 1, 1 } }
+  local lines = { { QuestInfo.objectiveName(o) or L["Objective"], 1, 1, 1 } }
   if o then
-    local progress = QuestInfo.liveProgress(live, o.name)
+    local progress = QuestInfo.liveProgress(live, o.name, nil, o, model and model.objectiveTotal)
     lines[#lines + 1] = { QuestInfo.objectiveKind(o, (progress and progress.need) or o.count,
       model and model.objectiveText), LIGHT[1], LIGHT[2], LIGHT[3] }
     local sources = QuestInfo.objectiveSources(o)
     if sources then lines[#lines + 1] = { sources, LIGHT[1], LIGHT[2], LIGHT[3] } end
     if progress then
       local c = progress.done and DONE or { 1, 1, 1 }
-      lines[#lines + 1] = { "Progress: " .. progress.have .. "/" .. progress.need, c[1], c[2], c[3] }
+      lines[#lines + 1] = { Locale.format("Progress: %d/%d", progress.have, progress.need), c[1], c[2], c[3] }
     end
   end
   lines[#lines + 1] = { string.format("%.1f, %.1f", tonumber(point.x) or 0, tonumber(point.y) or 0)
-    .. " · Click: set waypoint", GREY[1], GREY[2], GREY[3] }
+    .. " · " .. L["Click: set waypoint"], GREY[1], GREY[2], GREY[3] }
   return lines
 end

@@ -3,15 +3,18 @@ local Items = ns.UI.Items
 local UI = ns.UI
 local Style = UI.Style
 local call, method = ns.Util.call, ns.Util.method
+local L, Locale = ns.L, ns.Locale
 
 -- Item buttons, the quest items/rewards model and the proficiency check
 -- (spec 5.6). Names and quality load asynchronously; the icon is instant.
 local PLATE = "Interface\\QuestFrame\\UI-QuestItemNameFrame"
 local NOTE_COLOR = { 1, 0.82, 0 }
-local NOTES = {
-  given = "Leveling Advisor: given to you when you accept the quest",
-  needed = "Leveling Advisor: needed for %s",
-}
+-- The tooltip note of a provided ("given") or required ("needed") item.
+local function noteText(kind, questName)
+  if kind == "given" then return L["Leveling Advisor: given to you when you accept the quest"] end
+  if kind == "needed" then return Locale.format("Leveling Advisor: needed for %s", questName) end
+  return nil
+end
 
 -- C_Item functions, falling back to the older globals when C_Item is absent.
 local function itemAPI()
@@ -90,7 +93,7 @@ end
 -- field 26), else the item's own name (env.itemName, GetItemInfo).
 local function requiredName(q, id, env)
   for _, o in ipairs(q.objectives or {}) do
-    if o.kind == 3 and o.id == id and o.name then return o.name end
+    if o.kind == 3 and o.id == id and o.name then return o.name, o end
   end
   return env.itemName and env.itemName(id) or nil
 end
@@ -111,37 +114,45 @@ function Items.model(db, q, state, env)
     local id, count = e, nil
     if type(e) == "table" then id, count = e[1], e[2] end
     local have = env.count and env.count(id) or 0
-    local progress = env.objectives
-      and UI.QuestInfo.liveProgress(env.objectives, requiredName(q, id, env), "item") or nil
+    local progress
+    if env.objectives then
+      local name, o = requiredName(q, id, env)
+      progress = UI.QuestInfo.liveProgress(env.objectives, name, "item", o,
+        type(q.objectives) == "table" and #q.objectives or nil)
+    end
     if progress then count, have = progress.need, progress.have end
     m.required[#m.required + 1] = { itemID = id, count = count, have = have, note = "needed" }
   end
   local r = q.rewards or {}
-  local xpLine, money
+  local xpLine, xpZero, money
   if live then
     m.choice, m.fixed = copyEntries(live.choice), copyEntries(live.fixed)
     money = live.money
-    if live.xp then xpLine = "Experience: " .. Style.number(live.xp) end
+    if live.xp then
+      -- the log's own figure; a zero says nothing and is left out
+      xpLine = Locale.format("Experience: %s", Style.number(live.xp))
+      xpZero = Style.number(live.xp) == "0"
+    end
   else
     m.choice, m.fixed = fromDB(r.choice), fromDB(r.fixed)
     money = r.money
   end
   if not xpLine then
     local xp = ns.XP.estimate(q, state and state.level, state and state.recordedXP) or 0
-    if xp > 0 then xpLine = "Experience: ~" .. Style.number(xp) end
+    if xp > 0 then xpLine = Locale.format("Experience: ~%s", Style.number(xp)) end
   end
-  if xpLine and not xpLine:find("^Experience: 0$") then m.lines[#m.lines + 1] = xpLine end
-  if (money or 0) > 0 then m.lines[#m.lines + 1] = "Money: " .. Style.money(money) end
+  if xpLine and not xpZero then m.lines[#m.lines + 1] = xpLine end
+  if (money or 0) > 0 then m.lines[#m.lines + 1] = Locale.format("Money: %s", Style.money(money)) end
   for _, rep in ipairs(r.rep or {}) do
     local name, amount = rep[1], rep[2] or 0
-    m.lines[#m.lines + 1] = tostring(name) .. " reputation " .. (amount >= 0 and "+" or "") .. amount
+    m.lines[#m.lines + 1] = Locale.format("%s reputation %s", tostring(name), (amount >= 0 and "+" or "") .. amount)
   end
   if r.spellID then
     local name = env.spellName and env.spellName(r.spellID)
-    m.lines[#m.lines + 1] = name and ("You will learn: " .. name) or "You will learn a spell."
+    m.lines[#m.lines + 1] = name and Locale.format("You will learn: %s", name) or L["You will learn a spell."]
   end
-  if #m.choice > 0 then m.choiceLabel = "You will be able to choose one of these rewards:" end
-  if #m.fixed > 0 then m.fixedLabel = #m.choice > 0 and "You will also receive:" or "You will receive:" end
+  if #m.choice > 0 then m.choiceLabel = L["You will be able to choose one of these rewards:"] end
+  if #m.fixed > 0 then m.fixedLabel = #m.choice > 0 and L["You will also receive:"] or L["You will receive:"] end
   m.hasRewards = (#m.choice + #m.fixed + #m.lines) > 0
   return m
 end
@@ -248,9 +259,9 @@ function Items.newButton(parent, size, mini)
     if not id or type(GameTooltip) ~= "table" then return end
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
     GameTooltip:SetItemByID(id)
-    local note = self.laNote and NOTES[self.laNote]
+    local note = self.laNote and noteText(self.laNote, tostring(self.laQuestName or ""))
     if note then
-      GameTooltip:AddLine(string.format(note, tostring(self.laQuestName or "")), NOTE_COLOR[1], NOTE_COLOR[2], NOTE_COLOR[3])
+      GameTooltip:AddLine(note, NOTE_COLOR[1], NOTE_COLOR[2], NOTE_COLOR[3])
     end
     GameTooltip:Show()
   end)
@@ -271,7 +282,7 @@ function Items.newButton(parent, size, mini)
     if link then
       call(HandleModifiedItemClick, link)
     else
-      ns.Util.say("No link for this item yet: try again in a moment.")
+      ns.Util.say(L["No link for this item yet: try again in a moment."])
     end
   end)
   return b

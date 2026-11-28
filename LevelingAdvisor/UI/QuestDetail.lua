@@ -3,6 +3,7 @@ local QuestDetail = ns.UI.QuestDetail
 local UI = ns.UI
 local Style, QuestInfo = UI.Style, UI.QuestInfo
 local method = ns.Util.method
+local L = ns.L
 
 -- The quest detail page: a scrolling stack of named sections (spec 5.6).
 local W = 360
@@ -77,12 +78,12 @@ end
 
 local function buildActions(frame)
   local a = {}
-  a.button = Style.button(frame, "Show on Map", 160)
+  a.button = Style.button(frame, L["Show on Map"], 160)
   a.button:SetSize(160, BUTTON_H)
   a.button:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, 0)
   a.hint = Style.text(frame, "GameFontNormalSmall", Style.INK_SOFT)
   a.hint:SetPoint("LEFT", a.button, "RIGHT", 10, 0)
-  a.hint:SetText("Right-click a quest for more")
+  a.hint:SetText(L["Right-click a quest for more"])
   return a
 end
 
@@ -226,14 +227,15 @@ local function renderItems(d, m)
   local model = q and UI.Items.model(d.db, q, d.state, UI.Items.realEnv(m.questID))
   if not model then setSection(d, "items", 0); return end
   local y = 0
-  local function group(label, list)
+  -- the heading: one item or several
+  local function group(one, several, list)
     if #list == 0 then return end
-    y = itemsGrid(p, itemsHeading(p, y, (Style.plural(#list, label):gsub("^[%d,]+ ", ""))), list, m.title)
+    y = itemsGrid(p, itemsHeading(p, y, #list == 1 and one or several), list, m.title)
   end
-  group("Provided item", model.provided)
-  group("Required item", model.required)
+  group(L["Provided item"], L["Provided items"], model.provided)
+  group(L["Required item"], L["Required items"], model.required)
   if model.hasRewards then
-    y = itemsHeading(p, y, "Rewards")
+    y = itemsHeading(p, y, L["Rewards"])
     if model.choiceLabel then y = itemsGrid(p, itemsLabel(p, y, model.choiceLabel), model.choice, m.title) end
     if model.fixedLabel then y = itemsGrid(p, itemsLabel(p, y, model.fixedLabel), model.fixed, m.title) end
     for _, line in ipairs(model.lines) do y = itemsLabel(p, y, line) end
@@ -265,8 +267,8 @@ function QuestDetail.new(parent)
     head = buildHead, giver = buildGiver,
     unlock = type(UnlockPath) == "table" and type(UnlockPath.new) == "function"
       and function(f) return UnlockPath.new(f) end or nil,
-    why = function(f) return buildBlock(f, "Why Now") end,
-    objective = function(f) return buildBlock(f, "Objective") end,
+    why = function(f) return buildBlock(f, L["Why Now"]) end,
+    objective = function(f) return buildBlock(f, L["Objective"]) end,
     items = buildItems,
     map = function(f) return UI.MiniMap.new(f) end,
     actions = buildActions,
@@ -316,7 +318,7 @@ function QuestDetail.new(parent)
     local ctx = UI.context()
     local m = ctx.db and ctx.state and QuestInfo.detail(ctx.db, questID, ctx.state, source)
     if not m then
-      self:clear("This quest is not in the advisor's database.")
+      self:clear(L["This quest is not in the advisor's database."])
       return
     end
     -- an advisor refresh of the same quest keeps the reader's place

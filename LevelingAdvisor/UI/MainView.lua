@@ -3,6 +3,7 @@ local UI = ns.UI
 local MainView = UI.MainView
 local Style, Model, ZoneArt, List, QuestRow = UI.Style, UI.Model, UI.ZoneArt, UI.List, UI.QuestRow
 local call, method = ns.Util.call, ns.Util.method
+local L = ns.L
 
 -- The main page (spec 5.5). Left: character line, XP bar, three recommended
 -- zone cards and the dungeon card. Right: the recommended quests in sections.
@@ -186,7 +187,7 @@ local function refreshGuide()
   local on = G and G.enabled()
   if view.guideToggle then
     view.guideToggle:SetShown(G ~= nil)
-    view.guideToggle:SetText(G and G.label() or "Guide: Off")
+    view.guideToggle:SetText(G and G.label() or L["Guide: Off"])
   end
   if view.guideContinue then
     view.guideContinue:SetShown(G ~= nil)
@@ -212,14 +213,14 @@ local function fitWidth(b, labels, min, fallback)
 end
 
 function MainView.buildGuideControls(right)
-  view.guideContinue = Style.button(right, "Resume guide", 110)
-  fitWidth(view.guideContinue, { "Resume guide" }, 100, 110)
+  view.guideContinue = Style.button(right, L["Resume guide"], 110)
+  fitWidth(view.guideContinue, { L["Resume guide"] }, 100, 110)
   view.guideContinue:SetPoint("TOPRIGHT", view.questsHeading.rule, "BOTTOMRIGHT", 0, -GUIDE_GAP)
   view.guideContinue:SetScript("OnClick", function()
     if ns.UI.Guide then ns.UI.Guide.continue() end
   end)
-  view.guideToggle = Style.button(right, "Guide: On", 100)
-  fitWidth(view.guideToggle, { "Guide: On", "Guide: Paused", "Guide: Off" }, 80, 100)
+  view.guideToggle = Style.button(right, L["Guide: On"], 100)
+  fitWidth(view.guideToggle, { L["Guide: On"], L["Guide: Paused"], L["Guide: Off"] }, 80, 100)
   view.guideToggle:SetPoint("RIGHT", view.guideContinue, "LEFT", -4, 0)
   view.guideToggle:SetScript("OnClick", function()
     local G = ns.UI.Guide
@@ -234,7 +235,7 @@ local function build(leftParent, rightParent)
   left:SetAllPoints(leftParent)
   local right = CreateFrame("Frame", nil, rightParent)
   right:SetAllPoints(rightParent)
-  view.questsHeading = Style.heading(right, "Recommended Quests")
+  view.questsHeading = Style.heading(right, L["Recommended Quests"])
   view.questsHeading:SetPoint("TOPLEFT", right, "TOPLEFT", 0, 0)
   MainView.buildGuideControls(right)
   view.list = List.new(right, function(frame, e) MainView.initRow(frame, e) end)
@@ -247,7 +248,7 @@ local function build(leftParent, rightParent)
   else
     view.noList = Style.text(right, "QuestFont", Style.INK_SOFT)
     view.noList:SetPoint("TOPLEFT", right, "TOPLEFT", 0, -34)
-    view.noList:SetText("The quest list is not available on this client.")
+    view.noList:SetText(L["The quest list is not available on this client."])
   end
 
   view.charLeft = Style.text(left, "QuestFont", Style.INK)
@@ -267,7 +268,7 @@ local function build(leftParent, rightParent)
   view.xp = newBar(left, XP_COLOR, base + 2)
   view.xp:SetPoint("TOPLEFT", left, "TOPLEFT", 0, -22)
 
-  view.zonesHeading = Style.heading(left, "Recommended Zones")
+  view.zonesHeading = Style.heading(left, L["Recommended Zones"])
   view.zonesHeading:SetPoint("TOPLEFT", left, "TOPLEFT", 0, -46)
   view.cards = {}
   for i = 1, ZONE_CARDS do
@@ -277,9 +278,9 @@ local function build(leftParent, rightParent)
   end
   view.empty = Style.text(left, "QuestFont", Style.INK_SOFT)
   view.empty:SetPoint("TOPLEFT", left, "TOPLEFT", 0, -82)
-  view.empty:SetText("No zones to recommend right now.")
+  view.empty:SetText(L["No zones to recommend right now."])
 
-  view.dungeonHeading = Style.heading(left, "Recommended Dungeon")
+  view.dungeonHeading = Style.heading(left, L["Recommended Dungeon"])
   view.dungeonHeading:SetPoint("TOPLEFT", left, "TOPLEFT", 0, -366)
   view.dungeon = MainView.card(left)
   view.dungeon.frame:SetPoint("TOPLEFT", left, "TOPLEFT", 0, -392)

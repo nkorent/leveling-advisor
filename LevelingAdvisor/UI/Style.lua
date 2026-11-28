@@ -7,6 +7,7 @@ local Style = ns.UI.Style or {}
 ns.UI.Style = Style
 
 local call = ns.Util.call
+local L, Locale = ns.L, ns.Locale
 
 ---------------------------------------------------------------------------
 -- Colours and sizes.
@@ -28,13 +29,9 @@ Style.CONTENT_W = 382
 ---------------------------------------------------------------------------
 -- Formatters (pure).
 ---------------------------------------------------------------------------
--- 7030 -> "7,030" (rounded to a whole number).
+-- 7030 -> "7,030" (rounded to a whole number; the client's grouping: Locale.number).
 function Style.number(n)
-  n = math.floor((tonumber(n) or 0) + 0.5)
-  local digits = string.format("%d", math.abs(n))
-  local out = digits:reverse():gsub("(%d%d%d)", "%1,"):reverse()
-  if out:sub(1, 1) == "," then out = out:sub(2) end
-  return (n < 0 and "-" or "") .. out
+  return Locale.number(n)
 end
 
 -- (10, 20) -> "10–20" (en dash).
@@ -47,23 +44,40 @@ function Style.coords(x, y)
   return string.format("(%.1f, %.1f)", tonumber(x) or 0, tonumber(y) or 0)
 end
 
--- 12403 -> "1g 24s 3c"; zero parts are left out (0 -> "0c").
+-- The client's own coin symbol (GOLD_AMOUNT_SYMBOL, ...: "g", "s", "c" in English),
+-- or nil without it.
+local function coinSymbol(symbol)
+  return type(symbol) == "string" and symbol ~= "" and symbol or nil
+end
+
+local function goldText(amount)
+  local sym = coinSymbol(GOLD_AMOUNT_SYMBOL)
+  return sym and (amount .. sym) or Locale.format("%sg@@gold coins, abbreviated: 12g", amount)
+end
+
+local function silverText(amount)
+  local sym = coinSymbol(SILVER_AMOUNT_SYMBOL)
+  return sym and (amount .. sym) or Locale.format("%ds@@silver coins, abbreviated: 24s", amount)
+end
+
+local function copperText(amount)
+  local sym = coinSymbol(COPPER_AMOUNT_SYMBOL)
+  return sym and (amount .. sym) or Locale.format("%dc@@copper coins, abbreviated: 3c", amount)
+end
+
+-- 12403 -> "1g 24s 3c"; zero parts are left out (0 -> "0c"). The gold amount is
+-- a grouped number.
 function Style.money(copper)
   copper = math.floor(tonumber(copper) or 0)
   local g = math.floor(copper / 10000)
   local s = math.floor(copper / 100) % 100
   local c = copper % 100
   local parts = {}
-  if g > 0 then parts[#parts + 1] = Style.number(g) .. "g" end
-  if s > 0 then parts[#parts + 1] = s .. "s" end
-  if c > 0 then parts[#parts + 1] = c .. "c" end
-  if #parts == 0 then return "0c" end
+  if g > 0 then parts[#parts + 1] = goldText(Style.number(g)) end
+  if s > 0 then parts[#parts + 1] = silverText(s) end
+  if c > 0 then parts[#parts + 1] = copperText(c) end
+  if #parts == 0 then return copperText(0) end
   return table.concat(parts, " ")
-end
-
--- (6, "quest") -> "6 quests".
-function Style.plural(n, word)
-  return Style.number(n) .. " " .. word .. (n == 1 and "" or "s")
 end
 
 ---------------------------------------------------------------------------
@@ -187,7 +201,7 @@ function Style.pinButton(parent, onClick)
   b:SetScript("OnEnter", function(self)
     if type(GameTooltip) ~= "table" then return end
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-    GameTooltip:SetText("Show on Map", 1, 1, 1)
+    GameTooltip:SetText(L["Show on Map"], 1, 1, 1)
     GameTooltip:Show()
   end)
   b:SetScript("OnLeave", function() if type(GameTooltip) == "table" then GameTooltip:Hide() end end)

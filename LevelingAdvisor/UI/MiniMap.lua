@@ -3,6 +3,7 @@ local MiniMap = ns.UI.MiniMap
 local UI = ns.UI
 local Style, QuestInfo, ZoneArt = UI.Style, UI.QuestInfo, UI.ZoneArt
 local method = ns.Util.method
+local L, Locale = ns.L, ns.Locale
 
 -- The zone mini map of the detail page: the quest's giver, turn-in and
 -- objectives on the zone art; hover names a marker, click sets a waypoint.
@@ -37,13 +38,20 @@ local function markApi()
   return nil
 end
 
--- The NPC a Shift+click on the marker marks, or nil.
+-- The NPC a Shift+click on the marker marks (its name in the client's language), or nil.
 local function markName(point)
   local M = markApi()
   if not M then return nil end
-  local name = QuestInfo.markName(ns.Advisor and ns.Advisor.db, point)
-  if name and M.markable(name) then return name end
+  local name, npcID = QuestInfo.markName(ns.Advisor and ns.Advisor.db, point)
+  if name and M.markable(name, npcID) then return name end
   return nil
+end
+
+-- The marker's NPC, asked for while the mouse is on it: once the name arrives the book
+-- refreshes (Names.onChange, UI/Window.lua) and the marker shows it.
+local function prefetch(point)
+  local _, npcID = QuestInfo.markName(ns.Advisor and ns.Advisor.db, point)
+  if npcID ~= nil then ns.Util.prefetchName("npc", npcID) end
 end
 
 local function hideTooltipOf(owner)
@@ -121,6 +129,7 @@ local function newMarker(mm)
   b.rim = disc(b, 11, { 0, 0, 0 }, "BACKGROUND")
   b.dot = disc(b, 9, { 0.9, 0.25, 0.15 }, "ARTWORK")
   b:SetScript("OnEnter", function(self)
+    prefetch(self.point)
     showTooltip(mm, self, self)
     local name = markName(self.point)
     if name then markApi().shiftEnter(self, name, markHandlers(mm, self, self.point)) end
@@ -133,6 +142,42 @@ local function newMarker(mm)
   end)
   b:SetScript("OnClick", function(self) clickMarker(mm, self) end)
   return b
+end
+
+-- The same quest's markers at the same places: a refresh of what is shown (an advisor
+-- result, a name that arrived in the client's language), not another quest.
+local function sameMarkers(old, new)
+  if not (old and new) or old.questID ~= new.questID or old.mapID ~= new.mapID then return false end
+  if #old.points ~= #new.points then return false end
+  for i, p in ipairs(new.points) do
+    local o = old.points[i]
+    if o.kind ~= p.kind or o.x ~= p.x or o.y ~= p.y or (o.merged and true) ~= (p.merged and true) then return false end
+  end
+  return true
+end
+
+-- After a refresh that kept the markers shown: the marker whose tooltip is up (the
+-- mouse is on it or on its cover) shows its point's new tooltip, and is marked by
+-- its new point: a name now known in the client's language gets its Shift+click line
+-- and, with Shift held, its cover; a cover already up keeps going for the new point.
+local function refreshHover(mm)
+  local tip = GameTooltip
+  if type(tip) ~= "table" or not method(tip, "IsShown") then return end
+  local owner = method(tip, "GetOwner")
+  local M = markApi()
+  for _, b in ipairs(mm.markers) do
+    local c = M and M.covering(b)
+    if b.point and method(b, "IsShown") and (owner == b or (c ~= nil and owner == c)) then
+      showTooltip(mm, b, owner)
+      local name = markName(b.point)
+      if name then
+        M.shiftEnter(b, name, markHandlers(mm, b, b.point))
+      elseif c then
+        M.uncover(c)
+      end
+      return
+    end
+  end
 end
 
 local function place(mm, w, x, y)
@@ -154,11 +199,17 @@ function MiniMap.new(parent)
 
   -- Hides the map; shows it for `model` (QuestInfo.miniMap). `quest` is the
   -- detail model. Returns the height the section needs, 0 when hidden.
+  -- A refresh of the same markers keeps them shown, so the one under the mouse keeps
+  -- its tooltip (refreshHover); another quest's markers are each hidden first, which
+  -- lets a cover and a tooltip go with the old point.
   function mm:show(model, quest)
     if not model then self:hide(); return 0 end
+    local same = sameMarkers(self.model, model) and method(self.frame, "IsShown") and true or false
     self.mapID, self.model = model.mapID, model
     ZoneArt.draw(self.box, model.mapID, "fit")
-    for _, m in ipairs(self.markers) do m:Hide() end
+    if not same then
+      for _, m in ipairs(self.markers) do m:Hide() end
+    end
     for i, p in ipairs(model.points) do
       local m = self.markers[i]
       if not m then m = newMarker(self); self.markers[i] = m end
@@ -176,14 +227,16 @@ function MiniMap.new(parent)
       place(self, m, p.x, p.y)
       m:Show()
     end
-    local lines = { (model.mapName or "Map") .. " — click a marker for a waypoint" }
+    local lines = { model.mapName and Locale.format("%s — click a marker for a waypoint", model.mapName)
+      or L["Map — click a marker for a waypoint"] }
     for _, o in ipairs(model.others) do
-      lines[#lines + 1] = "+" .. Style.plural(o.count, "point") .. " in " .. o.name
+      lines[#lines + 1] = Locale.plural(o.count, "+%d points in %s", Locale.number(o.count), o.name)
     end
     self.caption:SetText(table.concat(lines, "\n"))
     self.frame:Show()
     local h = MiniMap.H + 4 + math.max(self.caption:GetStringHeight() or 0, CAPTION_H - 4)
     self.frame:SetHeight(h)
+    if same then refreshHover(self) end
     return h
   end
 

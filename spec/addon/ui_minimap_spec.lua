@@ -177,6 +177,21 @@ describe("quest mini map", function()
     assert.equal("Darkshore — click a marker for a waypoint\n+1 point in Ashenvale", mm.caption.text)
   end)
 
+  it("the caption groups a count of points of 1,000 and more", function()
+    load()
+    ns.UI.open()
+    ns.UI.show({ kind = "zone", mapID = 1439, questID = 4763 })
+    local mm = ns.UI.RouteView.detail.parts.map
+    local m = model(4763, function(q)
+      -- more points on Darkshore, so it stays the shown map
+      q.points = {}
+      for i = 1, 1300 do q.points[#q.points + 1] = { mapID = 1439, x = 5, y = 5 + i / 1000 } end
+      for i = 1, 1234 do q.points[#q.points + 1] = { mapID = 1440, x = 10, y = 10 + i / 1000 } end
+    end)
+    mm:show(m)
+    assert.equal("Darkshore — click a marker for a waypoint\n+1,234 points in Ashenvale", mm.caption.text)
+  end)
+
   it("the giver glyph is the turn-in ? for a complete quest", function()
     load()
     ns.UI.open()
@@ -299,6 +314,22 @@ describe("quest mini map", function()
     local a, b = tip(m[1]), tip(m[2])
     a[#a], b[#b] = nil, nil                             -- only the coordinates differ
     assert.same(a, b)
+  end)
+
+  -- Locale wiring: on a non-English client the live text carries the client's names, which
+  -- the English data names never match; only the position fallback (the objective and the
+  -- data's objective count, model.objectiveTotal) finds the count.
+  it("tooltip: on a German client the live count is found by position", function()
+    load({ globals = { GetLocale = function() return "deDE" end },
+      patch = objectives({ { 1439, 45.2, 35.2, 1 } }, { WOLF }) })
+    local m = objectiveMarkers()
+    fake.setLog(4763, { objectives = {
+      { text = "Zäher Wolfsfleischbrocken: 3/10", type = "item", finished = false, numFulfilled = 3, numRequired = 10 },
+    } })
+    local want = ns.Locale.format("Progress: %d/%d", 3, 10)
+    local found
+    for _, l in ipairs(tip(m[1])) do if l[1] == want then found = true end end
+    assert.is_true(found)
   end)
 
   it("tooltip: live progress from the quest log wins over the static count", function()

@@ -542,13 +542,13 @@ describe("book window", function()
       }, "\n"), read("LevelingAdvisor/Bindings.xml"))
     end)
 
-    it("the TOC lists every UI file in load order, Mark first", function()
+    it("the TOC lists every UI file in load order, Names then Mark", function()
       local ui_files = {}
       for line in read("LevelingAdvisor/LevelingAdvisor.toc"):gmatch("[^\n]+") do
         if line:match("^UI\\") then ui_files[#ui_files + 1] = line end
       end
       assert.same({
-        "UI\\Mark.lua", "UI\\MapPins.lua", "UI\\MapPins.xml", "UI\\Style.lua", "UI\\Templates.xml", "UI\\Window.lua",
+        "UI\\Names.lua", "UI\\Mark.lua", "UI\\MapPins.lua", "UI\\MapPins.xml", "UI\\Style.lua", "UI\\Templates.xml", "UI\\Window.lua",
         "UI\\List.lua", "UI\\ZoneArt.lua", "UI\\QuestInfo.lua", "UI\\Model.lua", "UI\\Nav.lua",
         "UI\\Guide.lua", "UI\\TaskBox.lua", "UI\\Items.lua", "UI\\Menu.lua", "UI\\QuestRow.lua", "UI\\MiniMap.lua", "UI\\UnlockPath.lua",
         "UI\\QuestDetail.lua",

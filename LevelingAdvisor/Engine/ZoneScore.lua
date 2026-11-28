@@ -6,6 +6,14 @@ local _, ns = ...
 local ZoneScore = {}
 ns.ZoneScore = ZoneScore
 
+-- Core/Locale.lua loads first; without it (an engine-only load) the text is English
+-- (a plural then takes its key's form for every count).
+local L = ns.L or setmetatable({}, { __index = function(_, k) return k end })
+local Locale = ns.Locale or {
+  format = string.format,
+  plural = function(n, key) return (key:gsub("%%d", tostring(n), 1)) end,
+}
+
 local function countable(c)
   return ns.Candidates.recommendable(c) and not c.quest.dungeonQuest
 end
@@ -16,24 +24,64 @@ local function usableZone(z, factionID)
   return not ns.Eligibility.otherFaction(z.faction, factionID)
 end
 
+-- The reason that names a link. The pipeline labels a walk link "walk <direction>" and
+-- a transport "<kind> to <zone name>"; those read as whole keys, the zone name in its
+-- slot. Any other label (curated text) is shown as it is.
+local WALK = {
+  north = L["Next zone — walk north"], south = L["Next zone — walk south"],
+  east = L["Next zone — walk east"], west = L["Next zone — walk west"],
+}
+
+-- "Alternative — boat to <zone>" for a transport kind, nil for another kind. The book
+-- calls it again with the zone's name in the client's language (UI/Model.lua).
+function ZoneScore.transportReason(kind, name)
+  if kind == "boat" then return Locale.format("Alternative — boat to %s", name) end
+  if kind == "zeppelin" then return Locale.format("Alternative — zeppelin to %s", name) end
+  if kind == "tram" then return Locale.format("Alternative — tram to %s", name) end
+  if kind == "portal" then return Locale.format("Alternative — portal to %s", name) end
+  if kind == "flight" then return Locale.format("Alternative — flight to %s", name) end
+  return nil
+end
+
+-- A ranked zone's reason with the zone called `name` (the client's name for it, which
+-- the book and the chat summary show): a transport to the zone names it so.
+function ZoneScore.reasonNamed(z, name)
+  if z.reasonVia and name ~= z.name then return ZoneScore.transportReason(z.reasonVia, name) or z.reason end
+  return z.reason
+end
+
+-- The reason, and for a transport to the reason's zone its kind (the reason's `via`).
+local function linkReason(db, l)
+  if l.kind == "walk" then
+    local direction = type(l.label) == "string" and l.label:match("^walk (%a+)$")
+    return WALK[direction] or Locale.format("Next zone — %s", l.label)
+  end
+  local to = db:zone(l.to)
+  local name = type(to) == "table" and to.name
+  if name and l.label == l.kind .. " to " .. name then
+    local text = ZoneScore.transportReason(l.kind, name)
+    if text then return text, l.kind end
+  end
+  return Locale.format("Alternative — %s", l.label)
+end
+
 -- green: how many of the zone's counted quests are eligible green ones (not logged); total: all of them.
+-- Returns the reason and, for a transport to the zone, its kind (linkReason).
 local function reasonFor(db, state, zone, isHere, green, total)
-  if isHere then return "You are here — finish before you leave" end
+  if isHere then return L["You are here — finish before you leave"] end
   if green * 2 > total then
-    return "Catch up — " .. green .. (green == 1 and " quest" or " quests") .. " you skipped at your level"
+    return Locale.plural(green, "Catch up — %d quests you skipped at your level")
   end
   local here = state.mapID and db:zone(state.mapID)
   local factionID = ns.Eligibility.FACTION_ID[state.faction]
   for _, l in ipairs(here and here.links or {}) do
     -- never name the other faction's transport (spec 5.4)
     local usable = not ns.Eligibility.otherFaction(l.faction, factionID)
-    if l.to == zone and usable then
-      if l.kind == "walk" then return "Next zone — " .. l.label end
-      return "Alternative — " .. l.label
-    end
+    if l.to == zone and usable then return linkReason(db, l) end
   end
-  return "Most XP for your level"
+  return L["Most XP for your level"]
 end
+ZoneScore.reasonFor = reasonFor
 
 function ZoneScore.rank(db, state, candidates, reach)
   local T = ns.Tuning
@@ -90,10 +138,11 @@ function ZoneScore.rank(db, state, candidates, reach)
       score = score - ns.Travel.costTo(db, reach, state, { mapID, 50, 50 })
     end
     local z = db:zone(mapID)
+    local reason, via = reasonFor(db, state, mapID, isHere, green, #list)
     zones[#zones + 1] = {
       mapID = mapID, name = z.name, minLevel = z.minLevel, maxLevel = z.maxLevel,
       questCount = #list, xp = xp, chains = chains, isHere = isHere, score = score,
-      reason = reasonFor(db, state, mapID, isHere, green, #list),
+      reason = reason, reasonVia = via,
     }
   end
 

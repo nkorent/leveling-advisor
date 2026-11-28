@@ -5,6 +5,7 @@ local _, ns = ...; ns.UI = ns.UI or {}; ns.UI.Nav = ns.UI.Nav or {}
 -- the world map there. In combat the map waits for PLAYER_REGEN_ENABLED.
 local Nav = ns.UI.Nav
 local call, method = ns.Util.call, ns.Util.method
+local L, Locale = ns.L, ns.Locale
 
 local pending -- map to open after combat (the latest request wins)
 
@@ -12,8 +13,9 @@ local function hasPoint(p)
   return type(p) == "table" and p.mapID ~= nil and type(p.x) == "number" and type(p.y) == "number"
 end
 
--- Pure. Returns place { mapID, x, y, label } and kind "giver" | "turnin" |
--- "objective", or nil when the quest or its coordinates are unknown.
+-- Pure but for the label, the quest's title in the client's language (Util.name).
+-- Returns place { mapID, x, y, label } and kind "giver" | "turnin" | "objective", or
+-- nil when the quest or its coordinates are unknown.
 function Nav.placeFor(db, questID, state)
   local q = method(db, "quest", questID)
   if type(q) ~= "table" then return nil end
@@ -31,7 +33,7 @@ function Nav.placeFor(db, questID, state)
     chosen, kind = q.giver, "giver"
   end
   if not hasPoint(chosen) then return nil end
-  return { mapID = chosen.mapID, x = chosen.x, y = chosen.y, label = q.name }, kind
+  return { mapID = chosen.mapID, x = chosen.x, y = chosen.y, label = ns.Util.name("quest", questID, q.name) }, kind
 end
 
 local inCombat = ns.Util.inCombat
@@ -52,7 +54,7 @@ end
 
 function Nav.openMap(mapID)
   if inCombat() then
-    if pending == nil then ns.Util.say("The map opens after the fight.") end
+    if pending == nil then ns.Util.say(L["The map opens after the fight."]) end
     pending = mapID
     return
   end
@@ -99,9 +101,10 @@ function Nav.showQuest(questID)
   local db, last = A and A.db, A and A.last
   local place, kind = Nav.placeFor(db, questID, last and last.state)
   local q = method(db, "quest", questID)
-  local name = type(q) == "table" and q.name or ("quest " .. tostring(questID))
+  local name = type(q) == "table" and q.name and ns.Util.name("quest", questID, q.name)
+    or Locale.format("quest %s", tostring(questID))
   if not place then
-    ns.Util.say("No map position known for " .. name .. ".")
+    ns.Util.say(Locale.format("No map position known for %s.", name))
     return false
   end
   local tracked = false
@@ -109,7 +112,7 @@ function Nav.showQuest(questID)
     local ok = type(C_SuperTrack.SetSuperTrackedQuestID) == "function"
       and pcall(C_SuperTrack.SetSuperTrackedQuestID, questID)
     if ok then
-      ns.Util.say("Tracking " .. name .. " on the map.")
+      ns.Util.say(Locale.format("Tracking %s on the map.", name))
       tracked = true
       ns.MapPins.setTrackedTask(questID, { actions = { { questID, "objective" } } })
     end

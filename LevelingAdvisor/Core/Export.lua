@@ -3,12 +3,15 @@ local _, ns = ...
 local Export = {}
 ns.Export = Export
 
+-- The window's own text is translated; the export string stays raw.
+local L, Locale = ns.L, ns.Locale
+
 local FRAME_NAME = "LevelingAdvisorExportFrame"
-local TITLE = "Leveling Advisor: Export"
+local TITLE = L["Leveling Advisor: Export"]
 
 local function hint()
   local mac = ns.Util.call(IsMacClient)
-  return "Press " .. (mac and "Cmd+C" or "Ctrl+C") .. " to copy, then Escape to close."
+  return Locale.format("Press %s to copy, then Escape to close.", mac and "Cmd+C" or "Ctrl+C")
 end
 
 ------------------------------------------------------------------------
@@ -232,7 +235,7 @@ function Export.run()
 
   if not frame then frame, editBox = build() end
   if not frame then
-    ns.Util.say("Could not open the export window.")
+    ns.Util.say(L["Could not open the export window."])
     return
   end
   if editBox then
