@@ -28,13 +28,14 @@ describe("MapPins.xml wiring", function()
     assert.equal(env.MapCanvasPinMixin.UseFrameLevelType, mx.UseFrameLevelType)
   end)
 
-  it("binds every <Scripts> method to a function of that mixin", function()
+  -- The canvas's AcquirePin calls OnLoad and sets the mouse scripts itself, and asserts that
+  -- a new pin frame has no OnEnter / OnLeave script (Blizzard_MapCanvas.lua:291-322).
+  it("declares no <Scripts>: the canvas gives the pin its OnLoad call and mouse handlers", function()
     local _, env = ui.load({ noData = true })
     local mx = env[tpl.mixin]
-    assert.same({ { "OnLoad", "OnLoad" }, { "OnEnter", "LAOnEnter" }, { "OnLeave", "LAOnLeave" },
-      { "OnMouseUp", "LAOnClick" } }, tpl.scripts)
-    for _, s in ipairs(tpl.scripts) do
-      assert.is_function(mx[s[2]], s[1] .. ' method="' .. s[2] .. '" is not on the mixin')
+    assert.same({}, tpl.scripts)
+    for _, m in ipairs({ "OnLoad", "OnClick", "OnMouseEnter", "OnMouseLeave" }) do
+      assert.is_function(mx[m], m .. " is not on the mixin")
     end
   end)
 end)
@@ -125,6 +126,121 @@ describe("map pins on the world map canvas", function()
     local reused = false
     for _, pin in ipairs(wm.pins) do if pin == first then reused = true end end
     assert.is_true(reused)
+    assert.same({}, env.errors)
+  end)
+end)
+
+-- 0.7.1: "the map pin doesn't show when I open the map; I have to zoom out and zoom in". The
+-- canvas's AcquirePin asserts that a NEW pin frame has no OnEnter / OnLeave script of its own
+-- (Blizzard_MapCanvas.lua:306-311); the template had both, so every newly made pin frame left
+-- AcquirePin with an error, active but hidden and unplaced (no Show, no OnAcquired), until a
+-- later refresh took the same frame from the pool again: a map change (right click out, click
+-- back in). The first result after a login or /reload arrives with the map open, and its pins
+-- all need new frames. The pins also draw on the top layer of the map's pins.
+describe("map pins show at once, on the top layer", function()
+  -- The pins the map holds as active (EnumeratePinsByTemplate, as on the client).
+  local function active(wm)
+    local pins = {}
+    for pin in wm:EnumeratePinsByTemplate(TEMPLATE) do pins[#pins + 1] = pin end
+    return pins
+  end
+
+  -- Every active pin is shown and placed at its entry on mapID; their count.
+  local function allShown(wm, mapID)
+    local pins = active(wm)
+    for _, pin in ipairs(pins) do
+      assert.is_true(pin:IsShown())
+      assert.is_table(pin.entry)
+      assert.equal(mapID, pin.entry.mapID)
+      assert.same({ pin.entry.x / 100, pin.entry.y / 100 }, pin.pos)
+    end
+    return #pins
+  end
+
+  local function levelOf(wm, t) return wm:GetPinFrameLevelsManager():GetValidFrameLevel(t) end
+
+  it("a result that comes in with the map open (the first after a login or /reload) shows its pins at once", function()
+    local ns, env, fake = ui.load({ worldMap = true }) -- no result yet
+    local wm = env.WorldMapFrame
+    wm:SetMapID(1439)
+    wm:Show()
+    assert.equal(0, #active(wm))
+    fake.setState("S18") -- the advisor's result arrives while the map is open
+    assert.is_true(#ns.MapPins.model(1439) >= 2)
+    assert.equal(#ns.MapPins.model(1439), allShown(wm, 1439))
+    assert.same({}, env.errors)
+  end)
+
+  -- The fake refreshes once on open; the client refreshes at least twice (SetMapID, then
+  -- MapCanvas OnShow), so on the client this case only fails with the old template.
+  it("the pins show as the map opens", function()
+    local ns, env = ui.load({ state = "S18", worldMap = true })
+    local wm = env.WorldMapFrame
+    wm:SetMapID(1439)
+    wm:Show()
+    assert.equal(#ns.MapPins.model(1439), allShown(wm, 1439))
+    assert.same({}, env.errors)
+  end)
+
+  it("a map change to a map with more pins shows every one at once", function()
+    local ns, env = ui.load({ state = "S18", worldMap = true })
+    local wm = env.WorldMapFrame
+    wm:SetMapID(1440)
+    wm:Show()
+    assert.equal(#ns.MapPins.model(1440), allShown(wm, 1440))
+    assert.is_true(#ns.MapPins.model(1439) > #ns.MapPins.model(1440)) -- new frames are needed
+    wm:SetMapID(1439)
+    assert.equal(#ns.MapPins.model(1439), allShown(wm, 1439))
+    assert.same({}, env.errors)
+  end)
+
+  it("the pins draw over the game's quest and POI pins, under the waypoint and the player arrow", function()
+    local _, env = ui.load({ state = "S18", worldMap = true })
+    local wm = env.WorldMapFrame
+    wm:SetMapID(1439)
+    wm:Show()
+    local pins = active(wm)
+    assert.is_true(#pins >= 2)
+    for _, pin in ipairs(pins) do
+      assert.equal("PIN_FRAME_LEVEL_VEHICLE_BELOW_GROUP_MEMBER", pin.levelType)
+      local level = levelOf(wm, pin.levelType)
+      for _, below in ipairs({ "AREA_POI", "QUEST_OFFER", "VIGNETTE", "FLIGHT_POINT", "DUNGEON_ENTRANCE",
+          "WORLD_QUEST", "BONUS_OBJECTIVE", "ACTIVE_QUEST", "SUPER_TRACKED_CONTENT", "SUPER_TRACKED_QUEST" }) do
+        assert.is_true(level > levelOf(wm, "PIN_FRAME_LEVEL_" .. below), below)
+      end
+      for _, above in ipairs({ "BATTLEFIELD_FLAG", "WAYPOINT_LOCATION", "GROUP_MEMBER", "CORPSE" }) do
+        assert.is_true(level < levelOf(wm, "PIN_FRAME_LEVEL_" .. above), above)
+      end
+    end
+    assert.same({}, env.errors)
+  end)
+
+  it("takes the next type down when the client lacks the top one", function()
+    local cases = {
+      { drop = { "VEHICLE_BELOW_GROUP_MEMBER" }, want = "SUPER_TRACKED_QUEST" },
+      { drop = { "VEHICLE_BELOW_GROUP_MEMBER", "SUPER_TRACKED_QUEST" }, want = "ACTIVE_QUEST" },
+      { drop = { "VEHICLE_BELOW_GROUP_MEMBER", "SUPER_TRACKED_QUEST", "ACTIVE_QUEST" }, want = "AREA_POI" },
+    }
+    for _, case in ipairs(cases) do
+      local _, env = ui.load({ state = "S18", worldMap = true })
+      local wm = env.WorldMapFrame
+      local defs = wm:GetPinFrameLevelsManager().definitions
+      for _, t in ipairs(case.drop) do defs["PIN_FRAME_LEVEL_" .. t] = nil end
+      wm:SetMapID(1439)
+      wm:Show()
+      for _, pin in ipairs(active(wm)) do assert.equal("PIN_FRAME_LEVEL_" .. case.want, pin.levelType) end
+      assert.same({}, env.errors)
+    end
+  end)
+
+  it("keeps the area POI type on a map without a frame-level manager", function()
+    local ns, env = ui.load({ state = "S18", worldMap = true })
+    local wm = env.WorldMapFrame
+    wm.GetPinFrameLevelsManager = nil
+    wm:SetMapID(1439)
+    wm:Show()
+    assert.equal(#ns.MapPins.model(1439), allShown(wm, 1439))
+    for _, pin in ipairs(active(wm)) do assert.equal("PIN_FRAME_LEVEL_AREA_POI", pin.levelType) end
     assert.same({}, env.errors)
   end)
 end)

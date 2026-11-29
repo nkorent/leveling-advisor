@@ -634,6 +634,78 @@ describe("the compass", function()
   -----------------------------------------------------------------------------
   -- Moving it.
   -----------------------------------------------------------------------------
+  describe("its size (compassScale)", function()
+    it("scales the frame at login and live; icon, arrow and text go with it", function()
+      local ns, env, _, _, Compass = load({ db = { settings = { compassScale = 1.5 } } })
+      local f = Compass.frame
+      assert.equal(1.5, f:GetScale())
+      ns.Settings.set("compassScale", 0.8)
+      assert.equal(0.8, f:GetScale())
+      ns.Settings.set("compassScale", 9) -- out of range: clamped
+      assert.equal(2.0, f:GetScale())
+      assert.same({}, env.errors)
+    end)
+
+    it("is 1 by default", function()
+      local _, _, _, _, Compass = load()
+      assert.equal(1, Compass.frame:GetScale())
+    end)
+
+    it("keeps the on-screen spot across a scale change: the offsets are in the frame's own scale", function()
+      local ns, env, _, _, Compass = load({ db = { settings = { compassScale = 1, compassPos =
+        { point = "TOPLEFT", relPoint = "BOTTOMLEFT", x = 300, y = 700 } } } })
+      local f = Compass.frame
+      ns.Settings.set("compassScale", 2)
+      local p, rel, rp, x, y = f:GetPoint(1)
+      assert.same({ "TOPLEFT", env.UIParent, "BOTTOMLEFT" }, { p, rel, rp })
+      assert.near(300, x * 2, EPS) -- the same 300 px on screen
+      assert.near(700, y * 2, EPS)
+      ns.Settings.set("compassScale", 0.6)
+      _, _, _, x, y = f:GetPoint(1)
+      assert.near(300, x * 0.6, EPS)
+      assert.near(700, y * 0.6, EPS)
+      -- the saved spot is on-screen px: it never changes with the scale
+      assert.same({ point = "TOPLEFT", relPoint = "BOTTOMLEFT", x = 300, y = 700 }, ns.Settings.get("compassPos"))
+      assert.same({}, env.errors)
+    end)
+
+    it("a spot saved at one scale loads in the same place at another", function()
+      local _, _, _, _, Compass = load({ db = { settings = { compassScale = 2, compassPos =
+        { point = "TOP", relPoint = "BOTTOMLEFT", x = 500, y = 600 } } } })
+      local _, _, _, x, y = Compass.frame:GetPoint(1)
+      assert.near(500, x * 2, EPS)
+      assert.near(600, y * 2, EPS)
+    end)
+
+    it("a drag at a scale saves on-screen px", function()
+      local ns, env, _, _, Compass = load({ db = { settings = { compassScale = 2 } } })
+      local f = Compass.frame
+      f:GetScript("OnDragStart")(f, "LeftButton")
+      f:ClearAllPoints()
+      f:SetPoint("TOPLEFT", env.UIParent, "BOTTOMLEFT", 150, 350) -- own-scale offsets
+      f:GetScript("OnDragStop")(f)
+      assert.same({ point = "TOPLEFT", relPoint = "BOTTOMLEFT", x = 300, y = 700 }, ns.Settings.get("compassPos"))
+    end)
+
+    it("the default spot keeps its distance from the top at any scale", function()
+      local ns, env, _, _, Compass = load()
+      ns.Settings.set("compassScale", 2)
+      local p, rel, rp, x, y = Compass.frame:GetPoint(1)
+      assert.same({ "TOP", env.UIParent, "TOP", 0 }, { p, rel, rp, x })
+      assert.near(-40, y * 2, EPS)
+    end)
+
+    it("in combat the spot is kept too", function()
+      local ns, _, fake, _, Compass = load({ db = { settings = { compassPos =
+        { point = "TOPLEFT", relPoint = "BOTTOMLEFT", x = 300, y = 700 } } } })
+      fake.combat(true)
+      ns.Settings.set("compassScale", 2)
+      local _, _, _, x, y = Compass.frame:GetPoint(1)
+      assert.near(300, x * 2, EPS)
+      assert.near(700, y * 2, EPS)
+    end)
+  end)
+
   describe("its place", function()
     it("a drag saves the spot per account; it holds at login; reset clears it", function()
       local ns, env, fake, _, Compass = load()

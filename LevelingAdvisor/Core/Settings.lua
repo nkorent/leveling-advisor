@@ -12,18 +12,22 @@ local PANEL_NAME = "Leveling Advisor"
 -- 0.5.0 task box's, kept); its dragged spot is sectionPos (default nil), its fold sectionCollapsed.
 -- compass: the on-screen compass to the guide's waypoint (UI/Compass.lua); its dragged spot is
 -- compassPos (default nil).
--- pinScale, fontScale, windowScale: the map icon, text and window sizes (Settings_.RANGES).
+-- pinScale, fontScale, windowScale, compassScale: the map icon, text, window and compass sizes
+-- (Settings_.RANGES).
 Settings_.DEFAULTS = { elite = true, dungeons = true, pinsAll = true, recorder = true, minimap = true,
   giverRibbon = true, guide = true, markerIcon = 7, taskBox = true, sectionCollapsed = false,
-  compass = true, pinScale = 1, fontScale = 1, windowScale = 1 }
+  compass = true, pinScale = 1, fontScale = 1, windowScale = 1,
+  compassScale = 1 }
 
 -- The sizes, each a factor of the normal size: the world map's pins (UI/MapPins.lua), the
--- addon's text (UI/Style.lua font objects) and the book window (UI/Window.lua). Their
--- sliders move in steps; the window's resize grip saves any value in the range.
+-- addon's text (UI/Style.lua font objects), the book window (UI/Window.lua) and the compass
+-- (UI/Compass.lua). Their sliders move in steps; the window's resize grip saves any value in
+-- the range.
 Settings_.RANGES = {
   pinScale = { min = 0.6, max = 1.6, step = 0.1 },
   fontScale = { min = 0.85, max = 1.25, step = 0.05 },
   windowScale = { min = 0.7, max = 1.5, step = 0.05 },
+  compassScale = { min = 0.6, max = 2.0, step = 0.1 },
 }
 
 -- Kept per character (LevelingAdvisorCharDB.settings, made on the first write);
@@ -164,6 +168,7 @@ local SLIDERS = {
   { key = "pinScale", label = L["Map icon size"] },
   { key = "fontScale", label = L["Text size"] },
   { key = "windowScale", label = L["Window size"] },
+  { key = "compassScale", label = L["Compass size"] },
 }
 -- The client's labelled slider; the deprecated copy of it if the first one is missing.
 local SLIDER_TEMPLATES = { "UISliderTemplateWithLabels", "OptionsSliderTemplate" }

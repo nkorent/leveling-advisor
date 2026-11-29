@@ -1,12 +1,10 @@
 <Ui xmlns="http://www.blizzard.com/wow/ui/">
-  <!-- Map pin for recommended quests. Visuals are set in OnAcquired (MapPins.lua). -->
+  <!-- Map pin for recommended quests. Visuals are set in OnAcquired (MapPins.lua).
+       No <Scripts>, as Blizzard's own pin templates: the map canvas's AcquirePin calls the
+       pin's OnLoad and gives it its mouse handlers (OnMouseUp -> OnClick, OnEnter / OnLeave ->
+       OnMouseEnter / OnMouseLeave), and it asserts that a new pin frame has no OnEnter or
+       OnLeave script of its own. With one, every new pin frame failed to show. -->
   <Frame name="LevelingAdvisorMapPinTemplate" mixin="LevelingAdvisorMapPinMixin" enableMouse="true" virtual="true">
     <Size x="16" y="18"/>
-    <Scripts>
-      <OnLoad method="OnLoad"/>
-      <OnEnter method="LAOnEnter"/>
-      <OnLeave method="LAOnLeave"/>
-      <OnMouseUp method="LAOnClick"/>
-    </Scripts>
   </Frame>
 </Ui>

@@ -4,8 +4,8 @@
 local ui = require("spec.helpers.ui")
 local addon = require("spec.helpers.addon")
 
-local KEYS = { "pinScale", "fontScale", "windowScale" }
-local LABELS = { "Map icon size", "Text size", "Window size" }
+local KEYS = { "pinScale", "fontScale", "windowScale", "compassScale" }
+local LABELS = { "Map icon size", "Text size", "Window size", "Compass size" }
 
 local function near(a, b) return math.abs(a - b) < 1e-9 end
 
@@ -32,6 +32,7 @@ describe("size settings", function()
       pinScale = { min = 0.6, max = 1.6, step = 0.1 },
       fontScale = { min = 0.85, max = 1.25, step = 0.05 },
       windowScale = { min = 0.7, max = 1.5, step = 0.05 },
+      compassScale = { min = 0.6, max = 2.0, step = 0.1 },
     }, ns.Settings.RANGES)
     for _, k in ipairs(KEYS) do
       assert.equal(1, ns.Settings.number(k))
@@ -93,11 +94,11 @@ describe("size sliders on the Options page", function()
     end }
   end
 
-  it("three labelled sliders under the marker row, with their ranges and steps, then the about line", function()
+  it("four labelled sliders under the marker row, with their ranges and steps, then the about line", function()
     local ns, env, fake, frame = panel()
     frame:GetScript("OnShow")(frame)
     local list = sliders(fake, frame)
-    assert.equal(3, #list)
+    assert.equal(4, #list)
     local markerY = select(5, fake.find(function(w)
       return w.kind == "Button" and w.parent == frame and w.normal ~= nil
     end):GetPoint(1))
@@ -175,7 +176,7 @@ describe("size sliders on the Options page", function()
   it("falls back to OptionsSliderTemplate", function()
     local ns, env, fake, frame = panel({ wrap = without("UISliderTemplateWithLabels") })
     local list = sliders(fake, frame)
-    assert.equal(3, #list)
+    assert.equal(4, #list)
     assert.equal("OptionsSliderTemplate", list[1].template)
     fake.slide(list[2], 1.2)
     assert.equal(1.2, ns.Settings.get("fontScale"))

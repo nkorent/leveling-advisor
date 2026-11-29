@@ -329,7 +329,8 @@ end
 -- The dragged spot is a setting ({ point, relPoint, x, y } on UIParent, per account); without
 -- one the frame sits at its default spot. Frames move out of combat only: in combat a move
 -- waits for PLAYER_REGEN_ENABLED, a drag does not start, and a drag under way ends (and is
--- saved) when the fight starts.
+-- saved) when the fight starts. (A scaled mover's rescale() is the exception: a new scale
+-- re-anchors at once, in combat too.)
 ---------------------------------------------------------------------------
 -- frame: a movable frame on UIParent; key: the setting that keeps the dragged spot;
 -- defaultSpot(): point, relPoint, x, y on UIParent. Made at login (it listens to the combat
@@ -340,7 +341,11 @@ end
 --   mover.reset()   forgets the dragged spot and places the frame (place's result)
 --   mover.startDrag(), mover.stopDrag()  the OnDragStart and OnDragStop handlers
 --   mover.where     "saved" or "default": where it was placed last (nil before that)
-function Style.mover(frame, key, defaultSpot)
+--   mover.rescale() (scaled movers) places the frame now, in combat too: its scale changed
+-- A mover made `scaled` keeps its spot in on-screen px, whatever the frame's scale: the client
+-- reads a point's offsets in the frame's own scale, so they are saved times the scale and set
+-- divided by it, and a new scale moves nothing on the screen.
+function Style.mover(frame, key, defaultSpot, scaled)
   local S, U = ns.Settings, ns.Util
   local mover = {}
   local waiting, dragging = false, false
@@ -362,14 +367,21 @@ function Style.mover(frame, key, defaultSpot)
     return pcall(frame.SetPoint, frame, point, UIParent, relPoint, x, y)
   end
 
+  -- the frame's scale, when the mover is scaled
+  local function scale()
+    local k = scaled and tonumber(frame:GetScale()) or 1
+    return k > 0 and k or 1
+  end
+
   local function apply()
-    local p = saved()
+    local p, k = saved(), scale()
     if p and anchor(p.point, type(p.relPoint) == "string" and p.relPoint or p.point,
-        tonumber(p.x) or 0, tonumber(p.y) or 0) then
+        (tonumber(p.x) or 0) / k, (tonumber(p.y) or 0) / k) then
       mover.where = "saved"
       return
     end
-    anchor(defaultSpot())
+    local point, relPoint, x, y = defaultSpot()
+    anchor(point, relPoint, x / k, y / k)
     mover.where = "default"
   end
 
@@ -381,6 +393,11 @@ function Style.mover(frame, key, defaultSpot)
     waiting = false
     U.safe(apply)
     return true
+  end
+
+  function mover.rescale()
+    waiting = false
+    U.safe(apply)
   end
 
   function mover.follow()
@@ -403,7 +420,11 @@ function Style.mover(frame, key, defaultSpot)
     dragging = false
     frame:StopMovingOrSizing()
     local point, _, relPoint, x, y = frame:GetPoint(1)
-    if type(point) == "string" then S.set(key, { point = point, relPoint = relPoint, x = x, y = y }) end
+    if type(point) == "string" then
+      local k = scale()
+      S.set(key, { point = point, relPoint = relPoint,
+        x = (tonumber(x) or 0) * k, y = (tonumber(y) or 0) * k })
+    end
   end
 
   -- PLAYER_REGEN_DISABLED comes just before the lockdown: a drag can still end then.

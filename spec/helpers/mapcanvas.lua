@@ -11,32 +11,62 @@
 --                           one) and returns it. opts:
 --       newFrame(frameType, parent, templateName, template) -> a new frame of the template,
 --                           its XML <Size> (template.size) applied the way the engine does,
---                           with at least SetScript, GetScript, Show and Hide (the caller's
---                           widget fake)
+--                           with at least SetScript, GetScript, Show, Hide and ClearAllPoints
+--                           (the caller's widget fake)
 --       env                 where the template's mixin global is looked up (at acquire time)
 --       templates           list of M.template records the canvas can acquire
 --       mapID               the displayed map
 --
--- The canvas, like MapCanvasMixin:
+-- The canvas, like MapCanvasMixin (Blizzard_MapCanvas.lua, forever branch of
+-- Gethe/wow-ui-source, 1.60.1):
 --   AddDataProvider(p)      keeps p and calls p:OnAdded(map) (the mixin's OnAdded remembers the
 --                           map for GetMap); map.providers lists them
 --   SetMapID(id)            a new map refreshes every provider (OnMapChanged -> RefreshAllData)
---   AcquirePin(name, ...)   takes a pooled pin, or creates one: CreateFrame of the template's
---                           type (newFrame), Mixin(frame, <mixin global>), the XML <Scripts>
---                           (method= calls self:<method>(...)), then OnLoad. A new pin
---                           with enableMouse gets the canvas's own mouse handlers: OnMouseUp
---                           calls pin:OnMouseUp(button, upInside) and, when upInside,
---                           pin:OnClick(button); OnMouseDown, OnEnter and OnLeave call
---                           pin:OnMouseDown / OnMouseEnter / OnMouseLeave. Then pin:Show() and
---                           pin:OnAcquired(...).
---   RemoveAllPinsByTemplate(name)  hides each pin of that template, calls pin:OnReleased()
---                           and returns it to the pool
+--   AcquirePin(name, ...)   as MapCanvasMixin:AcquirePin (Blizzard_MapCanvas.lua:280-336) and
+--                           its frame pool's Acquire (Blizzard_SharedXMLBase/Pools.lua:41-70):
+--                           * the pool gives an inactive pin of the template, or creates one:
+--                             CreateFrame of the template's type (newFrame), Mixin(frame,
+--                             <mixin global>), the XML <Scripts> (method= calls
+--                             self:<method>(...)) and the XML OnLoad; the pool's reset then runs
+--                             on the new frame as on a released one (the canvas passes its
+--                             OnPinReleased as the reset, line 283; see RemoveAllPinsByTemplate).
+--                             From here on the pin is active (EnumeratePinsByTemplate, map.pins)
+--                             whatever follows.
+--                           * pinTemplate and the owning map are set.
+--                           * a NEW pin with enableMouse gets the canvas's own mouse handlers
+--                             (lines 291-318): OnMouseUp calls pin:OnMouseUp(button, upInside)
+--                             and, when upInside, pin:OnClick(button); OnMouseDown is
+--                             pin.OnMouseDown. Before OnEnter and OnLeave become pin.OnMouseEnter
+--                             and pin.OnMouseLeave, the canvas asserts that the frame has no
+--                             OnEnter and no OnLeave script of its own (from its template),
+--                             unless pin:DisableInheritedMotionScriptsWarning() (lines 306-311).
+--                             A failed assert is an error out of AcquirePin: the new pin stays
+--                             active, hidden and unplaced, and gets no OnAcquired.
+--                           * a NEW pin's pin:OnLoad() (lines 320-322), then pin:Show() and
+--                             pin:OnAcquired(...).
+--                           Left out of AcquirePin: MarkCanvasDirty, the canvas's
+--                           CheckMouseButtonPassthrough("RightButton") and RegisterPin.
+--   RemoveAllPinsByTemplate(name)  releases each pin of that template as the pool's reset,
+--                           OnPinReleased (lines 260-271), does: hides it and clears its anchors
+--                           (Pool_HideAndClearAnchors), calls pin:OnReleased(), clears its
+--                           pinTemplate and owning map, and returns it to the pool
 --   EnumeratePinsByTemplate(name)  the template pool's EnumerateActive(): pairs over the
 --                           active set, so the KEY is the pin (value true), as on the client
 --   EnumerateAllPins()      an iterator over every active pin of every pool (one value: the pin)
+--   GetPinFrameLevelsManager()  the pin frame-level manager (MapCanvas_PinFrameLevelsManager.lua)
+--                           as the world map fills it (Blizzard_WorldMap.lua:259-303):
+--                           PIN_FRAME_LEVEL_DEFAULT at 2000, then each type of
+--                           M.WORLD_MAP_FRAME_LEVELS one level above the one before, in that
+--                           order (the client's ranges are left out: they keep the order).
+--                           manager.definitions: type -> { startLevel, range };
+--                           manager:GetValidFrameLevel(type) is the type's start level, the
+--                           default's for a type it lacks (lines 146-157). A spec removes a
+--                           type from definitions for a client without it. A map that already
+--                           has a GetPinFrameLevelsManager (a spec's own) keeps it.
 --   map.pinPools            template name -> pool: { activeObjects = { [pin] = true } } with
 --                           EnumerateActive() and GetNumActive(), as the client's frame pools
---   map.pins                the acquired pins in acquire order (always the same table)
+--   map.pins                the active pins in the order the pool made them active (always the
+--                           same table)
 local M = {}
 
 local function readFile(path)
@@ -91,7 +121,9 @@ function M.mixins()
   function pin:OnMouseUp() end
   function pin:SetPosition(x, y) self.pos = { x, y } end
   function pin:GetPosition() return self.pos and self.pos[1], self.pos and self.pos[2] end
-  function pin:UseFrameLevelType(t) self.levelType = t end
+  function pin:UseFrameLevelType(t, index) self.levelType, self.levelIndex = t, index end
+  -- MapCanvas_DataProviderBase.lua:245-250
+  function pin:DisableInheritedMotionScriptsWarning() return false end
   function pin:SetScalingLimits(...) self.scaling = { ... } end
   function pin:GetMap() return self.owningMap end
 
@@ -111,6 +143,30 @@ function M.mixins()
   }
 end
 
+-- The pin frame-level types the world map adds above PIN_FRAME_LEVEL_DEFAULT, lowest first
+-- (Blizzard_WorldMap.lua:259-303, WorldMapMixin:AddStandardDataProviders).
+M.WORLD_MAP_FRAME_LEVELS = {
+  "PIN_FRAME_LEVEL_WOW_LABS_AREA", "PIN_FRAME_LEVEL_MAP_EXPLORATION",
+  "PIN_FRAME_LEVEL_PLUNDERSTORM_CIRCLE", "PIN_FRAME_LEVEL_EVENT_OVERLAY",
+  "PIN_FRAME_LEVEL_GARRISON_PLOT", "PIN_FRAME_LEVEL_FOG_OF_WAR", "PIN_FRAME_LEVEL_QUEST_BLOB",
+  "PIN_FRAME_LEVEL_SCENARIO_BLOB", "PIN_FRAME_LEVEL_MAP_HIGHLIGHT", "PIN_FRAME_LEVEL_DEBUG",
+  "PIN_FRAME_LEVEL_DIG_SITE", "PIN_FRAME_LEVEL_DUNGEON_ENTRANCE", "PIN_FRAME_LEVEL_DELVE_ENTRANCE",
+  "PIN_FRAME_LEVEL_FLIGHT_POINT", "PIN_FRAME_LEVEL_NEIGHBORHOOD_MAP_OBJECTS",
+  "PIN_FRAME_LEVEL_INVASION", "PIN_FRAME_LEVEL_PET_TAMER", "PIN_FRAME_LEVEL_SELECTABLE_GRAVEYARD",
+  "PIN_FRAME_LEVEL_DRAGONRIDING_RACE", "PIN_FRAME_LEVEL_AREA_POI", "PIN_FRAME_LEVEL_GOSSIP",
+  -- line 281 adds PIN_FRAME_LEVEL_DEBUG a second time: the manager refuses it (it keeps line 269's)
+  "PIN_FRAME_LEVEL_MAP_LINK", "PIN_FRAME_LEVEL_ENCOUNTER",
+  "PIN_FRAME_LEVEL_CONTRIBUTION_COLLECTOR", "PIN_FRAME_LEVEL_VIGNETTE",
+  "PIN_FRAME_LEVEL_QUEST_OFFER", "PIN_FRAME_LEVEL_SCENARIO", "PIN_FRAME_LEVEL_BONUS_OBJECTIVE",
+  "PIN_FRAME_LEVEL_WORLD_QUEST", "PIN_FRAME_LEVEL_AREA_POI_EVENT", "PIN_FRAME_LEVEL_QUEST_PING",
+  "PIN_FRAME_LEVEL_TRACKED_CONTENT", "PIN_FRAME_LEVEL_ACTIVE_QUEST",
+  "PIN_FRAME_LEVEL_SUPER_TRACKED_CONTENT", "PIN_FRAME_LEVEL_SUPER_TRACKED_QUEST",
+  "PIN_FRAME_LEVEL_VEHICLE_BELOW_GROUP_MEMBER",
+  "PIN_FRAME_LEVEL_BATTLEFIELD_FLAG", "PIN_FRAME_LEVEL_WAYPOINT_LOCATION",
+  "PIN_FRAME_LEVEL_GROUP_MEMBER", "PIN_FRAME_LEVEL_VEHICLE_ABOVE_GROUP_MEMBER",
+  "PIN_FRAME_LEVEL_CORPSE", "PIN_FRAME_LEVEL_AREA_POI_BANNER",
+}
+
 function M.attach(map, opts)
   map.mapID = opts.mapID
   map.providers = map.providers or {}
@@ -118,6 +174,19 @@ function M.attach(map, opts)
   map.pinPools = {}
   local templates = {}
   for _, t in ipairs(opts.templates or {}) do templates[t.name] = t end
+
+  local levels = { definitions = { PIN_FRAME_LEVEL_DEFAULT = { startLevel = 2000, range = 1 } } }
+  for i, t in ipairs(M.WORLD_MAP_FRAME_LEVELS) do
+    levels.definitions[t] = { startLevel = 2000 + i, range = 1 }
+  end
+  function levels:GetValidFrameLevel(t)
+    local d = self.definitions[t] or self.definitions.PIN_FRAME_LEVEL_DEFAULT
+    return d.startLevel
+  end
+  map.pinFrameLevelsManager = levels
+  if map.GetPinFrameLevelsManager == nil then
+    function map:GetPinFrameLevelsManager() return self.pinFrameLevelsManager end
+  end
 
   function map:GetMapID() return self.mapID end
   function map:SetMapID(id)
@@ -130,6 +199,7 @@ function M.attach(map, opts)
     p:OnAdded(self)
   end
 
+  -- CreateFrame of the template: the mixin, the XML <Scripts> and the XML OnLoad.
   local function newPin(t)
     local pin = opts.newFrame(t.frameType, map, t.name, t)
     local mx = opts.env[t.mixin]
@@ -141,15 +211,6 @@ function M.attach(map, opts)
     end
     local onLoad = pin:GetScript("OnLoad")
     if onLoad then onLoad(pin) end
-    if t.enableMouse then
-      pin:SetScript("OnMouseUp", function(self, button, upInside)
-        self:OnMouseUp(button, upInside)
-        if upInside then self:OnClick(button) end
-      end)
-      pin:SetScript("OnMouseDown", function(self, button) self:OnMouseDown(button) end)
-      pin:SetScript("OnEnter", function(self) self:OnMouseEnter() end)
-      pin:SetScript("OnLeave", function(self) self:OnMouseLeave() end)
-    end
     return pin
   end
 
@@ -168,28 +229,59 @@ function M.attach(map, opts)
     return pool
   end
 
+  -- The pool's reset, MapCanvas's OnPinReleased (Blizzard_MapCanvas.lua:260-271): run on a
+  -- released pin and on a pin the pool has just created (Pools.lua:65).
+  local function reset(pin)
+    pin:Hide()
+    pin:ClearAllPoints()
+    pin:OnReleased()
+    pin.pinTemplate, pin.owningMap = nil, nil
+  end
+
+  local function onMouseUp(pin, button, upInside)
+    pin:OnMouseUp(button, upInside)
+    if upInside then pin:OnClick(button) end
+  end
+
   function map:AcquirePin(name, ...)
     local t = assert(templates[name], "unknown pin template " .. tostring(name))
     local pool = poolOf(self, name)
-    local pin = table.remove(pool.free) or newPin(t)
+    local pin = table.remove(pool.free)
+    local new = pin == nil
+    if new then
+      pin = newPin(t)
+      reset(pin)
+    end
     pool.activeObjects[pin] = true
+    self.pins[#self.pins + 1] = pin
     pin.pinTemplate, pin.owningMap = name, self
+    if new and t.enableMouse then
+      pin:SetScript("OnMouseUp", onMouseUp)
+      pin:SetScript("OnMouseDown", pin.OnMouseDown)
+      if not pin:DisableInheritedMotionScriptsWarning() then
+        assert(pin:GetScript("OnEnter") == nil)
+        assert(pin:GetScript("OnLeave") == nil)
+      end
+      pin:SetScript("OnEnter", pin.OnMouseEnter)
+      pin:SetScript("OnLeave", pin.OnMouseLeave)
+    end
+    if new then pin:OnLoad() end
     pin:Show()
     pin:OnAcquired(...)
-    self.pins[#self.pins + 1] = pin
     return pin
   end
 
   function map:RemoveAllPinsByTemplate(name)
+    local pool = self.pinPools[name]
+    if not pool then return end
+    -- in the order they became active (map.pins holds every active pin), so the frames are
+    -- reused in a fixed order
     local i = 1
     while i <= #self.pins do
       local pin = self.pins[i]
-      if pin.pinTemplate == name then
+      if pool.activeObjects[pin] then
         table.remove(self.pins, i)
-        pin:Hide()
-        pin:OnReleased()
-        pin.pinTemplate, pin.owningMap = nil, nil
-        local pool = poolOf(self, name)
+        reset(pin)
         pool.activeObjects[pin] = nil
         pool.free[#pool.free + 1] = pin
       else

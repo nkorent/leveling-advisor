@@ -73,6 +73,7 @@ ns.Locale.register("frFR", {
   ["Click: set waypoint"] = "Clic : placer un point de passage",
   ["Collect %s"] = "Récupérez %s",
   ["Commands:"] = "Commandes :",
+  ["Compass size"] = "Taille de la boussole",
   ["Completed"] = "Terminée",
   ["Continue Your Chains"] = "Poursuivez vos suites de quêtes",
   ["Could not compute recommendations: %s"] = "Impossible de calculer les recommandations : %s",

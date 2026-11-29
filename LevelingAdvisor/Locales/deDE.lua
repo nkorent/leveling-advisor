@@ -70,6 +70,7 @@ ns.Locale.register("deDE", {
   ["Click: set waypoint"] = "Klick: Wegpunkt setzen",
   ["Collect %s"] = "%s sammeln",
   ["Commands:"] = "Befehle:",
+  ["Compass size"] = "Kompassgröße",
   ["Completed"] = "Abgeschlossen",
   ["Continue Your Chains"] = "Questreihen fortsetzen",
   ["Could not compute recommendations: %s"] = "Empfehlungen konnten nicht berechnet werden: %s",

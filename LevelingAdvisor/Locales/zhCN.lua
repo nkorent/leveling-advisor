@@ -68,6 +68,7 @@ ns.Locale.register("zhCN", {
   ["Click: set waypoint"] = "点击：设置寻路点",
   ["Collect %s"] = "收集%s",
   ["Commands:"] = "命令：",
+  ["Compass size"] = "指南针大小",
   ["Completed"] = "已完成",
   ["Continue Your Chains"] = "继续你的任务链",
   ["Could not compute recommendations: %s"] = "无法计算推荐：%s",

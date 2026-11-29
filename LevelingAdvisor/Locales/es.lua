@@ -88,6 +88,7 @@ ns.Locale.register("es", {
   ["Click: set waypoint"] = "Clic: fijar punto de ruta",
   ["Collect %s"] = "Recoge %s",
   ["Commands:"] = "Comandos:",
+  ["Compass size"] = "Tamaño de la brújula",
   ["Completed"] = "Completada",
   ["Continue Your Chains"] = "Continúa tus cadenas",
   ["Could not compute recommendations: %s"] = "No se pudieron calcular las recomendaciones: %s",

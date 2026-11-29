@@ -14,7 +14,17 @@ local gameName = ns.Util.name -- the client's names (UI/Names.lua), else the dat
 local L, Locale = ns.L, ns.Locale
 
 local TEMPLATE = "LevelingAdvisorMapPinTemplate"
-local LEVEL_TYPE = "PIN_FRAME_LEVEL_AREA_POI"
+-- The pins' frame-level type: the first of these the map's pin frame-level manager has. The
+-- world map stacks its types in the order it adds them (Blizzard_WorldMap.lua:259-303); the
+-- first is the top of its pins (quests, quest offers, POIs, world quests, the super-tracked
+-- quest) and the last type under its own marks (battlefield flags, the waypoint, the player
+-- arrow), and only PvP vehicles use it. The others are fallbacks, down to the type of 0.7.0.
+local LEVEL_TYPES = {
+  "PIN_FRAME_LEVEL_VEHICLE_BELOW_GROUP_MEMBER",
+  "PIN_FRAME_LEVEL_SUPER_TRACKED_QUEST",
+  "PIN_FRAME_LEVEL_ACTIVE_QUEST",
+  "PIN_FRAME_LEVEL_AREA_POI",
+}
 local MERGE_DISTANCE = 0.5 -- map units (0-100)
 
 -- never "later": its quests are too high for now
@@ -458,14 +468,28 @@ if ns.Events and type(ns.Events.on) == "function" then
 end
 
 function Pin:OnLoad()
-  method(self, "UseFrameLevelType", LEVEL_TYPE)
   method(self, "SetScalingLimits", 1, 1.0, 1.2)
   self:SetPassThroughButtons("RightButton")
 end
 
+-- The first of LEVEL_TYPES that map's pin frame-level manager defines (its definitions,
+-- MapCanvas_PinFrameLevelsManager.lua); the last one when it has none of them or cannot say.
+local function levelType(map)
+  local levels = method(map, "GetPinFrameLevelsManager")
+  local defs = type(levels) == "table" and rawget(levels, "definitions") or nil
+  if type(defs) == "table" then
+    for _, t in ipairs(LEVEL_TYPES) do
+      if defs[t] ~= nil then return t end
+    end
+  end
+  return LEVEL_TYPES[#LEVEL_TYPES]
+end
+
+-- The level type goes first: SetPosition applies it (MapCanvasMixin:ApplyPinPosition).
 function Pin:OnAcquired(entry)
   self.entry = entry
   applyKind(self, entry.kind)
+  method(self, "UseFrameLevelType", levelType(method(self, "GetMap")))
   method(self, "SetPosition", entry.x / 100, entry.y / 100)
 end
 
@@ -955,11 +979,9 @@ function Pin:LAOnClick(button)
   MapPins.setWaypoint(entry, { task = #actions > 0 and { actions = actions } or nil })
 end
 
--- MapCanvasMixin:AcquirePin replaces the pin's OnMouseUp script with a handler
--- that calls pin:OnClick(button) (and may route motion through OnMouseEnter /
--- OnMouseLeave), so the XML scripts above never run on such clients. These
--- methods cover that path; a client keeps only one OnMouseUp script, so a
--- click never fires twice.
+-- The pin's mouse handlers come from MapCanvasMixin:AcquirePin (the template has no
+-- scripts, see MapPins.xml): its OnMouseUp calls pin:OnClick(button), its OnEnter and
+-- OnLeave call pin:OnMouseEnter / OnMouseLeave.
 function Pin:OnClick(button) self:LAOnClick(button) end
 function Pin:OnMouseEnter() self:LAOnEnter() end
 function Pin:OnMouseLeave() self:LAOnLeave() end

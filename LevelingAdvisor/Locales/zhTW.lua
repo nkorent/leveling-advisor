@@ -68,6 +68,7 @@ ns.Locale.register("zhTW", {
   ["Click: set waypoint"] = "點擊：設定路徑點",
   ["Collect %s"] = "收集%s",
   ["Commands:"] = "指令：",
+  ["Compass size"] = "指南針大小",
   ["Completed"] = "已完成",
   ["Continue Your Chains"] = "繼續你的任務鏈",
   ["Could not compute recommendations: %s"] = "無法計算推薦：%s",

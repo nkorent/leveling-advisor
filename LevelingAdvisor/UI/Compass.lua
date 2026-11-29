@@ -17,6 +17,8 @@ local Style = ns.UI.Style
 --   * The frame is the circle alone and never changes size, so the icon stays put whatever point
 --     a drag saved; the lines hang under it, and the clamp rect takes them in, so no drag pushes
 --     them off the screen.
+--   * Its size is the setting compassScale (0.7.1): the frame's scale. Its spot is kept in screen px
+--     (Style.mover, scaled), so a new size never moves it.
 --   * It shows while the guide runs and its waypoint is up (UI/Guide.lua, MapPins.taskPlace):
 --     at once on Resume, on turning the guide on, when a journey starts and on every new target.
 --     It hides when the player is within MapPins.ARRIVAL_YARDS (until the next target), when the
@@ -31,7 +33,7 @@ local Style = ns.UI.Style
 --     continent the arrow and the distance hide and the words stay.
 --   * Cost: an OnUpdate only while it is shown, at most 20 updates a second, with no tables
 --     made per update. Nothing runs while it is hidden.
---   * Insecure and never protected: it shows and turns in combat; only its place waits for the
+--   * Insecure and never protected: it shows and turns in combat; a new place waits for the
 --     end of the fight (Style.mover: a drag saves compassPos per account).
 -- Every client API is optional; a value the client keeps secret is never compared.
 
@@ -490,8 +492,18 @@ ns.Advisor.onUpdate(refresh)
 if type(ns.UI.Names) == "table" and type(ns.UI.Names.onChange) == "function" then
   ns.UI.Names.onChange(refresh)
 end
+-- the size: the frame scales as a whole (icon, arrow and lines) and keeps its spot on the screen
+local function applyScale()
+  if not frame then return end
+  frame:SetScale(ns.Settings.number("compassScale"))
+  if mover then mover.rescale() end
+end
 ns.Settings.onChange(function(key)
-  if key == "compass" then refresh() end
+  if key == "compass" then
+    refresh()
+  elseif key == "compassScale" then
+    ns.Util.safe(applyScale)
+  end
 end)
 -- a new text size: the lines are measured again
 if type(Style.onFontScale) == "function" then
@@ -502,7 +514,8 @@ ns.Init.onReady(function()
   if type(f) ~= "table" then return end
   frame = f
   Compass.frame = f
-  mover = Style.mover(f, "compassPos", defaultSpot)
+  f:SetScale(ns.Settings.number("compassScale"))
+  mover = Style.mover(f, "compassPos", defaultSpot, true)
   mover.place()
   layout()
   refresh()

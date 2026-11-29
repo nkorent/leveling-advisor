@@ -71,6 +71,7 @@ ns.Locale.register("koKR", {
   ["Click: set waypoint"] = "클릭: 이동 지점 설정",
   ["Collect %s"] = "%s 획득",
   ["Commands:"] = "명령어:",
+  ["Compass size"] = "나침반 크기",
   ["Completed"] = "완료",
   ["Continue Your Chains"] = "연계 퀘스트 계속하기",
   ["Could not compute recommendations: %s"] = "추천을 계산할 수 없습니다: %s",

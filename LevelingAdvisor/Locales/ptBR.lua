@@ -88,6 +88,7 @@ ns.Locale.register("ptBR", {
   ["Click: set waypoint"] = "Clique: definir ponto de rota",
   ["Collect %s"] = "Colete %s",
   ["Commands:"] = "Comandos:",
+  ["Compass size"] = "Tamanho da bússola",
   ["Completed"] = "Concluída",
   ["Continue Your Chains"] = "Continue suas cadeias",
   ["Could not compute recommendations: %s"] = "Não foi possível calcular as recomendações: %s",

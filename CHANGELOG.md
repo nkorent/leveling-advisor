@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.1 (beta), 2026-11-29
+
+- **Map pins show as soon as the world map opens**, with no zoom needed, and they sit on the top layer: above the quest and POI icons, below your waypoint and the player arrow. Tooltips, click to set the waypoint and Shift+click to mark still work on them.
+- **A "Compass size" setting** in the addon's options scales the on-screen compass live and keeps its spot.
+
 ## 0.7.0 (beta), 2026-11-29
 
 - **The Leveling Advisor section** replaces the waypoint box. It sits next to the game's quest tracker, left of "All Objectives" with the top edges level (under the tracker when there is no room there), and looks like part of it: a "Leveling Advisor" header with a collapse button, and lines in the tracker's font. It shows what the box showed (the step, its objectives with counts, the ✖ to mark the NPC), plus the step's zone and, while the guide runs, "Next:" with the two steps after it. Click the step to set its waypoint again, or to resume a paused guide; Shift+click a line to mark its NPC. Drag the header to move the section; right-click it for Pause guide or Resume guide, Open the book, Reset position and Hide this section. It finds its spot again after Edit Mode. The box's old saved spot isn't used, so everyone starts in the new place. `/advisor tracker reset` puts it back (`/advisor box reset` still works). The setting is now "Show the Leveling Advisor section next to the quest tracker".

@@ -48,6 +48,7 @@ local function client(opts)
   function frameMethods:GetScript(name) return self.scripts[name] end
   function frameMethods:Show() self.shown = true end
   function frameMethods:Hide() self.shown = false end
+  function frameMethods:ClearAllPoints() end
   c.frameMethods = frameMethods
 
   local function newHolder(opts2)
@@ -531,7 +532,7 @@ describe("MapPins rendering", function()
   end)
 
   describe("map canvas mouse overrides", function()
-    -- Blizzard's AcquirePin replaces OnMouseUp with a handler that calls
+    -- Blizzard's AcquirePin gives a new pin an OnMouseUp handler that calls
     -- pin:OnMouseUp(btn, upInside) then pin:OnClick(btn); motion routes through
     -- pin.OnMouseEnter / OnMouseLeave (the shared canvas fake installs both).
     local function canvasMouseUp(pin, btn)
@@ -558,7 +559,7 @@ describe("MapPins rendering", function()
       assert.equals(0, #c.waypoints)
     end)
 
-    it("the XML OnMouseUp path still works and fires once", function()
+    it("the pin's own click (LAOnClick) sets the waypoint once", function()
       local c = setup()
       local pin = acquire(c)
       pin:LAOnClick("LeftButton")

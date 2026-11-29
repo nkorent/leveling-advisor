@@ -92,6 +92,7 @@ ns.Locale.register("ruRU", {
   ["Click: set waypoint"] = "ЛКМ: поставить точку маршрута",
   ["Collect %s"] = "Соберите: %s",
   ["Commands:"] = "Команды:",
+  ["Compass size"] = "Размер компаса",
   ["Completed"] = "Выполнено",
   ["Continue Your Chains"] = "Продолжите цепочки",
   ["Could not compute recommendations: %s"] = "Не удалось рассчитать рекомендации: %s",
