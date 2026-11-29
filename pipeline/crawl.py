@@ -17,12 +17,12 @@ exits 2: a silently shrunken crawl must not look like a complete one).
 from __future__ import annotations
 
 import json
-import os
 import re
 import time
 from collections import Counter
 from pathlib import Path
 
+from pipeline.common import write_json_atomic
 from pipeline.fetch import FetchError
 from pipeline.outofgames import parse_dungeon, parse_dungeon_list, parse_npc, parse_quest, parse_quest_list
 
@@ -33,10 +33,7 @@ _QUEST_ID_RE = re.compile(r"/quest/([0-9]+)-")
 
 
 def _write_json(path: Path, data) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(json.dumps(data, sort_keys=True, indent=1, ensure_ascii=False), encoding="utf-8")
-    os.replace(tmp, path)
+    write_json_atomic(path, data, sort_keys=True)
 
 
 def _stats(quests: list[dict]) -> dict:
@@ -176,11 +173,13 @@ def crawl_outofgames(fetcher, out_dir: Path, max_quests: int | None = None, log=
             "errors": len(errors), "requests": fetcher.requests_made, "list_failed": list_failed}
 
 
-def crawl_dungeons(fetcher, out_dir: Path, log=print, refresh_lists: bool = False) -> dict:
+def crawl_dungeons(fetcher, out_dir: Path, log=print, refresh_lists: bool = False,
+                   max_dungeons: int | None = None) -> dict:
     """The dungeon list page, then every dungeon page it links (no quest or NPC pages).
 
     HTML is cached by the fetcher, so a re-run requests only missing pages; every page is parsed again
-    on each run into out_dir/dungeons/<slug>.json. refresh_lists requests the dungeon list page again.
+    on each run into out_dir/dungeons/<slug>.json. refresh_lists requests the dungeon list page again;
+    max_dungeons stops after that many dungeon pages (the first ones the list names).
     """
     out_dir = Path(out_dir)
     errors: list[dict] = []
@@ -205,7 +204,7 @@ def crawl_dungeons(fetcher, out_dir: Path, log=print, refresh_lists: bool = Fals
         fail(DUNGEON_LIST_URL, e)
     log(f"{len(hrefs)} dungeon links collected")
     dungeons = 0
-    for href in hrefs:
+    for href in hrefs if max_dungeons is None else hrefs[:max_dungeons]:
         url = BASE + href
         try:
             d = parse_dungeon(get(url))

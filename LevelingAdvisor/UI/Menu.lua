@@ -4,7 +4,7 @@ local method = ns.Util.method
 local say = ns.Util.say
 local L, Locale = ns.L, ns.Locale
 
--- The quest right-click menu, Link to Chat and Ignore (spec 5.6).
+-- The quest right-click menu, Link to Chat and Ignore.
 local function quest(db, questID)
   return db and method(db, "quest", questID)
 end
@@ -38,7 +38,7 @@ end
 
 -- Tries each way to put the link in chat until one works and records the
 -- attempts in Menu.lastLink (/advisor debug). On this client ChatEdit_InsertLink
--- returned false without inserting (diagnostic-results.md), so it comes last of
+-- returned false without inserting (checked in game), so it comes last of
 -- the insert methods and a false return counts as a failure.
 function Menu.linkQuest(questID)
   local A = ns.Advisor

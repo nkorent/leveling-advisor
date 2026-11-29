@@ -22,6 +22,8 @@ import zlib
 from collections import Counter
 from pathlib import Path
 
+from pipeline.common import write_json_atomic
+
 MAX_INPUT_CHARS = 2_000_000
 MAX_DECOMPRESSED = 10 * 1024 * 1024
 GIVER_RADIUS = 5.0          # map units (0-100 coordinates)
@@ -109,9 +111,7 @@ def import_exports(texts: list[str], out_dir: Path, stats: dict | None = None) -
             counts["duplicate"] += 1
             continue
         out_dir.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_name(path.name + ".tmp")
-        tmp.write_text(json.dumps(payload, sort_keys=False, ensure_ascii=False), encoding="utf-8")
-        tmp.replace(path)
+        write_json_atomic(path, payload, indent=None)
         written.append(path)
         counts["imported"] += 1
     if stats is not None:
@@ -161,12 +161,6 @@ def _coord(v):
     return None
 
 
-def _id_list(v) -> list[int]:
-    if not isinstance(v, list):          # the Lua encoder writes an empty list as {}
-        return []
-    return [i for i in v if _id(i) is not None]
-
-
 def _dict(v) -> dict:
     return v if isinstance(v, dict) else {}
 
@@ -177,8 +171,7 @@ def _extract(payload: dict) -> dict:
     quests: dict[int, dict] = {}
 
     def slot(qid):
-        return quests.setdefault(qid, {"xp": {}, "level": None, "giver": None,
-                                       "choices": None, "rewards": None})
+        return quests.setdefault(qid, {"xp": {}, "level": None, "giver": None})
 
     for qid, by_level in _dict(rec.get("xp")).items():
         if _qid(qid) is None:
@@ -213,8 +206,6 @@ def _extract(payload: dict) -> dict:
         x, y = _coord(d.get("x")), _coord(d.get("y"))
         if _id(npc) is not None and _id(map_id) is not None and x is not None and y is not None:
             s["giver"] = {"npc": npc, "map_id": map_id, "x": x, "y": y}
-        s["choices"] = _id_list(d.get("choices"))
-        s["rewards"] = _id_list(d.get("rewards"))
     return {"obs": obs, "fresh": fresh, "q": quests}
 
 
@@ -280,19 +271,18 @@ def _freshest(group, pick):
 def aggregate_recorder(dir: Path) -> dict[int, dict]:
     """Raw aggregates per quest, one value per SOURCE:
     ``{qid: {xp: {level: [xp]}, level: [questLevel], giver: [{npc,map_id,x,y}],
-    choices: [[ids]], rewards: [[ids]], reports: n}}``."""
+    reports: n}}``."""
     agg: dict[int, dict] = {}
     for group in _sources(_read_payloads(dir)):
         qids = {q for _, ex in group for q in ex["q"]}
         for qid in qids:
-            a = agg.setdefault(qid, {"xp": {}, "level": [], "giver": [], "choices": [],
-                                     "rewards": [], "reports": 0})
+            a = agg.setdefault(qid, {"xp": {}, "level": [], "giver": [], "reports": 0})
             a["reports"] += 1
             levels = {lvl for _, ex in group for lvl in ex["q"].get(qid, {}).get("xp", {})}
             for lvl in sorted(levels):
                 v = _freshest(group, lambda ex: ex["q"].get(qid, {}).get("xp", {}).get(lvl))
                 a["xp"].setdefault(lvl, []).append(v)
-            for field in ("level", "giver", "choices", "rewards"):
+            for field in ("level", "giver"):
                 v = _freshest(group, lambda ex: ex["q"].get(qid, {}).get(field))
                 if v is not None:
                     a[field].append(v)

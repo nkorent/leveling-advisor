@@ -3,7 +3,7 @@ local H = require("spec.helpers.engine")
 
 local FILES = {
   "Core/Locale.lua", "Core/DB.lua", "Engine/Tuning.lua", "Engine/Difficulty.lua", "Engine/XP.lua",
-  "Engine/Geo.lua", "Engine/Eligibility.lua", "Engine/Hubs.lua",
+  "Engine/Geo.lua", "Engine/Eligibility.lua", "Engine/Unlock.lua", "Engine/Hubs.lua",
   "Engine/Travel.lua", "Engine/Candidates.lua", "Engine/ZoneScore.lua",
   "Engine/Sections.lua", "Engine/Dungeons.lua", "Engine/Route.lua",
   "Engine/RouteImprove.lua", "Engine/Engine.lua",
@@ -133,6 +133,8 @@ describe("Advisor", function()
         "  1. Darkshore (10–20) — 6 quests, ~7030 XP — You are here — finish before you leave",
         "  2. Ashenvale (18–30) — 3 quests, ~4000 XP — Next zone — walk south",
         "  3. Loch Modan (10–20) — 1 quest, ~900 XP — Catch up — 1 quest you skipped at your level",
+        -- 0.6.1 owner's rule: the dungeon whose range holds level 18, with a quest to do (1486)
+        "Dungeon: Wailing Caverns (15–24) — Best at 19 — 1 quest to do",
         "Ready to Turn In (1):",
         "  [17] Beached Sea Creature — 134 yd (ready)",
         "Right Here (2):",
@@ -149,8 +151,12 @@ describe("Advisor", function()
       }, out)
     end)
 
-    it("has no dungeon line at level 18", function()
-      for _, l in ipairs(out) do assert.is_nil(l:match("^Dungeon:")) end
+    it("has one dungeon line at level 18: Wailing Caverns (15–24), not Blackfathom Deeps (22–28)", function()
+      local lines = {}
+      for _, l in ipairs(out) do
+        if l:match("^Dungeon:") then lines[#lines + 1] = l end
+      end
+      assert.same({ "Dungeon: Wailing Caverns (15–24) — Best at 19 — 1 quest to do" }, lines)
     end)
 
     it("computes once and stores last", function()
@@ -166,7 +172,7 @@ describe("Advisor", function()
       local rec = {
         zones = {},
         dungeon = { name = "Blackfathom Deeps", minLevel = 22, maxLevel = 28,
-          reason = "Best at 22 — three of its quests start on your way" },
+          reason = "Best at 25 — 4 quests to do" },
         sections = { { key = "x", title = "Right Here", rows = {
           { questID = 1, name = "A", level = 18, state = "available", yards = nil },
           { questID = 2, name = "B", level = 19, state = "progress", soon = true, yards = 51.4 },
@@ -174,12 +180,12 @@ describe("Advisor", function()
         } } },
       }
       assert.same({
-        "Dungeon: Blackfathom Deeps (22–28) — Best at 22 — three of its quests start on your way",
+        "Dungeon: Blackfathom Deeps (22–28) — Best at 25 — 4 quests to do",
         "Right Here (3):",
         "  [18] A",
         "  [19] B — 51 yd (soon)",
         "  [20] C — 4 yd (ready)",
-      }, ns.Advisor.summaryLines(rec, nil))
+      }, ns.Advisor.summaryLines(rec))
     end)
   end)
 
@@ -277,6 +283,27 @@ describe("Advisor", function()
       assert.same({ "settings" }, reasons)
       ns.Events.dispatch("PLAYER_REGEN_ENABLED")
       assert.equals(1, combatEnds)
+    end)
+
+    -- 0.6.1 final review: a size slider step, or any other setting the engine does not read,
+    -- asks for no compute (each listener redraws from the last result itself)
+    it("asks for a compute only for the settings the engine reads", function()
+      local ns = setup()
+      local reasons = {}
+      ns.Advisor.scheduler.request = function(_, reason) reasons[#reasons + 1] = reason end
+      ns.Settings.set("pinScale", 1.2)
+      ns.Settings.set("fontScale", 1.1)
+      ns.Settings.set("windowScale", 0.9)
+      for _, key in ipairs({ "pinsAll", "minimap", "giverRibbon", "recorder", "taskBox", "guide" }) do
+        ns.Settings.set(key, false)
+      end
+      ns.Settings.set("markerIcon", 3)
+      ns.Settings.set("taskBoxPos", { point = "TOPLEFT", relPoint = "BOTTOMLEFT", x = 1, y = 2 })
+      assert.same({}, reasons)
+      ns.Settings.set("elite", false)
+      ns.Settings.set("dungeons", false)
+      assert.same({ "settings", "settings" }, reasons)
+      assert.same({ elite = false, dungeons = false }, ns.Settings.forEngine())
     end)
   end)
 

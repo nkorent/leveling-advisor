@@ -36,8 +36,7 @@ function Sched:_fire()
   if ok then
     self.runs = self.runs + 1
   else
-    local handler = geterrorhandler and geterrorhandler()
-    if handler then pcall(handler, err) end
+    ns.Util.report(err)
   end
 end
 

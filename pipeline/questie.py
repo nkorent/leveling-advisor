@@ -4,11 +4,11 @@ The build's Questie source is QuestieDB's Forever flavor (pipeline/questiedb.py,
 data/QUESTIE_SOURCE.md). The former Questie Classic Era (v11.38) loader was removed; this module
 keeps what the QuestieDB loader reuses:
 
-  * the lupa sandbox (``_new_sandbox``): stubbed client flags, forbidden globals that raise, a
-    proxy for any other global, stubbed QuestieLoader modules, ``_eval_table`` for data strings in
+  * the lupa sandbox (``new_sandbox``): stubbed client flags, forbidden globals that raise, a
+    proxy for any other global, stubbed QuestieLoader modules, ``eval_table`` for data strings in
     an empty environment;
   * the readers: key tables, ``[[return {...}]]`` data strings, ``name = { ... }`` table literals;
-  * the conversion of one Questie field to the quest dict fields (``_fix_fields``, ``_blank``), the
+  * the conversion of one Questie field to the quest dict fields (``fix_fields``, ``blank``), the
     startedBy/finishedBy faction union, the quest blacklist runner and friendlyToFaction normalising.
 
 No Questie or QuestieDB code or tool is ever executed; only data, correction, enum and support files
@@ -22,7 +22,7 @@ import lupa
 _KEY_RE = re.compile(r"\[\s*'(\w+)'\s*\]\s*=\s*(\d+)")
 
 
-def _read_keys(path: Path, table: str) -> dict[str, int]:
+def read_keys(path: Path, table: str) -> dict[str, int]:
     """Parse a `QuestieDB.<table> = { ['name'] = n, ... }` key table into {name: index}."""
     src = Path(path).read_text(encoding="utf-8")
     m = re.search(table + r"\s*=\s*\{(.*?)^\}", src, re.S | re.M)
@@ -37,7 +37,7 @@ def _read_keys(path: Path, table: str) -> dict[str, int]:
     return keys
 
 
-def _extract_data_string(data_lua: Path, field: str = "questData") -> str:
+def extract_data_string(data_lua: Path, field: str = "questData") -> str:
     src = Path(data_lua).read_text(encoding="utf-8")
     m = re.search(field + r"\s*=\s*\[(=*)\[", src)
     if not m:
@@ -123,7 +123,7 @@ end
 """
 
 
-def _new_sandbox(flags: dict, forbidden=(), globals_: dict | None = None):
+def new_sandbox(flags: dict, forbidden=(), globals_: dict | None = None):
     """(runtime, sandbox) for evaluating Questie/QuestieDB files.
 
     flags: the Questie.Is* flags that are true (every other Is* flag reads false). forbidden:
@@ -168,7 +168,7 @@ def _balanced_table(src: str, start: int) -> str:
     raise ValueError("unbalanced table")
 
 
-def _extract_table(path: Path, field: str) -> str:
+def extract_table(path: Path, field: str) -> str:
     src = Path(path).read_text(encoding="utf-8")
     m = re.search(r"\b" + re.escape(field) + r"\s*=\s*\{", src)
     if not m:
@@ -176,16 +176,16 @@ def _extract_table(path: Path, field: str) -> str:
     return _balanced_table(src, m.end() - 1)
 
 
-_PROXY = object()
+PROXY = object()
 
 
 def _flat_ids(lst):
     """List of ids (nil holes dropped) -> (ids or None, unresolved flag)."""
     if lst is None:
         return None, False
-    if lst is _PROXY:
+    if lst is PROXY:
         return None, True
-    bad = any(i is _PROXY for i in lst)
+    bad = any(i is PROXY for i in lst)
     ids = [i for i in lst if isinstance(i, int) and not isinstance(i, bool)]
     return (ids or None), bad
 
@@ -194,14 +194,14 @@ def _entry_ids(lst):
     """`{{id, text?}, ...}` -> first elements."""
     if lst is None:
         return None, False
-    if lst is _PROXY:
+    if lst is PROXY:
         return None, True
     bad, out = False, []
     for e in lst:
-        if e is _PROXY:
+        if e is PROXY:
             bad = True
         elif isinstance(e, list) and e:
-            if e[0] is _PROXY:
+            if e[0] is PROXY:
                 bad = True
             elif e[0] is not None:
                 out.append(e[0])
@@ -209,7 +209,7 @@ def _entry_ids(lst):
 
 
 def _scalar(v):
-    if v is _PROXY:
+    if v is PROXY:
         return None, True
     return (int(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None), False
 
@@ -229,7 +229,7 @@ _GATES = {"parentQuest": "parent_quest", "requiredSpell": "required_spell",
           "nextQuestInChain": "next_quest_in_chain"}
 
 
-def _fix_fields(name, value, repeatable_bit=1):
+def fix_fields(name, value, repeatable_bit=1):
     """One Questie fix (key name, python value) -> ({field: value}, unresolved flag)."""
     if name in ("requiredLevel", "questLevel", "requiredRaces", "requiredClasses", "sourceItemId"):
         field = {"requiredLevel": "required_level", "questLevel": "quest_level",
@@ -246,8 +246,8 @@ def _fix_fields(name, value, repeatable_bit=1):
     if name in ("requiredSkill", "requiredMinRep", "requiredMaxRep"):
         field = {"requiredSkill": "required_skill", "requiredMinRep": "required_min_rep",
                  "requiredMaxRep": "required_max_rep"}[name]
-        return {field: _pair(value)}, value is _PROXY or (
-            isinstance(value, list) and any(x is _PROXY for x in value))
+        return {field: _pair(value)}, value is PROXY or (
+            isinstance(value, list) and any(x is PROXY for x in value))
     if name == "specialFlags":
         v, bad = _scalar(value)
         return {"repeatable": bool((v or 0) & repeatable_bit)}, bad
@@ -258,19 +258,26 @@ def _fix_fields(name, value, repeatable_bit=1):
         v, bad = _scalar(value)
         return {_GATES[name]: v or None}, bad      # 0 reads as "no gate"
     if name == "requiredRanks":
-        if value is _PROXY:
+        if value is PROXY:
             return {}, True
         rows = value if isinstance(value, list) else []
         pairs = [_pair(p) for p in rows]
         bad = any(p is None for p in pairs)
         # a malformed row still means "ranks are required": keep it as given (the merge only tests presence)
         return {"required_ranks": (list(rows) if bad else pairs) or None}, bad
+    if name == "reputationReward":
+        # {{factionID, value}, ...} (reported with the rewards, never gating): malformed rows are left out
+        if value is PROXY:
+            return {}, True
+        rows = value if isinstance(value, list) else []
+        pairs = [_pair(r) for r in rows]
+        return {"rep_rewards": [p for p in pairs if p is not None] or None}, any(p is None for p in pairs)
     if name in ("preQuestGroup", "preQuestSingle", "exclusiveTo"):
         field = {"preQuestGroup": "pre_all", "preQuestSingle": "pre_any", "exclusiveTo": "exclusive_to"}[name]
         v, bad = _flat_ids(value)
         return {field: v}, bad
     if name in ("startedBy", "finishedBy"):
-        if value is _PROXY:
+        if value is PROXY:
             return {}, True
         t = value if isinstance(value, list) else []
         t = t + [None] * (3 - len(t))
@@ -281,7 +288,7 @@ def _fix_fields(name, value, repeatable_bit=1):
                     "starter_items": parts[2][0]}, bad
         return {"finisher_npcs": parts[0][0]}, bad
     if name == "objectives":
-        if value is _PROXY:
+        if value is PROXY:
             return {}, True
         t = value if isinstance(value, list) else []
         t = t + [None] * (3 - len(t))
@@ -291,7 +298,7 @@ def _fix_fields(name, value, repeatable_bit=1):
     return None, False  # not an output field
 
 
-def _eval_table(data: str, name: str = "questData"):
+def eval_table(data: str, name: str = "questData"):
     lua = lupa.LuaRuntime(register_eval=False, register_builtins=False, unpack_returned_tuples=True)
     loader = lua.eval("load")
     res = loader(data, name, "t", lua.table())  # empty env
@@ -307,23 +314,23 @@ _OUT_FIELDS = (
     "objective_item_ids", "required_skill", "required_min_rep", "required_max_rep",
     "required_max_level", "required_specialization", "parent_quest", "required_spell",
     "available_until_completed", "available_starting_with", "disabled_by_quest", "required_ranks",
-    "next_quest_in_chain", "race_mask_origin")
+    "next_quest_in_chain", "race_mask_origin", "rep_rewards")
 
 
-def _blank(qid):
+def blank(qid):
     q = {f: None for f in _OUT_FIELDS}
     q.update(id=int(qid), repeatable=False, hidden=False)
     return q
 
 
-def _union_conflict(name, a, b):
+def union_conflict(name, a, b):
     """Union of two faction values for list-of-lists fields, or None if not unionable."""
     if name not in ("startedBy", "finishedBy") or not isinstance(a, list) or not isinstance(b, list):
         return None
     out = []
     for i in range(max(len(a), len(b), 3)):
         parts = [x[i] if isinstance(x, list) and i < len(x) else None for x in (a, b)]
-        if any(p is _PROXY or (p is not None and not isinstance(p, list)) for p in parts):
+        if any(p is PROXY or (p is not None and not isinstance(p, list)) for p in parts):
             return None
         ids = {v for p in parts if p for v in p if isinstance(v, int) and not isinstance(v, bool)}
         out.append(sorted(ids) or None)
@@ -332,7 +339,7 @@ def _union_conflict(name, a, b):
     return out
 
 
-def _apply_blacklist(sb, path: Path, out: dict, stats: dict) -> set[int]:
+def apply_blacklist(sb, path: Path, out: dict, stats: dict) -> set[int]:
     """Run QuestieQuestBlacklist:Load() in the sandbox (its client flags pick the branch).
 
     `true` entries hide the quest (out[qid]["hidden"]); string entries (HIDE_ON_MAP) only count.
@@ -353,7 +360,7 @@ def _apply_blacklist(sb, path: Path, out: dict, stats: dict) -> set[int]:
     return hidden
 
 
-def _friendly(value) -> str | None:
+def friendly(value) -> str | None:
     """Questie friendlyToFaction ("A", "H", "AH", "HA", nil) -> "A" | "H" | "AH" | None."""
     letters = set(value.upper()) & {"A", "H"} if isinstance(value, str) else set()
     return "AH" if letters == {"A", "H"} else (letters.pop() if letters else None)

@@ -30,7 +30,6 @@ from __future__ import annotations
 
 import json
 import math
-import os
 import shutil
 import sys
 import tempfile
@@ -39,6 +38,7 @@ from datetime import date
 from pathlib import Path
 
 from pipeline.adjacency import adjacency_gaps
+from pipeline.common import write_json_atomic
 from pipeline.census import read_census_json
 from pipeline.curated import (GENERATED_SOURCES, load_dungeons_with_problems, load_generated_links,
                               load_zones_with_problems)
@@ -259,12 +259,6 @@ def _write_data(out_dir: Path, staging_parent: Path, writers: dict) -> dict[str,
 
 # ---------------------------------------------------------------- build
 
-def _write_json(path: Path, value) -> None:
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(json.dumps(value, indent=1, ensure_ascii=False), encoding="utf-8")
-    os.replace(tmp, path)
-
-
 def choose_dungeon_key(level, keys: list[str], dungeons: dict) -> str:
     """The dungeon a multi-listed quest belongs to, by level fit: among dungeons whose
     [min_level, max_level] contains the quest level the range centre closest to it; else the smallest
@@ -315,8 +309,8 @@ def _openmap_used(zones: dict, dungeons: dict, levels_source: dict, links_report
     return any("openmap" in str(r.get("source", "")).lower() for r in rows if isinstance(r, dict))
 
 
-def build(oog_quests: dict[int, dict], oog_npcs: dict[int, dict], questie: dict[int, dict],
-          questie_npcs: dict[int, dict], out_dir: Path, report_path: Path, *, provisional: bool,
+def build(oog_quests: dict[int, dict], oog_npcs: dict[int, dict], out_dir: Path, report_path: Path, *,
+          provisional: bool, questie: dict[int, dict] | None = None, questie_npcs: dict[int, dict] | None = None,
           census: dict | None = None, zones: dict | None = None, dungeons: dict | None = None,
           without=frozenset(), recorder: dict | None = None, questie_tag: str | None = None,
           built: str | None = None, notes=(), curated_dir: Path | None = None, questiedb=None,
@@ -324,10 +318,10 @@ def build(oog_quests: dict[int, dict], oog_npcs: dict[int, dict], questie: dict[
     """Merge, emit the five Data files into out_dir, write report_path; return the report.
 
     oog_quests / oog_npcs: outof.games parse_quest / parse_npc dicts by id.
-    questie / questie_npcs: QuestieDBData.quests and .npcs (or dicts of the same shapes; tests
-    pass plain dicts). In the CLI path they are the questiedb object's own.
     questiedb: the QuestieDBData itself, for the spawn check, the giver and XP fill and the NPCs
-    emitted for page-less givers (questie_tag is then its commit).
+    emitted for page-less givers (questie_tag is then its commit). Its .quests and .npcs are the
+    QuestieDB quests and NPCs; questie / questie_npcs stand in for them (plain dicts of the same
+    shapes; tests) and win when given.
     census: {"maps": {uiMapID: {...}}, "here": [...]}; zones / dungeons: curated's load_zones /
     load_dungeons output. A census build needs all three (BuildInputError otherwise); a provisional build ignores them. curated_dir:
     a provisional build attaches its links.generated.toml (when present, and openmap is not in
@@ -345,6 +339,10 @@ def build(oog_quests: dict[int, dict], oog_npcs: dict[int, dict], questie: dict[
         raise BuildInputError("no outof.games quests to build from")
     without = frozenset(without)
     out_dir, report_path = Path(out_dir), Path(report_path)
+    if questie is None:
+        questie = questiedb.quests if questiedb is not None else {}
+    if questie_npcs is None:
+        questie_npcs = questiedb.npcs if questiedb is not None else {}
 
     # an NPC whose faction QuestieDB never states is unknown there, not "hostile to both": left out
     npcs = giver_factions(oog_npcs, {} if "questie" in without else
@@ -473,8 +471,8 @@ def build(oog_quests: dict[int, dict], oog_npcs: dict[int, dict], questie: dict[
     })
     report_path.parent.mkdir(parents=True, exist_ok=True)
     if not provisional:   # rect-adjacent zones without a walk link: for a human to add or drop in the TOML
-        _write_json(report_path.parent / ADJACENCY_GAPS_FILE, gaps)
-    _write_json(report_path, report)
+        write_json_atomic(report_path.parent / ADJACENCY_GAPS_FILE, gaps)
+    write_json_atomic(report_path, report)
     return report
 
 
@@ -610,10 +608,10 @@ def run(args, log=print) -> int:
                 raise BuildInputError("\n  ".join(["cannot build without the census and curated zones:", *problems,
                                                    "build with --provisional to try the addon without them"]))
         oog_quests, oog_npcs = load_oog(Path(args.oog))
-        questie, questie_npcs, tag, questiedb = {}, {}, None, None
+        tag, questiedb = None, None
         if "questie" not in without:
             questiedb = load_questiedb_root(Path(args.questiedb), Path(args.questie_blacklist))
-            questie, questie_npcs, tag = questiedb.quests, questiedb.npcs, questiedb_tag(Path(args.questiedb))
+            tag = questiedb_tag(Path(args.questiedb))
         notes, recorder, map_levels = [], None, None
         if "openmap" not in without:
             try:
@@ -632,7 +630,7 @@ def run(args, log=print) -> int:
         if not args.provisional:
             census = read_census(Path(args.census))
             zones, dungeons = load_curated(Path(args.curated), census, notes, without)
-        report = build(oog_quests, oog_npcs, questie, questie_npcs, Path(args.out), Path(args.report),
+        report = build(oog_quests, oog_npcs, Path(args.out), Path(args.report),
                        provisional=args.provisional, census=census, zones=zones, dungeons=dungeons,
                        without=without, recorder=recorder, questie_tag=tag, notes=notes,
                        curated_dir=Path(args.curated) if args.provisional else None, questiedb=questiedb,

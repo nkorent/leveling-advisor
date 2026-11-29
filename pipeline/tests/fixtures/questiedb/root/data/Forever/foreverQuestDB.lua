@@ -48,7 +48,7 @@ QuestieDB.questKeys = {
 }
 
 QuestieDB.questData = [[return {
-[100] = {"Layered Quest",{{10}},{{10}},5,8,0,0,nil,nil,nil,nil,nil,{1},nil,nil,nil,12},
+[100] = {"Layered Quest",{{10}},{{10}},5,8,0,0,nil,nil,nil,nil,nil,{1},nil,nil,nil,12,nil,nil,nil,nil,nil,nil,nil,nil,{{72,250}}},
 [200] = {"Ops Quest",{{10,11}},{{10}},10,12,77,0,nil,nil,{{{1001,"Slay"}},nil,{{2001}}},nil,nil,nil,nil,nil,{299,300},12},
 [201] = {"Rejected Ops Quest",{{10}},{{10}},10,12,0,0,nil,nil,nil,nil,nil,nil,nil,nil,nil,12,{164,50}},
 [400] = {"Faction Quest",{{30}},{{30}},10,12,0,0},

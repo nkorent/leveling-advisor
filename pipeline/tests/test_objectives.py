@@ -214,6 +214,25 @@ def test_item_from_ids_follow_from_one_first_id_per_name():
     assert len(same) >= 2 and sum(i in o["from_ids"] for i in same) == 1
 
 
+def test_item_from_ids_shared_name_prefers_the_id_spawning_in_the_quest_zone():
+    """Spec ruling 5 (0.6.1): two NPCs share an English name (Young Wolf: 9 and 299). The id that
+    spawns on the quest's maps (giver, turn-in, points) is the one fromIds gives, so the client
+    shows that NPC's own-language name; when neither or both spawn there, the first id."""
+    spawn = [{"map_id": 1429, "x": 1.0, "y": 1.0}]
+    wolf = {"items": {750: {"name": "Tough Wolf Meat", "npc_drops": [299, 9], "object_drops": []}}}
+
+    def from_ids(spawns, maps):
+        obs, _ = build_objectives([{"group": 3, "id": 750, "text": None}], [], WOLF_TEXT,
+                                  names(npc_spawns=spawns, **wolf), maps=maps)
+        assert obs[0]["from"] == ["Young Wolf"]
+        return obs[0]["from_ids"]
+
+    assert from_ids({299: spawn}, {1429}) == [299]           # the later id spawns in the quest's zone
+    assert from_ids({9: spawn}, {1429}) == [9]
+    assert from_ids({299: spawn}, {1436}) == [9]             # neither spawns there: the first id
+    assert from_ids({299: spawn, 9: spawn}, {1429}) == [9]   # both do: the first id
+
+
 def test_object_sources_and_no_sources_have_ids_or_none():
     obs, _ = build_objectives([{"group": 3, "id": 3910, "text": None}], [], "Bring 15 shares of Snuff.", names())
     assert [names().objects[i] for i in obs[0]["from_ids"]] == obs[0]["from"]

@@ -19,6 +19,7 @@ function ForeverQuestFixes:Load()
         [100] = { -- Layered Quest
             [questKeys.questLevel] = 13,
             [questKeys.preQuestSingle_add] = {6},
+            [questKeys.reputationReward_remove] = {{47, 50}},
         },
         [200] = { -- Ops Quest
             [questKeys.requiredMinRep_add] = {72, 3000},

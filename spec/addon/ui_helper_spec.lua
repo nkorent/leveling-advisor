@@ -21,7 +21,7 @@ describe("spec.helpers.ui", function()
     assert.is_true(pos["UI/Mark.lua"] < pos["UI/MapPins.lua"])
     assert.is_true(pos["UI/MapPins.lua"] < pos["UI/Style.lua"])
     assert.is_true(pos["UI/Style.lua"] < pos["UI/Window.lua"])
-    assert.equal("UI/QuestLogTab.lua", ui.FILES[#ui.FILES])
+    assert.equal("UI/GiverRibbon.lua", ui.FILES[#ui.FILES])
   end)
 
   it("named frames become globals; children belong to their parent", function()

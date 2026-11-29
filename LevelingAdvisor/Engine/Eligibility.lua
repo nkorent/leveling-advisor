@@ -8,7 +8,7 @@ local Eligibility = {}
 ns.Eligibility = Eligibility
 
 local STATE_FACTION = { Alliance = 1, Horde = 2 }
--- Contract A faction id by Contract B state.faction (shared with Unlock, Travel,
+-- The data's faction id by the player state's faction (shared with Unlock, Travel,
 -- ZoneScore and Dungeons).
 Eligibility.FACTION_ID = STATE_FACTION
 
@@ -31,6 +31,19 @@ function Eligibility.logState(state, id)
   local entry = state.log and state.log[id]
   if not entry then return nil end
   return entry.complete and "complete" or "progress"
+end
+
+-- Whether objective `index` (the quest's objective index in the data: data field 26, the
+-- index field 13 points carry) of a quest in the log is done: the quest is complete, or the
+-- log's per-objective progress (the log entry's `objectives`) says that objective is finished.
+-- Without an index, or without that progress, only the whole quest counts.
+function Eligibility.objectiveDone(state, id, index)
+  local entry = state.log and state.log[id]
+  if type(entry) ~= "table" then return false end
+  if entry.complete then return true end
+  local objectives = index ~= nil and entry.objectives
+  local o = type(objectives) == "table" and objectives[index]
+  return type(o) == "table" and o.finished == true
 end
 
 local function done(state, id)

@@ -1,4 +1,4 @@
-from pipeline import http
+from pipeline import httpfetch as http
 
 
 class FakeResp:

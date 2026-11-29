@@ -133,8 +133,8 @@ def test_two_sources_agree(tmp_path):
     d = store(tmp_path, payload(at=1000), payload(at=2000, x=38.0, y=40.5))
     agg = aggregate_recorder(d)
     assert agg[4763]["reports"] == 2 and agg[4763]["xp"] == {18: [1700, 1700]}
-    assert agg[4763]["level"] == [18, 18] and agg[4763]["choices"] == [[1, 2], [1, 2]]
-    assert agg[4763]["rewards"] == [[], []]
+    assert agg[4763]["level"] == [18, 18]
+    assert set(agg[4763]) == {"xp", "level", "giver", "reports"}
     assert load_recorder(d) == {4763: {"xp": {18: 1700}, "level": 18,
                                        "giver": {"npc": 3649, "map_id": 1439, "x": 37.7, "y": 40.3}}}
 
@@ -181,14 +181,6 @@ def test_giver_different_npcs_not_agreed(tmp_path):
 
 # ---------------------------------------------------------------- hostile input
 
-def test_empty_object_as_list(tmp_path):
-    p = payload()
-    p["recorder"]["details"]["4763"]["rewards"] = {}
-    p["recorder"]["details"]["4763"]["choices"] = {}
-    agg = aggregate_recorder(store(tmp_path, p))
-    assert agg[4763]["rewards"] == [[]] and agg[4763]["choices"] == [[]]
-
-
 def test_bad_types_skipped(tmp_path):
     p = payload()
     rec = p["recorder"]
@@ -200,7 +192,7 @@ def test_bad_types_skipped(tmp_path):
                            "16": {"at": 6, "npcID": 1, "mapID": 1, "x": 101, "y": 1},
                            "17": {"at": 7, "npcID": 1, "mapID": 1, "x": float("nan"), "y": 1},
                            "18": {"at": 8, "npcID": 1, "mapID": 1, "x": 1, "y": 1,
-                                  "choices": "x", "rewards": [1, "a", None, True, -2, 3]}})
+                                  "choices": "x", "rewards": [1, "a", None, True, -2, 3]}})   # ignored fields
     rec["accepted"] = "junk"
     rec["xp"]["20"] = None
     d = tmp_path / "rec"
@@ -213,7 +205,6 @@ def test_bad_types_skipped(tmp_path):
     # giver are still observations (reports=1) that contribute nothing agreeable
     assert set(agg) == {4763, 15, 16, 17, 18}
     assert all(agg[q]["giver"] == [] for q in (15, 16, 17))
-    assert agg[18]["rewards"] == [[1, 3]] and agg[18]["choices"] == [[]]
     assert agg[4763]["xp"] == {18: [1700]}
     assert load_recorder(tmp_path / "missing") == {} and load_recorder(tmp_path) == {}
 
@@ -229,7 +220,7 @@ def test_build_uses_recorder(tmp_path):
     d = store(tmp_path, payload(qid=1, at=1, qlevel=14), payload(qid=1, at=2, qlevel=14))
     recorder = load_recorder(d)
     assert recorder[1]["level"] == 14
-    build(provisional_oog(), {}, {}, {}, tmp_path / "Data", tmp_path / "report.json",
+    build(provisional_oog(), {}, tmp_path / "Data", tmp_path / "report.json",
           provisional=True, built="2026-11-25", recorder=recorder)
     data = load_data(tmp_path / "Data")
     assert data.quests[1][6] == 14 and data.quests[1][7] == 3       # quest_level, source 3 = recorder
@@ -305,11 +296,10 @@ def test_id_and_xp_ranges(tmp_path):
     big = 2**31
     p = {"v": 1, "recorder": {"xp": {str(big): {"5": 10}, "8": {"5": 1_000_001, "6": 1_000_000}},
                               "levels": {str(2**31 - 1): 10},
-                              "details": {"9": {"at": 1, "npcID": big, "mapID": 1, "x": 1, "y": 1,
-                                                "choices": [big, 5, 0]}}}}
+                              "details": {"9": {"at": 1, "npcID": big, "mapID": 1, "x": 1, "y": 1}}}}
     agg = aggregate_recorder(store(tmp_path, p))
     assert set(agg) == {8, 2**31 - 1, 9}
-    assert agg[8]["xp"] == {6: [1_000_000]} and agg[9]["giver"] == [] and agg[9]["choices"] == [[5]]
+    assert agg[8]["xp"] == {6: [1_000_000]} and agg[9]["giver"] == []
 
 
 def run_build(tmp_path, recorder_dir):

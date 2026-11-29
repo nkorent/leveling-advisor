@@ -16,6 +16,13 @@ describe("Travel", function()
     assert.equals(0, reach[1439].xp)
   end)
 
+  it("starts on a map the data has no zone for, and leaves the zone list alone", function()
+    local zones = #db:zoneIDs()
+    local r = Travel.fromPlayer(db, with(S18, { mapID = 999999, x = 20, y = 30 }))
+    assert.same({ [999999] = { xp = 0, hops = {}, arrive = { 999999, 20, 30 } } }, r)
+    assert.equals(zones, #db:zoneIDs())
+  end)
+
   it("walks to a neighbour and arrives at the link back", function()
     assert.near(400.9, reach[1440].xp, 0.1)
     assert.same({ 1440, 40, 5 }, reach[1440].arrive)
@@ -61,16 +68,10 @@ describe("Travel", function()
     assert.same({}, reach[1439].hops)
   end)
 
-  local function dbWithZones(edit)
-    local data = H.data() -- a fresh copy on every call
-    edit(data)
-    return ns.DB.new(data)
-  end
-
   it("falls back to the straight line on the same continent when no path leads there", function()
     -- with the Ashenvale-Darkshore border cut, Durotar cannot reach Darkshore but both are on Kalimdor:
     -- 9882.1 yd * 0.2 XP per yard
-    local d2 = dbWithZones(function(data)
+    local d2 = H.dbWith(ns, function(data)
       data.zones[1440].links = { { to = 1411, kind = "walk", x = 90, y = 50, label = "walk east" } }
     end)
     local r = Travel.fromPlayer(d2, H20)
@@ -80,7 +81,7 @@ describe("Travel", function()
   it("keeps the cheaper of two routes to a zone", function()
     -- the direct link to Ashenvale becomes a zeppelin (500 XP: 900.9 in all);
     -- via Loch Modan's portal it costs 575.9 + 200 = 775.9
-    local d2 = dbWithZones(function(data)
+    local d2 = H.dbWith(ns, function(data)
       data.zones[1439].links[1].kind = "zeppelin"
       data.zones[1432].links = { { to = 1440, kind = "portal", x = 50, y = 50, label = "portal to Ashenvale" } }
     end)
@@ -92,7 +93,7 @@ describe("Travel", function()
   it("keeps the direct route when the detour costs more", function()
     -- direct zeppelin: 900.9; via Loch Modan: 575.9 + 500 (boat) = 1075.9. Loch
     -- Modan is settled before Ashenvale, so the detour is offered second.
-    local d2 = dbWithZones(function(data)
+    local d2 = H.dbWith(ns, function(data)
       data.zones[1439].links[1].kind = "zeppelin"
       data.zones[1432].links = { { to = 1440, kind = "boat", x = 50, y = 50, label = "boat to Ashenvale" } }
     end)
@@ -102,7 +103,7 @@ describe("Travel", function()
   end)
 
   it("marks a route approximate when a link has no position, and passes that on", function()
-    local d2 = dbWithZones(function(data)
+    local d2 = H.dbWith(ns, function(data)
       data.zones[1439].links[1].x = nil
       data.zones[1439].links[1].y = nil
       local far = {}
@@ -128,7 +129,7 @@ describe("Travel", function()
     end
     local function walk(to, x, y) return { to = to, kind = "walk", x = x, y = y, label = "walk to " .. to } end
     local function withChain(edit)
-      return dbWithZones(function(data)
+      return H.dbWith(ns, function(data)
         data.zones[1440].links = { walk(1413, 90, 50) }
         data.zones[1413] = zone(2, nil, { walk(1440, 10, 50), walk(1445, 90, 50) })
         data.zones[1445] = zone(3, nil, { walk(1413, 10, 50) })

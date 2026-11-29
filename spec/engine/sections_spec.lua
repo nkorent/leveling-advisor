@@ -11,7 +11,7 @@ describe("Sections", function()
     return Sections.build(db, s, c, ZoneScore.rank(db, s, c))
   end
 
-  it("S18 sections", function()
+  it("S18 gets Turn In, Right Here, Class Quests, the next zone and Later, in that order", function()
     local c = Candidates.build(db, S18); local s = Sections.build(db, S18, c, ZoneScore.rank(db, S18, c))
     assert.same({ "turnin", "here", "class", "next", "later" }, keys(s))
     assert.same({ 991 }, ids(s[5])) -- level 21, orange at 18
@@ -102,18 +102,6 @@ describe("Sections level fit", function()
   local S18, with, ids, keys, find = H.states.S18, H.with, H.ids, H.keys, H.find
   local RECOMMENDED = { "turnin", "here", "class", "chains", "next" }
 
-  local function copyRec(r)
-    local out = {}
-    for k, v in pairs(r) do out[k] = v end
-    return out
-  end
-
-  local function dbWith(edit)
-    local data = H.data()
-    edit(data.quests)
-    return ns.DB.new(data)
-  end
-
   local function build(d, s)
     local c = ns.Candidates.build(d, s)
     return ns.Sections.build(d, s, c, ns.ZoneScore.rank(d, s, c))
@@ -132,8 +120,9 @@ describe("Sections level fit", function()
     -- 8501: an orange quest at the player's feet (Right Here); 5061: a soon class quest;
     -- 967: an orange chain step (Continue Your Chains); 991: an orange quest with the most XP in
     -- the next zone (For Your Next Zone)
-    local d = dbWith(function(q)
-      q[8501] = copyRec(q[4763]); q[8501][19] = nil; q[8501][6] = 21
+    local d = H.dbWith(ns, function(data)
+      local q = data.quests
+      q[8501] = H.copyRec(q[4763]); q[8501][19] = nil; q[8501][6] = 21
       q[5061][5] = 19
       q[967][6] = 21
       q[991][17] = 9999
@@ -168,7 +157,7 @@ describe("Sections level fit", function()
 
   it("a soon quest is good once the player can take it", function()
     -- 5061 is level 16 but needs level 19: good at 19, not at 14
-    local d = dbWith(function(q) q[5061][5] = 19 end)
+    local d = H.dbWith(ns, function(data) data.quests[5061][5] = 19 end)
     local _, row = sectionOf(build(d, S18), 5061)
     assert.same({ true, true, 19, "available" }, { row.later, row.soon, row.goodAt, row.state })
   end)
@@ -195,9 +184,10 @@ describe("Sections level fit", function()
 
   it("sorts Later by quest level, then distance, and keeps 12 rows", function()
     -- 14 copies east of the player (38, 41), each a step farther: even ones level 21, odd 22
-    local d = dbWith(function(q)
+    local d = H.dbWith(ns, function(data)
+      local q = data.quests
       for i = 1, 14 do
-        local r = copyRec(q[7001])
+        local r = H.copyRec(q[7001])
         r[3] = nil
         r[6] = (i % 2 == 0) and 21 or 22
         r[11] = { 1, 4000 + i, 1439, 38 + i, 41 }
@@ -237,5 +227,71 @@ describe("Sections.yards", function()
   it("is nil without the player's position or the place", function()
     assert.is_nil(ns.Sections.yards(db, with(S18, { x = false }), q, "eligible"))
     assert.is_nil(ns.Sections.yards(db, S18, { turnIn = turnIn }, "eligible"))
+  end)
+end)
+
+-- 0.6.1 #38 (spec ruling 1): Right Here is within RIGHT_HERE_YD of the player, or in the
+-- player's current hub: the Right Here quests' places on the player's map clustered like the
+-- route's hubs (Hubs.cluster, HUB_RADIUS_YD), the hub the player would join (Hubs.containing).
+describe("Right Here and the player's hub", function()
+  local ns = H.load()
+  local S18, with, ids, find = H.states.S18, H.with, H.ids, H.find
+  -- Darkshore is 6000 x 4000 yd: 1 x-unit = 60 yd.
+  local A_X = 70.0                    -- 9001's giver
+  local NEAR_X, FAR_X = 72.3333, 74.1667 -- 9002's objectives: 140 and 250 yd east of it
+  local PLAYER_X = 75.2833            -- 317 yd east of 9001's giver
+
+  -- 9001: a quest to take, its giver at A_X; 9002: a quest in the log, its ten objective
+  -- points east of 9001's giver (giver and turn-in far away). Clustered in quest ID order,
+  -- 9001's giver starts a hub and 9002's points pull its centre east to x 72.95, 140 yd from
+  -- the player, while 9001's giver stays 317 yd from the player.
+  local function dbAndState(inLog)
+    local data = H.data()
+    local q = data.quests
+    local a = H.copyRec(q[4763]); a[19] = nil; a[13] = nil
+    a[11] = { 1, 9901, 1439, A_X, 70.0 }; a[12] = { 1, 9901, 1439, A_X, 70.0 }
+    local p = H.copyRec(q[4763]); p[19] = nil
+    p[11] = { 1, 9902, 1439, 90.0, 90.0 }; p[12] = { 1, 9902, 1439, 90.0, 90.0 }
+    p[13] = {}
+    for i = 1, 5 do p[13][i] = { 1439, NEAR_X, 70.0 } end
+    for i = 6, 10 do p[13][i] = { 1439, FAR_X, 70.0 } end
+    q[9001], q[9002] = a, p
+    local log = { [966] = { complete = false }, [4730] = { complete = true } }
+    if inLog then log[9002] = { complete = false } end
+    return ns.DB.new(data), with(S18, { x = PLAYER_X, y = 70.0, log = log })
+  end
+
+  local function here(db, s)
+    local c = ns.Candidates.build(db, s)
+    return find(ns.Sections.build(db, s, c, ns.ZoneScore.rank(db, s, c)), "here")
+  end
+
+  it("the setting: 9001's giver is beyond RIGHT_HERE_YD, inside the hub the player stands in", function()
+    local db, s = dbAndState(true)
+    assert.near(317, ns.Geo.distance(db, { 1439, PLAYER_X, 70 }, { 1439, A_X, 70 }), 0.5)
+    assert.is_true(317 > ns.Tuning.RIGHT_HERE_YD)
+    local c = ns.Candidates.build(db, s)
+    assert.equals("eligible", H.candidateFor(c, 9001).status)
+    assert.equals("progress", H.candidateFor(c, 9002).status)
+  end)
+
+  it("lists a quest of the player's hub beyond RIGHT_HERE_YD, nearest first", function()
+    local db, s = dbAndState(true)
+    local sec = here(db, s)
+    assert.same({ 9002, 9001 }, ids(sec))
+    assert.near(317, sec.rows[2].yards, 0.5)
+  end)
+
+  it("leaves it out when the player's hub does not hold it", function()
+    -- 9002 not in the log: its objectives are no Right Here places, so 9001's giver is a hub
+    -- of its own, 317 yd from the player
+    local db, s = dbAndState(false)
+    assert.is_nil(here(db, s))
+  end)
+
+  it("without the player's position: no hub, no Right Here", function()
+    local db, s = dbAndState(true)
+    s.x, s.y = nil, nil
+    assert.is_nil(here(db, s))
   end)
 end)

@@ -10,7 +10,7 @@ Writes uncompressed 32-bit TGA files (64x64, alpha, top-left origin, y down):
                      bronze-gold rim on the top, right and bottom edges, rounded right
                      corners; the left edge is open (it tucks under the frame)
 
-Usage: tools/make-pin-textures.py [output-dir]
+Usage: tools/make-textures.py [output-dir]
        (default: LevelingAdvisor/Media next to this script's repository)
 Deterministic: the same bytes on every run.
 """

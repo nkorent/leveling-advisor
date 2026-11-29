@@ -38,59 +38,98 @@ end
 
 local function computeAllowed() return windowShown or mapShown end
 
+-- One frozen route plan per zone, shared by the zone page and the map pins.
+local plans = {}
+local progressPending = false -- the next result re-plans the top zone (Advisor.progressed)
+local progressKeep -- the target that re-plan keeps when it may (Route.forZone's opts.keep)
+
+-- The guide saw progress (UI/Guide.lua, at most once per Guide.PROGRESS_ASK_S, while the guide
+-- runs or the book is open: the book's "Your route" reads the same plan), or was
+-- resumed: the next result marks the top zone's plan for a re-plan, which builds it from the
+-- player's current position with the remaining actions only. keep (optional):
+-- the guide's current target { questID, kind, objectiveIndex }, kept as the first stop while
+-- it is ready unless another stop is Tuning.ROUTE_SWITCH_GAIN times better.
+function Advisor.progressed(keep)
+  progressPending = true
+  progressKeep = type(keep) == "table" and keep or nil
+end
+
+-- Marks the top zone's plan to be rebuilt; the mark holds until it is (in combat the plan
+-- cannot be routed and stays as it is).
+local function replanTop(last, keep)
+  local zones = type(last.rec) == "table" and last.rec.zones
+  local top = type(zones) == "table" and zones[1]
+  local plan = type(top) == "table" and plans[top.mapID]
+  if plan then
+    plan.moved, plan.stale, plan.checked, plan.keep = true, true, last, keep
+  end
+end
+
 function Advisor.compute()
   if not Advisor.db then return nil, "no-data" end
   Advisor.computes = (Advisor.computes or 0) + 1
   local api = Advisor.api or ns.Adapter.realApi()
   local t0 = now()
-  local state = ns.Adapter.snapshot(api, ns.db, ns.chardb)
+  local state = ns.Adapter.snapshot(api, ns.db, ns.chardb, Advisor.db)
   local rec = ns.Engine.compute(Advisor.db, state)
   local t1 = now()
   Advisor.last = { state = state, rec = rec, ms = (t0 and t1) and (t1 - t0) or nil }
-  for i = 1, #listeners do
-    local ok, err = pcall(listeners[i], rec, Advisor.last)
-    if not ok then geterrorhandler()(err) end
+  if progressPending then
+    -- marked on the result (last.progressed): it has seen every progress asked about before it
+    progressPending, Advisor.last.progressed = false, true
+    replanTop(Advisor.last, progressKeep)
+    progressKeep = nil
   end
+  for i = 1, #listeners do ns.Util.safe(listeners[i], rec, Advisor.last) end
   return rec
 end
 
-function Advisor.route(mapID)
+-- keep (optional): the target to keep as the first stop (Advisor.progressed).
+function Advisor.route(mapID, keep)
   if inCombat() then return nil end
   local last = Advisor.last
   if not (Advisor.db and last) then return nil end
   local clock = type(debugprofilestop) == "function" and debugprofilestop or nil
-  return ns.Engine.route(Advisor.db, last.state, mapID, last.rec, clock)
+  return ns.Engine.route(Advisor.db, last.state, mapID, last.rec, clock, keep)
 end
 
--- Whether one route action is already done in `state` (pure; nil-safe).
-function Advisor.actionDone(questID, kind, state)
+-- Whether one route action is already done in `state` (pure; nil-safe). An objective
+-- with its index (a step action's third element) is done once that objective is finished
+-- (the log's per-objective progress) or its quest is complete; without the index only
+-- with its quest (Eligibility.objectiveDone).
+function Advisor.actionDone(questID, kind, state, objectiveIndex)
   if type(state) ~= "table" then return false end
   local completed, log = state.completed, state.log
   if type(completed) == "table" and completed[questID] then return true end
-  local entry = type(log) == "table" and log[questID] or nil
-  if kind == "pickup" then return entry ~= nil end
-  if kind == "objective" then return type(entry) == "table" and entry.complete and true or false end
+  if type(log) ~= "table" then return false end
+  if kind == "pickup" then return log[questID] ~= nil end
+  if kind == "objective" then return ns.Eligibility.objectiveDone(state, questID, objectiveIndex) end
   return false
 end
 
 -- Whether one route action looks done in the live quest log (C_QuestLog), which
 -- moves before the next compute: a quest flagged completed is done; a pickup is
--- done once the quest is in the log, an objective once the quest is complete,
--- a turn-in only once flagged. Fail-soft: without the API nothing is done.
-function Advisor.liveActionDone(questID, kind)
+-- done once the quest is in the log, an objective once its objective is finished
+-- (with the index; the client's list read as the snapshot reads it) or the quest is
+-- complete, a turn-in only once flagged. Fail-soft: without the API nothing is done.
+function Advisor.liveActionDone(questID, kind, objectiveIndex)
   local Q = C_QuestLog
   if type(Q) ~= "table" or questID == nil then return false end
-  if ns.Util.call(Q.IsQuestFlaggedCompleted, questID) then return true end
+  local call = ns.Util.call
+  if call(Q.IsQuestFlaggedCompleted, questID) then return true end
   if kind == "pickup" then
-    local i = ns.Util.call(Q.GetLogIndexForQuestID, questID)
+    local i = call(Q.GetLogIndexForQuestID, questID)
     return type(i) == "number" and i > 0
   end
-  if kind == "objective" then return ns.Util.call(Q.IsComplete, questID) == true end
-  return false
+  if kind ~= "objective" then return false end
+  if call(Q.IsComplete, questID) == true then return true end
+  if objectiveIndex == nil then return false end
+  local q = ns.Util.method(Advisor.db, "quest", questID)
+  local progress = type(q) == "table"
+    and ns.Adapter.objectiveProgress(q.objectives, call(Q.GetQuestObjectives, questID), objectiveIndex)
+  local o = progress and progress[objectiveIndex]
+  return type(o) == "table" and o.finished == true
 end
-
--- Settings that only change how the UI looks or where it sits: no compute for them.
-Advisor.UI_ONLY_SETTINGS = { markerIcon = true, taskBox = true, taskBoxPos = true }
 
 local function check(db, questID, state)
   local E = ns.Eligibility
@@ -141,9 +180,6 @@ function Advisor.questDropped(db, questID, state)
   return dropped(db, questID, state, 0)
 end
 
--- One frozen route plan per zone, shared by the zone page and the map pins.
-local plans = {}
-
 local function planKey(last)
   local state, rec = last.state or {}, last.rec or {}
   local settings = state.settings or {}
@@ -163,7 +199,7 @@ local function scan(plan, state, db)
   local open, anyDropped = false, false
   for _, step in ipairs(plan.steps) do
     for _, a in ipairs(step.actions or {}) do
-      if not Advisor.actionDone(a[1], a[2], state) then
+      if not Advisor.actionDone(a[1], a[2], state, a[3]) then
         if Advisor.questDropped(db, a[1], state) then anyDropped = true else open = true end
       end
     end
@@ -172,8 +208,9 @@ local function scan(plan, state, db)
 end
 
 -- plan = { mapID, steps, key }. Kept while the key matches, some step is
--- open and no planned quest was ruled out; replanned otherwise. In combat (or
--- without a route) the stale plan stays.
+-- open, no planned quest was ruled out and no progress-driven result marked it
+-- (`moved`, replanTop); replanned otherwise. In combat (or without a route) the
+-- stale plan stays.
 function Advisor.plan(mapID)
   local last = Advisor.last
   if not last then return nil end
@@ -183,12 +220,12 @@ function Advisor.plan(mapID)
     -- result too, not on every call
     if plan.checked ~= last then
       local open, anyDropped = scan(plan, last.state, Advisor.db)
-      plan.stale = anyDropped or (#plan.steps > 0 and not open)
+      plan.stale = plan.moved or anyDropped or (#plan.steps > 0 and not open)
       plan.checked = last
     end
     if not plan.stale or plan.last == last then return plan end
   end
-  local steps = Advisor.route(mapID)
+  local steps = Advisor.route(mapID, plan and plan.moved and plan.keep or nil)
   if steps == nil then return plan end
   plan = { mapID = mapID, steps = steps, key = planKey(last), last = last }
   plan.checked = last
@@ -243,9 +280,11 @@ function Advisor.init(deps)
   ns.Events.on("PLAYER_LEVEL_UP", request("level"))
   ns.Events.on("ZONE_CHANGED_NEW_AREA", request("zone"))
   ns.Events.on("PLAYER_REGEN_ENABLED", function() Advisor.scheduler:onCombatEnd() end)
+  -- only a setting the engine reads changes the result; every other one's listener redraws
+  -- from the last result itself (the guide, turned on, asks for its own)
   local settingsChanged = request("settings")
   ns.Settings.onChange(function(key)
-    if not Advisor.UI_ONLY_SETTINGS[key] then settingsChanged() end
+    if ns.Settings.ENGINE[key] then settingsChanged() end
   end)
 
   -- Local quest recorder (in addition to the scheduler wiring above).
@@ -263,7 +302,24 @@ end
 -- Chat summary (pure but for the names: zone and quest names are the client's,
 -- UI/Names.lua through Util.name, the data's until the game has them).
 ---------------------------------------------------------------------------
-function Advisor.summaryLines(rec, db)
+-- route (optional): the book's "Your route" (UI/Model.lua Model.topRoute). Its shown
+-- steps come first, as on the book's main page: each step's number and title, then
+-- its open quests ("Name — pick up"), then "+M more steps". A quest of a shown step is
+-- not repeated in the sections below it, and a section left without rows is left out.
+local function routeLines(lines, route)
+  lines[#lines + 1] = string.format("%s (%d):", tostring(route.title), route.count or 0)
+  for _, step in ipairs(route.steps or {}) do
+    lines[#lines + 1] = string.format("  %d. %s", step.index or 0, tostring(step.title))
+    for _, q in ipairs(step.quests or {}) do
+      if not q.done then lines[#lines + 1] = "     " .. tostring(q.name) .. " — " .. tostring(q.what) end
+    end
+  end
+  if (route.more or 0) > 0 then
+    lines[#lines + 1] = "  " .. Locale.plural(route.more, "+%d more steps")
+  end
+end
+
+function Advisor.summaryLines(rec, route)
   local lines = {}
   if not rec then return lines end
   local gameName = ns.Util.name
@@ -283,9 +339,23 @@ function Advisor.summaryLines(rec, db)
     lines[#lines + 1] = Locale.format("Dungeon: %s (%d–%d) — %s",
       tostring(d.name), d.minLevel or 0, d.maxLevel or 0, tostring(d.reason))
   end
+  local covered
+  if type(route) == "table" then
+    routeLines(lines, route)
+    covered = type(route.quests) == "table" and route.quests or {}
+  end
   for _, s in ipairs(rec.sections or {}) do
     local rows = s.rows or {}
-    lines[#lines + 1] = string.format("%s (%d):", tostring(s.title), #rows)
+    if covered then
+      local left = {}
+      for _, r in ipairs(rows) do
+        if not covered[r.questID] then left[#left + 1] = r end
+      end
+      rows = left
+    end
+    if #rows > 0 or not covered then
+      lines[#lines + 1] = string.format("%s (%d):", tostring(s.title), #rows)
+    end
     for _, r in ipairs(rows) do
       local name = r.name and gameName("quest", r.questID, r.name)
       local line = string.format("  [%s] %s", tostring(r.level), tostring(name))

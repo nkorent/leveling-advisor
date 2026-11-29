@@ -1,7 +1,9 @@
 local _, ns = ...
 
 -- Greedy zone route: an ordered list of hub stops (steps). Pure Lua.
--- The result is then improved by RouteImprove unless opts.improve == false.
+-- The result is then improved by RouteImprove unless opts.improve == false; the improver keeps
+-- the first Tuning.ROUTE_SHOWN_STEPS steps, each the weighed choice of the next stop (nextHub)
+-- from the one before: the steps the book's "Your route" shows.
 -- It visits only quests the engine recommends (Candidates.recommendable:
 -- yellow and green quests, plus turn-ins at any colour); chain follow-ups it
 -- adds must fit the player's level too.
@@ -20,10 +22,21 @@ local function onMap(p, mapID)
   return nil
 end
 
+-- The objective index a point names (field 13), or nil.
+local function indexOf(p)
+  local o = p.objective
+  return type(o) == "table" and o.index or nil
+end
+
 -- Route entry for one quest, or nil when it has nothing to do on this map.
 -- Fields: quest, status, pickup (point), objectives (on-map points),
--- turnin (point), deps (chain-extended only).
-local function makeEntry(q, status, mapID, dungeonKey)
+-- turnin (point), deps (chain-extended only). Only the remaining work counts: a point
+-- whose objective is done (Eligibility.objectiveDone: the objective finished, or the
+-- quest complete) is left out, and so is its being off this map. A quest in progress
+-- gets its turn-in only while some of its points remain, all on this map: with none left
+-- the quest is not complete yet (an objective without a point, a reputation goal), and
+-- the NPC would not take it; the game's complete flag makes it a turn-in.
+local function makeEntry(q, status, mapID, dungeonKey, state)
   local e = { quest = q, status = status, objectives = {} }
   if q.dungeonQuest then
     if status ~= "eligible" or dungeonKey == nil or q.dungeonKey ~= dungeonKey then
@@ -38,15 +51,19 @@ local function makeEntry(q, status, mapID, dungeonKey)
     if not e.pickup then return nil end
   end
   local points = q.points or {}
-  local offMap = false
+  local offMap, remaining = false, 0
+  local inLog = status ~= "eligible"
   for _, p in ipairs(points) do
-    local mp = onMap(p, mapID)
-    if mp then e.objectives[#e.objectives + 1] = mp else offMap = true end
+    if not (inLog and ns.Eligibility.objectiveDone(state, q.id, indexOf(p))) then
+      remaining = remaining + 1
+      local mp = onMap(p, mapID)
+      if mp then e.objectives[#e.objectives + 1] = mp else offMap = true end
+    end
   end
   if status == "complete" then
     e.turnin = onMap(q.turnIn or q.giver, mapID)
-  elseif not offMap and (#points > 0 or status == "eligible") then
-    -- all objectives are on this map, or an eligible delivery quest
+  elseif not offMap and (remaining > 0 or status == "eligible") then
+    -- the remaining objectives are all on this map, or an eligible delivery quest
     e.turnin = onMap(q.turnIn or q.giver, mapID)
   end
   return e
@@ -158,7 +175,7 @@ local function routeQuests(db, state, mapID, candidates, opts)
   for _, c in ipairs(candidates or {}) do
     local q = c.quest
     if ns.Candidates.recommendable(c) and not entries[q.id] then
-      entries[q.id] = makeEntry(q, c.status, mapID, opts.dungeonKey)
+      entries[q.id] = makeEntry(q, c.status, mapID, opts.dungeonKey, state)
     end
   end
 
@@ -174,7 +191,7 @@ local function routeQuests(db, state, mapID, candidates, opts)
         local deps = { all = c.all, any = c.any }
         local met = depsMet(entries, deps)
         if not entries[id] and not banned[id] and met then
-          local e = makeEntry(c.quest, "eligible", mapID, opts.dungeonKey)
+          local e = makeEntry(c.quest, "eligible", mapID, opts.dungeonKey, state)
           if e then
             e.deps = deps
             entries[id] = e
@@ -193,7 +210,8 @@ local function routeQuests(db, state, mapID, candidates, opts)
   return entries
 end
 
--- All actions of the route, in deterministic order (questID, then kind).
+-- All actions of the route, in deterministic order (questID, then kind). An objective
+-- action carries its point's objective index (nil when the point names none).
 local function buildActions(entries)
   local qids = {}
   for id in pairs(entries) do qids[#qids + 1] = id end
@@ -202,7 +220,7 @@ local function buildActions(entries)
   local function add(e, kind, p)
     actions[#actions + 1] = {
       questID = e.quest.id, kind = kind, mapID = p.mapID, x = p.x, y = p.y,
-      entry = e,
+      entry = e, objectiveIndex = kind == "objective" and indexOf(p) or nil,
     }
   end
   for _, id in ipairs(qids) do
@@ -212,6 +230,158 @@ local function buildActions(entries)
     if e.turnin then add(e, "turnin", e.turnin) end
   end
   return actions
+end
+
+-- Progress of the walk: the quests picked up (those already in the log start so) and
+-- turned in, and how many objectives each quest still has.
+local function newProgress(actions)
+  local prog = { turnedIn = {}, pickedUp = {}, objectivesLeft = {} }
+  local pickedUp, objectivesLeft = prog.pickedUp, prog.objectivesLeft
+  for _, a in ipairs(actions) do
+    if a.kind == "objective" then
+      objectivesLeft[a.questID] = (objectivesLeft[a.questID] or 0) + 1
+    end
+    if a.entry.status ~= "eligible" then pickedUp[a.questID] = true end
+  end
+  return prog
+end
+
+-- True when action a can be done now: a pickup once its chain deps are turned in, an
+-- objective once its quest is picked up, a turn-in once picked up with no objective left.
+local function ready(prog, a)
+  if a.done then return false end
+  local e = a.entry
+  if a.kind == "pickup" then
+    local deps = e.deps
+    if not deps then return true end
+    local turnedIn = prog.turnedIn
+    for _, p in ipairs(deps.all) do
+      if not turnedIn[p] then return false end
+    end
+    if deps.any then
+      local ok = false
+      for _, p in ipairs(deps.any) do
+        if turnedIn[p] then ok = true; break end
+      end
+      if not ok then return false end
+    end
+    return true
+  elseif a.kind == "objective" then
+    return prog.pickedUp[a.questID] == true
+  end
+  return prog.pickedUp[a.questID] == true and (prog.objectivesLeft[a.questID] or 0) == 0
+end
+
+local function perform(prog, a)
+  a.done = true
+  if a.kind == "pickup" then prog.pickedUp[a.questID] = true
+  elseif a.kind == "objective" then
+    prog.objectivesLeft[a.questID] = prog.objectivesLeft[a.questID] - 1
+  else prog.turnedIn[a.questID] = true end
+end
+
+-- Where the walk starts, and the improver's start. On this map: the player's point, both.
+-- Elsewhere: the hub with the most pickups (the first on a tie), and no improver start.
+local function chooseStart(state, mapID, hubs)
+  if state.mapID == mapID and state.x and state.y then
+    local here = { mapID, state.x, state.y }
+    return here, here
+  end
+  local best, bestN = hubs[1], -1
+  for _, hub in ipairs(hubs) do
+    local n = 0
+    for _, a in ipairs(hub.members) do
+      if a.kind == "pickup" then n = n + 1 end
+    end
+    if n > bestN then best, bestN = hub, n end
+  end
+  return { best.mapID, best.x, best.y }, nil
+end
+
+-- Whether action a is the kept target (opts.keep: { questID, kind, objectiveIndex }).
+local function isKept(a, keep)
+  return a.questID == keep.questID and a.kind == keep.kind
+    and (keep.objectiveIndex == nil or a.objectiveIndex == keep.objectiveIndex)
+end
+
+-- The ready hub with the best value for the way from pos, or nil when no hub is ready. A hub
+-- scores the weights of its actions that are ready now (Tuning.ROUTE_WEIGHT) over its distance
+-- in yards plus Tuning.ROUTE_NEAR_YD: objectives clustered a little farther away go before a
+-- lone one close by. A tie goes to the nearer hub, then to the first. With `keep` (the current
+-- target) the hub where it is ready stays the choice unless the best scores
+-- Tuning.ROUTE_SWITCH_GAIN times more, so one kill elsewhere does not switch the target. Drops
+-- from `live` (in place) the hubs whose actions are all done: they can never be ready again.
+local function nextHub(db, live, prog, pos, keep)
+  local weights, near = ns.Tuning.ROUTE_WEIGHT, ns.Tuning.ROUTE_NEAR_YD
+  local target, targetScore, targetD
+  local kept, keptScore
+  local posMap, posX, posY = pos[1], pos[2], pos[3]
+  local posW, posH = ns.Geo.zoneYards(db, posMap)
+  local count = 0
+  for i = 1, #live do
+    local hub = live[i]
+    local open, hasReady, holds, w = false, false, false, 0
+    local members = hub.members
+    for j = 1, #members do
+      local a = members[j]
+      if not a.done then
+        open = true
+        if ready(prog, a) then
+          hasReady = true
+          w = w + (weights[a.kind] or 0)
+          if keep and isKept(a, keep) then holds = true end
+        end
+      end
+    end
+    if open then
+      count = count + 1
+      live[count] = hub
+      if hasReady then
+        local d
+        if hub.mapID == posMap then
+          -- same-map distance, as Geo.distance computes it
+          local dx, dy = (hub.x - posX) / 100 * posW, (hub.y - posY) / 100 * posH
+          d = math.sqrt(dx * dx + dy * dy)
+        else
+          d = ns.Geo.distance(db, pos, hub) or math.huge
+        end
+        local score = w / (d + near)
+        if not target or score > targetScore or (score == targetScore and d < targetD) then
+          target, targetScore, targetD = hub, score, d
+        end
+        if holds then kept, keptScore = hub, score end
+      end
+    end
+  end
+  for i = #live, count + 1, -1 do live[i] = nil end
+  if kept and targetScore < keptScore * ns.Tuning.ROUTE_SWITCH_GAIN then return kept end
+  return target
+end
+
+-- The step at a hub: every action there that is ready, again until none is (a pickup can
+-- make an objective ready, and so on), with the counts and the turn-in XP. Each action is
+-- { questID, kind, objectiveIndex } (the index for an objective whose point names one).
+local function performHub(state, prog, hub)
+  local step = {
+    mapID = hub.mapID, x = hub.x, y = hub.y, actions = {},
+    counts = { pickup = 0, objective = 0, turnin = 0 }, xp = 0,
+  }
+  local progressed = true
+  while progressed do
+    progressed = false
+    for _, a in ipairs(hub.members) do
+      if ready(prog, a) then
+        perform(prog, a)
+        step.actions[#step.actions + 1] = { a.questID, a.kind, a.objectiveIndex }
+        step.counts[a.kind] = step.counts[a.kind] + 1
+        if a.kind == "turnin" then
+          step.xp = step.xp + (ns.XP.estimate(a.entry.quest, state.level, state.recordedXP) or 0)
+        end
+        progressed = true
+      end
+    end
+  end
+  return step
 end
 
 function Route.forZone(db, state, mapID, candidates, opts)
@@ -225,133 +395,28 @@ function Route.forZone(db, state, mapID, candidates, opts)
   for i, a in ipairs(actions) do points[i] = { a.mapID, a.x, a.y, a } end
   local hubs = ns.Hubs.cluster(db, points, ns.Tuning.HUB_RADIUS_YD)
 
-  local turnedIn, pickedUp, objectivesLeft = {}, {}, {}
-  for _, a in ipairs(actions) do
-    local e = a.entry
-    if a.kind == "objective" then
-      objectivesLeft[a.questID] = (objectivesLeft[a.questID] or 0) + 1
-    end
-    if e.status ~= "eligible" then pickedUp[a.questID] = true end
-  end
-
-  local function ready(a)
-    if a.done then return false end
-    local e = a.entry
-    if a.kind == "pickup" then
-      local deps = e.deps
-      if not deps then return true end
-      for _, p in ipairs(deps.all) do
-        if not turnedIn[p] then return false end
-      end
-      if deps.any then
-        local ok = false
-        for _, p in ipairs(deps.any) do
-          if turnedIn[p] then ok = true; break end
-        end
-        if not ok then return false end
-      end
-      return true
-    elseif a.kind == "objective" then
-      return pickedUp[a.questID] == true
-    end
-    return pickedUp[a.questID] == true and (objectivesLeft[a.questID] or 0) == 0
-  end
-
-  local function perform(a)
-    a.done = true
-    if a.kind == "pickup" then pickedUp[a.questID] = true
-    elseif a.kind == "objective" then
-      objectivesLeft[a.questID] = objectivesLeft[a.questID] - 1
-    else turnedIn[a.questID] = true end
-  end
-
-  -- Starting position.
-  local pos
-  if state.mapID == mapID and state.x and state.y then
-    pos = { mapID, state.x, state.y }
-  else
-    local best, bestN = hubs[1], -1
-    for _, hub in ipairs(hubs) do
-      local n = 0
-      for _, a in ipairs(hub.members) do
-        if a.kind == "pickup" then n = n + 1 end
-      end
-      if n > bestN then best, bestN = hub, n end
-    end
-    pos = { best.mapID, best.x, best.y }
-  end
-
-  local steps = {}
-  local live = {}
+  -- Greedy: from the start, the best-scoring hub with something ready, until nothing is.
+  local prog = newProgress(actions)
+  local pos, start = chooseStart(state, mapID, hubs)
+  local steps, live = {}, {}
   for i, hub in ipairs(hubs) do live[i] = hub end
+  -- opts.keep (a re-plan's current target) only weighs on the first stop
+  local keep = opts.keep
   while true do
-    local target, targetD
-    local posMap, posX, posY = pos[1], pos[2], pos[3]
-    local posW, posH = ns.Geo.zoneYards(db, posMap)
-    -- drop hubs whose members are all done; they can never be ready again
-    local kept = 0
-    for i = 1, #live do
-      local hub = live[i]
-      local open, hasReady = false, false
-      local members = hub.members
-      for j = 1, #members do
-        local a = members[j]
-        if not a.done then
-          open = true
-          if ready(a) then hasReady = true; break end
-        end
-      end
-      if open then
-        kept = kept + 1
-        live[kept] = hub
-        if hasReady then
-          local d
-          if hub.mapID == posMap then
-            -- same-map distance, as Geo.distance computes it
-            local dx, dy = (hub.x - posX) / 100 * posW, (hub.y - posY) / 100 * posH
-            d = math.sqrt(dx * dx + dy * dy)
-          else
-            d = ns.Geo.distance(db, pos, hub) or math.huge
-          end
-          if not target or d < targetD then target, targetD = hub, d end
-        end
-      end
-    end
-    for i = #live, kept + 1, -1 do live[i] = nil end
+    local target = nextHub(db, live, prog, pos, keep)
+    keep = nil
     if not target then break end
-
-    local step = {
-      mapID = target.mapID, x = target.x, y = target.y, actions = {},
-      counts = { pickup = 0, objective = 0, turnin = 0 }, xp = 0,
-    }
-    local progressed = true
-    while progressed do
-      progressed = false
-      for _, a in ipairs(target.members) do
-        if ready(a) then
-          perform(a)
-          step.actions[#step.actions + 1] = { a.questID, a.kind }
-          step.counts[a.kind] = step.counts[a.kind] + 1
-          if a.kind == "turnin" then
-            step.xp = step.xp + (ns.XP.estimate(a.entry.quest, state.level, state.recordedXP) or 0)
-          end
-          progressed = true
-        end
-      end
-    end
-    steps[#steps + 1] = step
+    steps[#steps + 1] = performHub(state, prog, target)
     pos = { target.mapID, target.x, target.y }
   end
   if opts.improve == false then return steps end
-  local start
-  if state.mapID == mapID and state.x and state.y then
-    start = { mapID, state.x, state.y }
-  end
   -- Dependency data the greedy used, so the improver's rule matches it.
   local deps = {}
   for id, e in pairs(entries) do
     if e.deps then deps[id] = { all = e.deps.all or {}, any = e.deps.any or {} } end
   end
-  local better = ns.RouteImprove.improve(db, steps, start, { clock = opts.clock, deps = deps })
+  -- the steps the book shows keep the greedy's weighed order
+  local better = ns.RouteImprove.improve(db, steps, start,
+    { clock = opts.clock, deps = deps, fixed = ns.Tuning.ROUTE_SHOWN_STEPS })
   return better
 end

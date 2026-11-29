@@ -1,40 +1,48 @@
 local _, ns = ...
 
--- Picks the one dungeon worth running now: the best by XP minus travel.
+-- Picks the one dungeon to show (since 0.6.1): the level fit, and whether the player has
+-- dungeon quests to do now. Where the quests, the player or the entrance are never counts:
+-- no travel.
+--   Fitting: a live dungeon of the player's side whose level range holds the player's level.
+--   Best at: the middle of the range, rounded down (the data has no recommended level).
+--   Its quests: every quest its record lists, flagged as a dungeon quest or not, and
+--   every step of a chain that leads to one of them (the listed quest's Unlock path); only
+--   quests in the addon's data (a stub or an unknown ID counts for nothing).
+--   For this character: a listed quest they may take some day; not one of another side, race
+--   or class, closed to them (exclusive, unavailable, breadcrumb, max level), without data, or
+--   behind a blocked chain.
+--   To do: a quest the player can take now (Eligibility "eligible": any colour the engine lets
+--   a player take, orange included, for dungeon quests are group content) or has in the log; a
+--   listed quest, or a step of its chain. Level-locked (soon), too-high and grey quests are not.
+--   Rank: dungeons with quests to do first; then the Best at nearest the player's level; then
+--   more quests to do; then the key. The first is shown.
+--   Reason: "Best at N — n quests to do"; with none to do, "Best at N — All quests done" when
+--   the dungeon had quests for this character and every one is done, else "Best at N".
 local Dungeons = {}
 ns.Dungeons = Dungeons
 
--- Core/Locale.lua loads first; without it (an engine-only load) the text is English
--- (a plural then takes its key's form for every count).
-local L = ns.L or setmetatable({}, { __index = function(_, k) return k end })
-local Locale = ns.Locale or {
-  format = string.format,
-  plural = function(n, key) return (key:gsub("%%d", tostring(n), 1)) end,
-}
+-- The text: ns.L and ns.Locale, read when the text is made (Core/Locale.lua; on a load
+-- without it, Core/Util.lua's English fallback, which loads after the engine).
 
--- How many of the quests start on the way, in words up to four.
-local function onWayText(n)
-  if n == 1 then return L["one of its quests starts on your way"] end
-  if n == 2 then return L["two of its quests start on your way"] end
-  if n == 3 then return L["three of its quests start on your way"] end
-  if n == 4 then return L["four of its quests start on your way"] end
-  return Locale.plural(n, "%d of its quests start on your way")
+-- The reason line: the level fit with the quests to do, or with "All quests done" (allDone).
+function Dungeons.reasonFor(bestLevel, toDo, allDone)
+  if toDo > 0 then return ns.Locale.plural(toDo, "Best at %d — %d quests to do", bestLevel, toDo) end
+  if allDone then return ns.Locale.format("Best at %d — All quests done", bestLevel) end
+  return ns.Locale.format("Best at %d", bestLevel)
 end
 
--- The reason line: the best level, and how many of the quests start on the way.
-local function reasonFor(bestLevel, onWay)
-  local text = Locale.format("Best at %d", bestLevel)
-  if onWay <= 0 then return text end
-  return text .. " — " .. onWayText(onWay)
+-- The middle of the dungeon's level range, rounded down.
+function Dungeons.bestLevel(d)
+  return math.floor((d.minLevel + d.maxLevel) / 2)
 end
-Dungeons.reasonFor = reasonFor
 
 local function dist(db, from, p)
   if not (from and from[1] and from[2] and from[3] and p and p.mapID and p.x and p.y) then return nil end
   return (ns.Geo.distance(db, from, { p.mapID, p.x, p.y }))
 end
 
--- Greedy nearest-next from the player; nil distances go last by quest ID.
+-- The "Before You Go" order (not the choice): greedy nearest-next from the player; nil
+-- distances go last by quest ID.
 local function orderPickups(db, state, list)
   table.sort(list, function(a, b) return a.questID < b.questID end)
   local out = {}
@@ -56,98 +64,191 @@ local function orderPickups(db, state, list)
   return out
 end
 
--- The lowest level at which two of the quests are good (`goods` sorted
--- ascending: each quest's goodAt), kept within the dungeon's range. With fewer
--- than two quests, or when the level is above the range, "minLevel - 1".
-function Dungeons.bestLevel(goods, d)
-  local level = goods[2]
-  if not level or level > d.maxLevel then return d.minLevel - 1 end
-  return math.max(level, d.minLevel)
+-- Eligibility reasons that make a listed quest none of this character's (the statuses Unlock
+-- calls "blocked", and a quest without data).
+local NOT_THEIRS = {
+  faction = true, race = true, class = true, exclusive = true, unavailable = true,
+  breadcrumb = true, ["max-level"] = true, ["no-data"] = true,
+}
+
+-- A listed quest for this player: "todo", "done" or "waiting" (theirs, not done, nothing to
+-- do now), with its Unlock path when it waits on a chain; nil when it is none of theirs or
+-- not in the addon's data.
+local function listedState(db, state, id, pathOf)
+  local q = db:quest(id)
+  if not q then return nil end
+  if state.completed and state.completed[id] then return "done" end
+  if ns.Eligibility.logState(state, id) then return "todo" end
+  local status, why = ns.Eligibility.check(db, q, state)
+  if status == "eligible" then return "todo" end
+  if status == "soon" then return "waiting" end
+  if NOT_THEIRS[why] then return nil end
+  if why ~= "prereq" then return "waiting" end -- level, too high, grey, ignored
+  local path = pathOf(id)
+  if path and path.blocked then return nil end
+  return "waiting", path
 end
 
-function Dungeons.recommend(db, state, candidates, zones, reach)
-  if state.settings and state.settings.dungeons == false then return nil end
-  local T = ns.Tuning
-  local level = state.level
-  local factionID = ns.Eligibility.FACTION_ID[state.faction]
-  reach = reach or ns.Travel.fromPlayer(db, state)
+-- A chain step to do now: in the addon's data, and in the log or takeable now (Unlock "start"
+-- without a reason; a grey one has reason "grey").
+local function stepToDo(db, step)
+  if not db:quest(step.questID) then return false end
+  return step.status == "progress" or (step.status == "start" and step.reason == nil)
+end
 
-  local byID
-  local function candidateOf(id)
-    if not byID then
-      byID = {}
-      for _, c in ipairs(candidates) do
-        if c.quest.dungeonQuest then byID[c.quest.id] = c end
+-- The quests to do of a dungeon: its listed quests to do, then the steps to do of the chains
+-- its waiting quests are behind, each once. A "one of" group gives at most one: its option in
+-- the log, else its first to take now; none when an option is done or already counted.
+-- todo = { questID }, paths = { path } -> { questID, ... }
+local function questsToDo(db, todo, paths)
+  local out, seen = {}, {}
+  local function add(id)
+    if not seen[id] then seen[id] = true; out[#out + 1] = id end
+  end
+  for _, id in ipairs(todo) do add(id) end
+  local groups = {}
+  for _, path in ipairs(paths) do
+    local byGroup = {}
+    for _, step in ipairs(path.steps or {}) do
+      local g = step.group
+      if g and g.kind == "any" then
+        if not byGroup[g] then
+          byGroup[g] = {}
+          groups[#groups + 1] = byGroup[g]
+        end
+        local list = byGroup[g]
+        list[#list + 1] = step
+      elseif stepToDo(db, step) then
+        add(step.questID)
       end
     end
-    return byID[id]
   end
-
-  local nextZone
-  for _, z in ipairs(zones or {}) do
-    if z.mapID ~= state.mapID then nextZone = z.mapID; break end
+  local groupSeen = {}
+  for _, steps in ipairs(groups) do
+    local ids, closed = {}, false
+    for _, s in ipairs(steps) do
+      ids[#ids + 1] = s.questID
+      if s.status == "done" or seen[s.questID] then closed = true end
+    end
+    table.sort(ids)
+    local key = table.concat(ids, ",")
+    if not (closed or groupSeen[key]) then
+      groupSeen[key] = true
+      local choice
+      for _, s in ipairs(steps) do
+        if not choice and s.status == "progress" and stepToDo(db, s) then choice = s end
+      end
+      for _, s in ipairs(steps) do
+        if not choice and stepToDo(db, s) then choice = s end
+      end
+      if choice then add(choice.questID) end
+    end
   end
+  return out
+end
 
-  local best, bestScore, bestKey
+-- A fitting dungeon: live, not the other side's, and its level range holds the level.
+local function fits(d, level, factionID)
+  return d.live and not ns.Eligibility.otherFaction(d.faction, factionID) and d.minLevel and d.maxLevel
+    and level >= d.minLevel and level <= d.maxLevel
+end
+
+-- The Unlock path of a quest for this player, looked up once per quest (nil without one).
+local function pathCache(db, state)
+  local paths = {}
+  return function(id)
+    local p = paths[id]
+    if p == nil then
+      p = ns.Unlock.path(db, id, state) or false
+      paths[id] = p
+    end
+    return p or nil
+  end
+end
+
+-- The dungeon's listed quests for this player, each once: the ones to do now (todo, their
+-- IDs), the Unlock paths of the ones waiting on a chain (waits), how many are theirs
+-- (applicable) and how many of those are done.
+local function listedQuests(db, state, d, pathOf)
+  local todo, waits, applicable, done, seen = {}, {}, 0, 0, {}
+  for _, id in ipairs(d.quests or {}) do
+    if not seen[id] then
+      seen[id] = true
+      local st, path = listedState(db, state, id, pathOf)
+      if st then applicable = applicable + 1 end
+      if st == "done" then done = done + 1 end
+      if st == "todo" then todo[#todo + 1] = id end
+      if path then waits[#waits + 1] = path end
+    end
+  end
+  return todo, waits, applicable, done
+end
+
+-- The rank entry of a fitting dungeon (the fields Dungeons.rank lists).
+local function rankEntry(db, state, key, d, pathOf)
+  local todo, waits, applicable, done = listedQuests(db, state, d, pathOf)
+  local best = Dungeons.bestLevel(d)
+  return { key = key, d = d, bestLevel = best, gap = math.abs(state.level - best),
+    open = questsToDo(db, todo, waits),
+    applicable = applicable, done = done, allDone = applicable > 0 and done == applicable }
+end
+
+-- The rank order: quests to do first; then the Best at nearest the player's level; then more
+-- quests to do; then the key.
+local function ranksBefore(a, b)
+  local oa, ob = #a.open > 0, #b.open > 0
+  if oa ~= ob then return oa end
+  if a.gap ~= b.gap then return a.gap < b.gap end
+  if #a.open ~= #b.open then return #a.open > #b.open end
+  return a.key < b.key
+end
+
+-- Every fitting dungeon, best first: { key, d, bestLevel, gap, open = { questID, ... } (the
+-- quests to do), applicable (its listed quests for this character), done (of those), allDone }.
+-- Empty with the dungeon setting off.
+function Dungeons.rank(db, state)
+  local out = {}
+  if state.settings and state.settings.dungeons == false then return out end
+  local level = state.level
+  if not level then return out end
+  local factionID = ns.Eligibility.FACTION_ID[state.faction]
+  local pathOf = pathCache(db, state)
   for _, key in ipairs(db:dungeonKeys()) do
     local d = db:dungeon(key)
-    if d.live and not ns.Eligibility.otherFaction(d.faction, factionID) and d.minLevel and d.maxLevel
-        and level >= d.minLevel - T.DUNGEON_LEVEL_WINDOW and level <= d.maxLevel then
-      local list = {}
-      for _, id in ipairs(d.quests or {}) do
-        local c = candidateOf(id)
-        -- only quests the engine recommends qualify a dungeon: not a later quest (orange, soon, or
-        -- orange or red in the log), nor a grey one in the log; a complete one still does
-        if c and ns.Candidates.recommendable(c) then
-          list[#list + 1] = c
-        end
-      end
-      if #list >= 2 then
-        local atLevel = math.max(level, d.minLevel)
-        local xp = 0
-        for _, c in ipairs(list) do
-          xp = xp + (ns.XP.estimate(c.quest, atLevel, state.recordedXP) or 0)
-        end
-        local em, ex, ey = ns.Geo.unpackPoint(d.entrance or {})
-        local score = xp + T.DUNGEON_RUN_XP - ns.Travel.costTo(db, reach, state, { em, ex, ey })
-        -- ties keep the first key (dungeonKeys is sorted)
-        if bestScore == nil or score > bestScore then
-          bestScore, bestKey = score, key
-          best = { d = d, list = list, xp = xp }
-        end
-      end
-    end
+    if fits(d, level, factionID) then out[#out + 1] = rankEntry(db, state, key, d, pathOf) end
   end
-  if not best then return nil end
+  table.sort(out, ranksBefore)
+  return out
+end
 
-  local d = best.d
-  local pickups = {}
-  for _, c in ipairs(best.list) do
-    local g = c.quest.giver or {}
+-- The pickups of the quests to do, in "Before You Go" order (in the log: inLog), and their XP.
+local function pickupsFor(db, state, open)
+  local xp, pickups = 0, {}
+  for _, id in ipairs(open) do
+    local q = db:quest(id)
+    xp = xp + (ns.XP.estimate(q, state.level, state.recordedXP) or 0)
+    local g = q.giver or {}
     pickups[#pickups + 1] = {
-      questID = c.quest.id, mapID = g.mapID, x = g.x, y = g.y,
-      inLog = (c.status == "progress" or c.status == "complete"),
+      questID = id, mapID = g.mapID, x = g.x, y = g.y,
+      inLog = ns.Eligibility.logState(state, id) ~= nil,
     }
   end
-  pickups = orderPickups(db, state, pickups)
+  return orderPickups(db, state, pickups), xp
+end
 
-  local onWay = 0
-  for _, p in ipairs(pickups) do
-    if not p.inLog and p.mapID and (p.mapID == state.mapID or p.mapID == nextZone) then onWay = onWay + 1 end
-  end
-  -- the lowest level at which two of its quests are yellow or green (quest level - L <= 2)
-  local levels = {}
-  for _, c in ipairs(best.list) do
-    if c.quest.level then levels[#levels + 1] = ns.Difficulty.goodAt(c.quest) end
-  end
-  table.sort(levels)
-  -- within the dungeon's range; above it (all quests too high) or fewer than two quests: the old text
-  local bestLevel = Dungeons.bestLevel(levels, d)
+-- The recommended dungeon (the result's `dungeon`), or nil: the first of the rank, with
+-- every quest to do as a pickup.
+function Dungeons.recommend(db, state)
+  local top = Dungeons.rank(db, state)[1]
+  if not top then return nil end
+  local d = top.d
+  local pickups, xp = pickupsFor(db, state, top.open)
   local em, ex, ey = ns.Geo.unpackPoint(d.entrance or {})
   return {
-    key = bestKey, name = d.name, minLevel = d.minLevel, maxLevel = d.maxLevel,
-    groupSize = d.groupSize, questCount = #best.list, xp = best.xp,
-    bestLevel = bestLevel, reason = reasonFor(bestLevel, onWay),
+    key = top.key, name = d.name, minLevel = d.minLevel, maxLevel = d.maxLevel,
+    groupSize = d.groupSize, questCount = #top.open, xp = xp,
+    bestLevel = top.bestLevel, allDone = top.allDone,
+    reason = Dungeons.reasonFor(top.bestLevel, #top.open, top.allDone),
     entrance = { mapID = em, x = ex, y = ey },
     pickups = pickups,
   }

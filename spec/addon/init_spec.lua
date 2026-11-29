@@ -197,6 +197,62 @@ describe("Util", function()
     assert.is_nil(U.method(nil, "get"))
   end)
 
+  it("report sends an error to the error handler, fail-soft", function()
+    local ns, env = addon.load({ "Core/Util.lua" })
+    ns.Util.report("broke")
+    assert.same({ "broke" }, env.errors)
+    env.geterrorhandler = function() return function() error("handler broke") end end
+    assert.has_no.errors(function() ns.Util.report("again") end)
+    env.geterrorhandler = nil
+    assert.has_no.errors(function() ns.Util.report("no handler") end)
+  end)
+
+  it("safe returns fn's results, or nil after an error it reports", function()
+    local ns, env = addon.load({ "Core/Util.lua" })
+    local a, b = ns.Util.safe(function(x, y) return x + y, x * y end, 2, 3)
+    assert.same({ 5, 6 }, { a, b })
+    assert.same({}, env.errors)
+    assert.is_nil(ns.Util.safe(function() error("boom", 0) end))
+    assert.same({ "boom" }, env.errors)
+    assert.is_nil(ns.Util.safe(nil)) -- an optional handler that is not there
+    assert.equals(1, #env.errors)
+    assert.is_nil(ns.Util.safe(42)) -- a wrong registration still shows up
+    assert.equals(2, #env.errors)
+    assert.truthy(env.errors[2]:find("attempt to call", 1, true))
+  end)
+
+  it("placeName, zoneName and mapName: the one place-name helper", function()
+    local ns, env = addon.load({ "Core/Util.lua" })
+    local U = ns.Util
+    local db = {
+      npc = function(_, id) return ({ [7] = { "Marine Tidehunter" } })[id] end,
+      zone = function(_, id) return ({ [1439] = { name = "Darkshore" } })[id] end,
+    }
+    assert.equals("Marine Tidehunter", U.placeName(db, { kind = 1, id = 7 }))
+    assert.equals("Old Crate", U.placeName(db, { kind = 2, name = "Old Crate" }))
+    assert.is_nil(U.placeName(db, { kind = 3, id = 7 }))
+    assert.is_nil(U.placeName(db, nil))
+    assert.equals("Shaya", U.placeName(db, { kind = 1, id = 7 }, function() return "Shaya" end))
+    assert.equals("Marine Tidehunter", U.placeName(db, { kind = 1, id = 7 }, U.dataName))
+    assert.equals("Darkshore", U.zoneName(db, 1439))
+    assert.is_nil(U.zoneName(db, 1440))
+    env.C_Map = { GetMapInfo = function(id) return id == 1440 and { name = "Ashenvale" } or nil end }
+    assert.equals("Darkshore", U.mapName(db, 1439, "x"))
+    assert.equals("Ashenvale", U.mapName(db, 1440, "x"))
+    assert.equals("Ashenvale", U.mapName(nil, 1440))
+    assert.equals("x", U.mapName(db, 1, "x"))
+    assert.is_nil(U.mapName(db, nil))
+  end)
+
+  it("methodNumber: a method's result when it is a number", function()
+    local U = addon.load({ "Core/Util.lua" }).Util
+    local f = { GetWidth = function() return 140 end, GetName = function() return "x" end }
+    assert.equals(140, U.methodNumber(f, "GetWidth"))
+    assert.is_nil(U.methodNumber(f, "GetName"))
+    assert.is_nil(U.methodNumber(f, "GetHeight"))
+    assert.is_nil(U.methodNumber(nil, "GetWidth"))
+  end)
+
   it("round1 rounds to one decimal", function()
     assert.equals(1.3, U.round1(1.26))
     assert.equals(2, U.round1(2))

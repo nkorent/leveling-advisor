@@ -28,7 +28,13 @@ function Travel.fromPlayer(db, state)
   local T = ns.Tuning
   local factionID = ns.Eligibility.FACTION_ID[state.faction]
 
-  local ids = db:zoneIDs()
+  -- The graph's nodes: every zone, plus the player's map when the data has no zone for it.
+  local nodes = db:zoneIDs()
+  local listed = false
+  for _, id in ipairs(nodes) do
+    if id == state.mapID then listed = true; break end
+  end
+  if not listed then nodes[#nodes + 1] = state.mapID end
 
   reach[state.mapID] = {
     xp = 0, hops = {},
@@ -38,13 +44,9 @@ function Travel.fromPlayer(db, state)
   local done = {}
   while true do
     local cur, curXP
-    for _, id in ipairs(ids) do
+    for _, id in ipairs(nodes) do
       local r = reach[id]
       if r and not done[id] and (curXP == nil or r.xp < curXP) then cur, curXP = id, r.xp end
-    end
-    -- the start zone may be missing from zoneIDs; handle it explicitly
-    if reach[state.mapID] and not done[state.mapID] and (curXP == nil or reach[state.mapID].xp < curXP) then
-      cur, curXP = state.mapID, reach[state.mapID].xp
     end
     if not cur then break end
     done[cur] = true

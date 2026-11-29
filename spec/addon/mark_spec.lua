@@ -523,10 +523,50 @@ describe("Mark", function()
     shift(ns, "LSHIFT", 1)
     assert.is_nil(Mark.covering(r))
     assert.same({}, fake.blocked)
-    -- after the fight a press covers again
+    -- after the fight (PLAYER_REGEN_ENABLED) a press covers again
     fake.combat(false)
+    ns.Events.dispatch("PLAYER_REGEN_ENABLED")
     shift(ns, "LSHIFT", 1)
     assert.is_truthy(Mark.covering(r))
+    assert.same({}, env.errors)
+  end)
+
+  -- Fix round 1: PLAYER_REGEN_DISABLED comes just before the lockdown (InCombatLockdown()
+  -- is still false); from then on no cover comes up, whoever asks, until the fight ends.
+  it("no cover comes up from PLAYER_REGEN_DISABLED to PLAYER_REGEN_ENABLED", function()
+    local ns, env, fake, _, Mark = load()
+    local r = region(fake)
+    ns.Events.dispatch("PLAYER_REGEN_DISABLED")
+    assert.is_nil(Mark.cover(r, "Grull Hawkwind", {}))
+    fake.shift = true
+    assert.is_nil(Mark.shiftEnter(r, "Grull Hawkwind", {}))
+    shift(ns, "LSHIFT", 1)
+    assert.is_nil(Mark.covering(r))
+    assert.equal(0, #covers(fake))
+    ns.Events.dispatch("PLAYER_REGEN_ENABLED")
+    shift(ns, "LSHIFT", 1)
+    assert.is_truthy(Mark.covering(r))
+    assert.same({}, fake.blocked)
+    assert.same({}, env.errors)
+  end)
+
+  it("releasing one Shift key while the other is held keeps the cover", function()
+    local ns, env, fake, _, Mark = load()
+    local r = region(fake)
+    fake.shift = true
+    Mark.shiftEnter(r, "Grull Hawkwind", {})
+    shift(ns, "RSHIFT", 1) -- the second Shift key goes down too
+    local c = Mark.covering(r)
+    assert.is_truthy(c)
+    -- left Shift up, right Shift still held: IsShiftKeyDown() stays true
+    shift(ns, "LSHIFT", 0)
+    assert.equal(c, Mark.covering(r))
+    assert.is_true(c:IsShown())
+    -- both up: the cover goes
+    fake.shift = false
+    shift(ns, "RSHIFT", 0)
+    assert.is_nil(Mark.covering(r))
+    assert.is_false(c:IsShown())
     assert.same({}, env.errors)
   end)
 
@@ -564,8 +604,10 @@ describe("Mark", function()
     Mark.shiftLeave(r)
     assert.equal(c, Mark.covering(r))
     -- still the hovered region: a Shift release lets the cover go
+    fake.shift = false
     shift(ns, "LSHIFT", 0)
     assert.is_nil(Mark.covering(r))
+    fake.shift = true
     shift(ns, "LSHIFT", 1)
     c = Mark.covering(r)
     assert.is_truthy(c)
@@ -590,6 +632,7 @@ describe("Mark", function()
     -- a new hovered region replaces the old one
     Mark.shiftEnter(r2, "Gath'Ilzogg", {})
     assert.is_truthy(Mark.covering(r2))
+    fake.shift = false
     shift(ns, "LSHIFT", 0)
     assert.is_nil(Mark.covering(r2))
     assert.is_truthy(Mark.covering(r1)) -- not hovered any more: Shift no longer drives it
@@ -608,6 +651,7 @@ describe("Mark", function()
     fake.shift = true
     local c = Mark.shiftEnter(r, "Grull Hawkwind", h)
     fake.enter(c)
+    fake.shift = false
     shift(ns, "LSHIFT", 0)
     assert.equal(1, left)
     assert.is_nil(Mark.covering(r))

@@ -1,5 +1,5 @@
 # Hand-maintained zones. Key = uiMapID. Written from the in-game census (data/census/maps.json) and the
-# kept-quest faction evidence (see pipeline/zone_faction.py); edit by hand from here.
+# kept-quest faction evidence (a one-off helper, removed in 0.6.1); edit by hand from here.
 # faction: Alliance | Horde | Contested. Optional min_level / max_level override OpenMap levels and the computed
 #   percentiles (none are set: OpenMap Levels.lua supplies them, quest percentiles fill the gaps).
 # continent: the census continent uiMapID; omitted for a zone the census puts on no continent (Zephras Isle).

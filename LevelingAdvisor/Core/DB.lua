@@ -1,6 +1,6 @@
 local _, ns = ...
 
--- Decoder for Contract A data. Pure Lua, no WoW globals.
+-- Decoder for the generated data (Data/*.lua). Pure Lua, no WoW globals.
 local DB = {}
 DB.__index = DB
 ns.DB = DB
@@ -112,7 +112,7 @@ function DB:quest(id)
   return q
 end
 
--- An excluded quest that shipped quests need as a prerequisite (Contract A questStubs), or nil.
+-- An excluded quest that shipped quests need as a prerequisite (the data's questStubs), or nil.
 function DB:stub(id)
   local s = self.stubCache[id]
   if s then return s end

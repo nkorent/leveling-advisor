@@ -169,6 +169,46 @@ describe("tools/build.sh", function()
     end)
   end
 
+  -- The path is resolved before anything is made: a refused dist dir that does not exist yet
+  -- is never created (it used to be left behind, empty).
+  it("refuses a new dist dir inside the addon without making it", function()
+    local tmp = copyWithoutData()
+    local repo = tmp .. "/repo"
+    assert.are.equal(0, (run("mkdir -p " .. repo .. "/tools && cp " .. ROOT .. "/tools/build.sh "
+      .. ROOT .. "/tools/check-lua-syntax.sh " .. repo .. "/tools/ && mv " .. tmp .. "/LevelingAdvisor " .. repo .. "/")))
+    local code, out = run("cd " .. repo .. " && LA_BUILD_SKIP_TESTS=1 LA_DIST_DIR=LevelingAdvisor/Media/x/../y/dist "
+      .. repo .. "/tools/build.sh --allow-missing-data")
+    local _, made = run("cd " .. repo .. " && ls -d LevelingAdvisor/Media/x LevelingAdvisor/Media/y 2>/dev/null || true")
+    run("rm -rf " .. tmp)
+    assert.are.equal(2, code, out)
+    assert.is_truthy(out:find("build: refusing LA_DIST_DIR=", 1, true), out)
+    assert.is_truthy(out:find("/LevelingAdvisor/Media/y/dist: it is inside the addon source", 1, true), out)
+    assert.are.equal("EXIT:0", (made:gsub("%s+$", "")))
+  end)
+
+  -- 0.6.1 final review: a path through a missing dir and back (..) into a symlink to the repo
+  -- must resolve to the repo, so the stage dir (DIST/LevelingAdvisor) is refused, not deleted.
+  it("refuses a dist dir that reaches the repo through a missing dir, .. and a symlink", function()
+    local tmp = copyWithoutData()
+    local repo = tmp .. "/repo"
+    assert.are.equal(0, (run("mkdir -p " .. repo .. "/tools " .. tmp .. "/other && cp " .. ROOT .. "/tools/build.sh "
+      .. ROOT .. "/tools/check-lua-syntax.sh " .. repo .. "/tools/ && cp " .. ROOT .. "/LICENSE " .. ROOT
+      .. "/README.md " .. ROOT .. "/NOTICE.md " .. repo .. "/ && mv " .. tmp .. "/LevelingAdvisor " .. repo
+      .. "/ && ln -s " .. repo .. " " .. tmp .. "/other/link")))
+    local listing = "cd " .. repo .. " && find LevelingAdvisor -type f | sort | xargs cksum"
+    local _, before = run(listing)
+    local code, out = run("cd " .. repo .. " && LA_BUILD_SKIP_TESTS=1 LA_DIST_DIR=" .. tmp
+      .. "/other/nonexist/../link " .. repo .. "/tools/build.sh --allow-missing-data")
+    local _, after = run(listing)
+    local _, made = run("ls -d " .. tmp .. "/other/nonexist 2>/dev/null || true")
+    run("rm -rf " .. tmp)
+    assert.are.equal(2, code, out)
+    assert.is_truthy(out:find("build: refusing LA_DIST_DIR=", 1, true), out)
+    assert.is_truthy(before:find("LevelingAdvisor/Core/Advisor.lua", 1, true), before)
+    assert.are.equal(before, after)
+    assert.are.equal("EXIT:0", (made:gsub("%s+$", "")))
+  end)
+
   it("does not touch the repo's dist/", function()
     local tmp = copyWithoutData()
     local marker = tmp .. "/marker"

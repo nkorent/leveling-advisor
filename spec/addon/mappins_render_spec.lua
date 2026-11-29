@@ -2,7 +2,8 @@ local addon = require("spec.helpers.addon")
 local mapcanvas = require("spec.helpers.mapcanvas")
 local PIN_TEMPLATE = mapcanvas.template("LevelingAdvisor/UI/MapPins.xml", "LevelingAdvisorMapPinTemplate")
 
-local FILES = { "Core/Util.lua", "Core/Init.lua", "Core/Settings.lua", "UI/MapPins.lua" }
+-- UI/Style.lua: the tooltip's difficulty colours and separator.
+local FILES = { "Core/Util.lua", "Core/Init.lua", "Core/Settings.lua", "UI/MapPins.lua", "UI/Style.lua" }
 
 local function newTexture()
   local t = { shown = true, calls = {} }

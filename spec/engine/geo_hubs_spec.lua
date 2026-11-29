@@ -43,14 +43,8 @@ describe("Geo and Hubs", function()
     assert.near(4751.2, d, 0.1)
   end)
 
-  local function dbWithZones(edit)
-    local data = H.data() -- a fresh copy on every call
-    edit(data)
-    return ns.DB.new(data)
-  end
-
   it("same continent but one zone has no rect -> nil yards, still the same continent", function()
-    local d2 = dbWithZones(function(data) data.zones[1440].rect = nil end)
+    local d2 = H.dbWith(ns, function(data) data.zones[1440].rect = nil end)
     local d, same = Geo.distance(d2, { 1439, 50, 50 }, { 1440, 50, 50 })
     assert.is_nil(d); assert.is_true(same)
     d, same = Geo.distance(d2, { 1440, 50, 50 }, { 1439, 50, 50 })
@@ -58,7 +52,7 @@ describe("Geo and Hubs", function()
   end)
 
   it("same continent but no continent yards -> nil yards, still the same continent", function()
-    local d2 = dbWithZones(function(data) data.continents = {} end)
+    local d2 = H.dbWith(ns, function(data) data.continents = {} end)
     local d, same = Geo.distance(d2, { 1439, 50, 50 }, { 1440, 50, 50 })
     assert.is_nil(d); assert.is_true(same)
   end)
@@ -180,6 +174,43 @@ describe("Geo and Hubs", function()
       assert.equals(1, #hubs)
       assert.same({ "a", "b", "c" }, hubs[1].members)
       assertSame(reference(ns, db, points, 100), hubs)
+    end)
+  end)
+
+  -- 0.6.1 #38: the hub the player stands in, by the rule a point joins a hub in cluster().
+  describe("containing", function()
+    -- Darkshore 6000x4000: 1 x-unit = 60 yd, 1 y-unit = 40 yd
+    local function hubs()
+      return Hubs.cluster(db, {
+        { 1439, 10, 50, "a" }, { 1439, 11, 50, "b" },   -- one hub, centre x 10.5
+        { 1439, 20, 50, "c" },                          -- another, 570 yd east
+        { 1440, 10, 50, "d" },                          -- the same spot on another map
+      }, 150)
+    end
+
+    it("is the hub whose centre is within the radius of the point", function()
+      local h = Hubs.containing(db, hubs(), { 1439, 12.9, 50 }, 150) -- 144 yd from x 10.5
+      assert.same({ "a", "b" }, h.members)
+      assert.same({ "c" }, Hubs.containing(db, hubs(), { 1439, 20, 52 }, 150).members)
+    end)
+
+    it("is nil beyond the radius of every hub, or on another map", function()
+      assert.is_nil(Hubs.containing(db, hubs(), { 1439, 13.1, 50 }, 150)) -- 156 yd
+      assert.is_nil(Hubs.containing(db, hubs(), { 1432, 10.5, 50 }, 150))
+    end)
+
+    it("takes the first hub (creation order) when two are in range, as cluster() joins", function()
+      local hs = Hubs.cluster(db, { { 1439, 10, 50, "a" }, { 1439, 14, 50, "b" } }, 150) -- 240 yd apart
+      assert.equals(2, #hs)
+      assert.same({ "a" }, Hubs.containing(db, hs, { 1439, 12, 50 }, 150).members)
+      assert.same({ "b" }, Hubs.containing(db, { hs[2], hs[1] }, { 1439, 12, 50 }, 150).members)
+    end)
+
+    it("fails soft without a point or hubs", function()
+      assert.is_nil(Hubs.containing(db, hubs(), nil, 150))
+      assert.is_nil(Hubs.containing(db, hubs(), { 1439, nil, 50 }, 150))
+      assert.is_nil(Hubs.containing(db, {}, { 1439, 10, 50 }, 150))
+      assert.is_nil(Hubs.containing(db, { { mapID = 1439, members = { "x" } } }, { 1439, 10, 50 }, 150))
     end)
   end)
 end)

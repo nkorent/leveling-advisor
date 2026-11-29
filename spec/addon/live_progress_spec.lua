@@ -39,6 +39,36 @@ describe("QuestInfo.liveProgress in other languages", function()
     assert.equal(2, QI.liveProgress(list, "ärgerliche wache").need)
   end)
 
+  describe("given the quest's objective list", function()
+    -- the log lists the objectives in another order than the data: the first live entry
+    -- is the second objective's, which the client names; the first objective's name is unknown
+    local RAIDER = { index = 1, kind = 1, id = 3649, name = "Bloodtusk Raider" }
+    local MURLOC = { index = 2, kind = 1, id = 515, name = "Murloc Raider" }
+    local OBJS = { RAIDER, MURLOC }
+    local SWAPPED = {
+      { text = "Murlocräuber getötet: 1/5", type = "monster", numFulfilled = 1, numRequired = 5 },
+      { text = "Blutstoßzahnplünderer getötet: 3/10", type = "monster", numFulfilled = 3, numRequired = 10 },
+    }
+
+    it("the position fallback skips an entry another objective claims by name", function()
+      -- no client name known: nothing claims the first entry, the position gives it
+      assert.same({ have = 1, need = 5, done = false }, load("deDE").liveProgress(SWAPPED, RAIDER.name, nil, RAIDER, OBJS))
+      local QI, fake = load("deDE")
+      fake.npcNames[515] = "Murlocräuber"
+      assert.is_nil(QI.liveProgress(SWAPPED, RAIDER.name, nil, RAIDER, OBJS))
+      assert.same({ have = 1, need = 5, done = false }, QI.liveProgress(SWAPPED, MURLOC.name, nil, MURLOC, OBJS))
+      -- the number of objectives alone (older callers): position as before
+      assert.same({ have = 1, need = 5, done = false }, QI.liveProgress(SWAPPED, RAIDER.name, nil, RAIDER, 2))
+    end)
+
+    it("an entry no other objective claims is still taken by position", function()
+      local QI = load("deDE")
+      local inOrder = { SWAPPED[2], SWAPPED[1] }
+      assert.same({ have = 3, need = 10, done = false }, QI.liveProgress(inOrder, RAIDER.name, nil, RAIDER, OBJS))
+      assert.same({ have = 1, need = 5, done = false }, QI.liveProgress(inOrder, MURLOC.name, nil, MURLOC, OBJS))
+    end)
+  end)
+
   it("on enUS never matches by position", function()
     local QI = load()
     assert.is_nil(QI.liveProgress(LIVE, OBJ.name, nil, OBJ, 1))

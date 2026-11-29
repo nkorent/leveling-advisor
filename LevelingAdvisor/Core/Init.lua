@@ -1,6 +1,6 @@
 local addonName, ns = ...
 
-ns.VERSION = "0.6.0"
+ns.VERSION = "0.6.1"
 
 ---------------------------------------------------------------------------
 -- Events: one shared frame, several pcall-protected handlers per event.
@@ -14,10 +14,7 @@ local frame = CreateFrame("Frame")
 function Events.dispatch(event, ...)
   local list = handlers[event]
   if not list then return end
-  for i = 1, #list do
-    local ok, err = pcall(list[i], ...)
-    if not ok then geterrorhandler()(err) end
-  end
+  for i = 1, #list do ns.Util.safe(list[i], ...) end
 end
 
 function Events.on(event, fn)
@@ -68,16 +65,11 @@ end
 
 local readyFns, ready = {}, false
 
-local function runSafe(fn)
-  local ok, err = pcall(fn)
-  if not ok then geterrorhandler()(err) end
-end
-
 -- Runs fn once at PLAYER_LOGIN, after ns.db / ns.chardb are set up.
 -- Registered after login has already happened: runs immediately.
 function Init.onReady(fn)
   if ready then
-    runSafe(fn)
+    ns.Util.safe(fn)
   else
     readyFns[#readyFns + 1] = fn
   end
@@ -96,7 +88,7 @@ local function becomeReady()
   ready = true
   local fns = readyFns
   readyFns = {}
-  for _, fn in ipairs(fns) do runSafe(fn) end
+  for _, fn in ipairs(fns) do ns.Util.safe(fn) end
 end
 
 Events.on("ADDON_LOADED", function(name)

@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.6.1 (beta), 2026-11-29
+
+- **The guide follows your progress.** Each objective counts on its own: finish one and the waypoint moves on to the next objective or stop, planned again from where you stand. The next stop weighs how much you can do there against how far it is, so a spot with three objectives beats a lone quest a little closer, and the waypoint no longer flips between two stops that are about as good.
+- **Your route:** the book's quest list now starts with the next steps of your top zone's route, in the order the guide takes you, with the guide's current step first. The lists below it leave out the quests already in those steps (collapse "Your route" to see them all), and "+N more steps" opens the zone's route. It follows your progress while the book is open, even with the guide off. The "Recommended — take it" ribbon names the route step, and `/advisor summary` lists your route first.
+- **Dungeons by level:** the recommended dungeon is the one whose level range fits you and whose quests you still have to do, including chains that end inside it. Distance no longer counts. It says why: "Best at 19 — 4 quests to do", or "Best at 19 — All quests done". Its page skips "Before You Go" when there is nothing to pick up.
+- **Right Here** also counts the quest hub you are standing in, not only what is within about 300 yards.
+- **New settings:** map icon size, text size and window size. The book also has a grip at its corner: drag it to make the whole book bigger or smaller. The About line in the settings now wraps.
+- **More names in your language:** reputation names in quest rewards now come from the game. NPC names on the open book page and quest titles switch to your language as soon as the game has them.
+- **The waypoint box** no longer covers the minimap: when its spot above the quest tracker would, it sits left of the tracker instead, and it finds its spot again after you change the layout in Edit Mode. `/advisor box reset` in combat says the box moves after the fight. An event or area objective shows the game's own text and progress, and on non-English clients the box no longer mixes up the counts of two objectives in a rare case.
+- **Better routes in busy zones:** in zones with many quests the route planner no longer runs out of time before it can shorten the route after its first steps.
+- **Show on Map** (and a click on the quest giver's marker in the book's mini map) for a quest in your log whose turn-in place is not known (some turn in inside a dungeon) now sets the turn-in at the quest giver's spot: the box says whom to turn in to, or "Go to the waypoint", instead of staying empty or saying there is no map position. The map shows a pin even when the game cannot set a waypoint.
+- **Shift+click marking:** releasing one Shift key while holding the other keeps marking on; the fallback map pin (shown when no waypoint can be set) can be marked too; the tooltip says "off in combat" as soon as a fight starts; a mini map shield shared by two different NPCs names both ("Quest giver: A · Turn in: B").
+- **Quest data fixes:** 18 quests whose earlier steps are alternatives (for example the first Taming the Beast, Call of Water and Moonglade) now open after any one of them instead of all of them, and 4 quests no longer wait for a quest of the other faction (for example Mission Accomplished!).
+- **Restart the game after installing this update** (a /reload is not enough): the minimap button and the "Recommended — take it" ribbon at quest givers moved into new addon files, which the game loads only on a restart. Until you restart, those two are missing; everything else works.
+- Under the hood: a large code cleanup (shared helpers instead of copies, the quest log tab split into three files), stronger automated tests, and data pipeline cleanups.
+
 ## 0.6.0 (beta), 2026-11-28
 
 - **In your language:** the addon follows the language of your game (the launcher's choice): German, French, Spanish (Europe and Latin America), Brazilian Portuguese, Russian, Korean and Chinese (Traditional and Simplified). Quest, NPC and zone names come from the game in your language; object names, dungeon names and reputation faction names stay English. Shift+click on a non-English client works once the game knows the NPC, usually when you are near it.

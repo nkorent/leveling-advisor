@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import json
-import os
 import re
 import time
 from datetime import datetime, timezone
@@ -10,6 +9,7 @@ from pathlib import Path
 from typing import Callable
 from urllib.parse import urlsplit
 
+from pipeline.common import write_text_atomic
 from pipeline.robots import RobotsRules
 
 USER_AGENT = "LevelingAdvisorDataBuilder/0.1"
@@ -40,12 +40,6 @@ class NotCachedError(Exception):
 def _path_and_query(url: str) -> str:
     parts = urlsplit(url)
     return parts.path + (f"?{parts.query}" if parts.query else "")
-
-
-def _atomic_write(path: Path, text: str) -> None:
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(text, encoding="utf-8")
-    os.replace(tmp, path)
 
 
 class PoliteFetcher:
@@ -81,6 +75,11 @@ class PoliteFetcher:
         self.requests_made = 0
         self._last_start: float | None = None
         self.is_offline = False
+
+    def note_request(self, started: float) -> None:
+        """A request made outside get() (the robots.txt fetch) counts for the throttle: the next
+        request waits min_interval after ``started`` (a self.clock() reading)."""
+        self._last_start = started
 
     @classmethod
     def offline(cls, cache_dir: Path) -> "PoliteFetcher":
@@ -163,6 +162,6 @@ class PoliteFetcher:
             "status": status,
         }
         # meta first: the page file's existence is what marks an entry as cached.
-        _atomic_write(page.parent / "meta.json", json.dumps(meta))
-        _atomic_write(page, body)
+        write_text_atomic(page.parent / "meta.json", json.dumps(meta))
+        write_text_atomic(page, body)
         return body

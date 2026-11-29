@@ -82,3 +82,19 @@ function Hubs.cluster(db, points, radiusYd)
   for _, p in ipairs(points) do add(p) end
   return hubs
 end
+
+-- The hub a point stands in: the first hub (creation order) on the point's map whose centre
+-- is within radiusYd, the rule a point joins a hub by in cluster(). point = { mapID, x, y }.
+-- nil without the point, or when no hub is in range.
+function Hubs.containing(db, hubs, point, radiusYd)
+  local mapID, x, y = point and point[1], point and point[2], point and point[3]
+  if not (mapID and x and y) then return nil end
+  local w, h = ns.Geo.zoneYards(db, mapID)
+  for _, hub in ipairs(hubs or {}) do
+    if hub.mapID == mapID and hub.x and hub.y then
+      local dx, dy = (x - hub.x) / 100 * w, (y - hub.y) / 100 * h
+      if math.sqrt(dx * dx + dy * dy) <= radiusYd then return hub end
+    end
+  end
+  return nil
+end

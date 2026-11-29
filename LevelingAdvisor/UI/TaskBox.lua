@@ -3,7 +3,7 @@ local TaskBox = ns.UI.TaskBox
 local method = ns.Util.method
 local L, Locale = ns.L, ns.Locale
 
--- The task box (design 2026-11-28, section 4): what to do at the waypoint.
+-- The task box: what to do at the waypoint.
 -- First the model, pure (no frames, no API calls): the first open action of the
 -- task decides the content; a quest with no usable data gives the single line
 -- "Go to the waypoint". Names come from the resolver the caller passes (the frame
@@ -17,18 +17,19 @@ local function nonEmpty(s)
   return type(s) == "string" and s ~= "" and s or nil
 end
 
+-- `fallback`: the box knows nothing better to say (UI/Model.lua keeps its own step title then).
 local function waypointModel(title)
-  return { title = title, lines = { { text = FALLBACK, done = false } } }
+  return { title = title, lines = { { text = FALLBACK, done = false } }, fallback = true }
 end
 
--- The data names: the resolver without `names`.
-local function dataName(_, _, fallback) return fallback end
+-- The data names: the resolver without `names` (QuestInfo.dataName).
+local dataName = ns.UI.QuestInfo.dataName
 
--- A line that names an NPC to mark: its name, and with a client resolver its ID, which
--- Mark.markable needs to tell whether the client knows that name.
-local function setMark(line, names, name, id)
-  line.mark = name
-  if names ~= dataName then line.markID = id end
+-- A line that names an NPC to mark: its name and its NPC ID (nil when the data has none),
+-- which Mark.markable needs to tell whether the client knows that name. The same shape
+-- with or without a resolver.
+local function setMark(line, name, id)
+  line.mark, line.markID = name, id
 end
 
 -- Pickup or turn-in: the place's line, then the quest names when there are several.
@@ -46,7 +47,7 @@ local function placeModel(db, q, qname, group, kind, names)
     text = npc and Locale.format("Turn in to %s", name) or Locale.format("Turn in at %s", name)
   end
   local lines = { { text = text, done = false } }
-  if npc then setMark(lines[1], names, name, place.id) end
+  if npc then setMark(lines[1], name, place.id) end
   if #group > 1 then
     for i = 1, math.min(#group, MAX_QUESTS) do
       lines[#lines + 1] = { text = group[i], done = false }
@@ -59,12 +60,13 @@ local function placeModel(db, q, qname, group, kind, names)
 end
 
 -- `live` is the quest's live objective list, or nil when it has none (not in the log).
--- Live entries are matched by the data or client name, else by position (`total` objectives).
-local function objectiveLine(o, objectiveText, live, names, total)
+-- Live entries are matched by the data or client name, else by position among the
+-- quest's objectives `objs` (QuestInfo.liveProgress).
+local function objectiveLine(o, objectiveText, live, names, objs)
   local QI = ns.UI.QuestInfo
   if not nonEmpty(o.name) then return nil end
   local name = nonEmpty(QI.objectiveName(o, names)) or o.name
-  local progress = QI.liveProgress(live, o.name, nil, o, total)
+  local progress, entry = QI.liveProgress(live, o.name, nil, o, objs)
   if progress and progress.done then return nil end
   -- the live count; the data's only without a live list (one the line is not
   -- found in shows no count); never a count of nothing
@@ -84,13 +86,15 @@ local function objectiveLine(o, objectiveText, live, names, total)
   elseif o.kind == 2 then
     line.text = Locale.format("Look for %s", name)
   else
-    line.text = name
+    -- kind 4 (an event or area): the live objective text, as the quest log words it
+    -- (with its count), else the name
+    line.text = type(entry) == "table" and nonEmpty(entry.text) or name
   end
   if need and o.kind ~= 4 then
     line.progress = (progress and progress.have or 0) .. "/" .. need
   end
   local mark, id = QI.markName(nil, { kind = "objective", objective = o }, names)
-  if mark then setMark(line, names, mark, id) end
+  if mark then setMark(line, mark, id) end
   return line
 end
 
@@ -110,25 +114,35 @@ local function objectivesModel(q, qname, task, liveFor, names)
   end
   local lines = {}
   for _, o in ipairs(ordered) do
-    lines[#lines + 1] = objectiveLine(o, q.objectiveText, live, names, #objs)
+    lines[#lines + 1] = objectiveLine(o, q.objectiveText, live, names, objs)
   end
   if #lines == 0 then return waypointModel(qname) end
   return { title = qname, lines = lines }
 end
 
--- `task` is { actions = { {questID, kind}, ... }, objectiveIndex = n|nil } (MapPins.task);
+-- The objective index a task's action counts by: its own third element (a route step's, the
+-- guide's waypoint task), else nil. With it an objective is done once that objective is
+-- finished, as the route counts it. The task's objectiveIndex only puts that
+-- objective first: a mini map point's task stays until its quest is complete, as before.
+local function indexOf(a)
+  if a[2] ~= "objective" then return nil end
+  return a[3]
+end
+
+-- `task` is { actions = { {questID, kind[, objectiveIndex]}, ... }, objectiveIndex = n|nil } (MapPins.task);
 -- `liveFor(questID)` gives the quest's live objectives or nil; `names` (optional) is
 -- names(kind, id, fallback) -> the name to show (kind "quest", "npc" or "item"), the
 -- data names without it. Returns the model { title, lines = { {text, progress, done,
--- mark, markID, sub}, ... } }, or nil when there is no task or every action is done.
--- markID (the marked NPC's ID; nil for a drop source of data without fromIds) comes
--- with `names` only.
+-- mark, markID, sub}, ... }, fallback }, or nil when there is no task or every action is done
+-- (fallback: true for the single "Go to the waypoint" line of a quest with no usable data).
+-- markID is the marked NPC's ID, set with mark (nil for a drop source of data without
+-- fromIds), with or without `names`.
 function TaskBox.model(task, db, state, liveFor, names)
   names = type(names) == "function" and names or dataName
   if type(task) ~= "table" or type(task.actions) ~= "table" then return nil end
   local open = {}
   for _, a in ipairs(task.actions) do
-    if type(a) == "table" and not ns.Advisor.actionDone(a[1], a[2], state) then
+    if type(a) == "table" and not ns.Advisor.actionDone(a[1], a[2], state, indexOf(a)) then
       open[#open + 1] = a
     end
   end
@@ -158,8 +172,7 @@ function TaskBox.model(task, db, state, liveFor, names)
 end
 
 ---------------------------------------------------------------------------
--- The frame (design section 4: "When it shows", "Look", "Position and
--- settings", "The [✖] buttons"; "Calls settled" 9; Amendment A).
+-- The frame: when it shows, its look, its position and settings, the [✖] buttons.
 -- A plain insecure frame on UIParent, never protected: it shows, hides and lays
 -- itself out in combat too; only the [✖] covers (Mark.cover) wait for the end
 -- of combat. A new task swaps the content in place, with no hide in between.
@@ -218,16 +231,17 @@ local function showTip(owner, name)
   method(tip, "Show")
 end
 
-local function hideTip(owner)
-  local tip = GameTooltip
-  if owner ~= nil and method(tip, "GetOwner") == owner then method(tip, "Hide") end
-end
+local hideTip = ns.UI.Style.hideTooltipOf
 
 ---------------------------------------------------------------------------
 -- Rows.
 ---------------------------------------------------------------------------
+-- The text size (UI/Style.lua): our font object for the Blizzard font, when there is one.
+local useFont = ns.UI.Style.useFont
+
 local function fontString(font, justify)
   local fs = frame:CreateFontString(nil, "ARTWORK", font)
+  useFont(fs, font)
   fs:SetJustifyH(justify or "LEFT")
   return fs
 end
@@ -344,7 +358,7 @@ end
 
 -- Out of combat each shown [✖] gets its cover (a region keeps its own cover);
 -- every other icon lets its cover go. A cover is a child of the icon's frame,
--- so it moves and hides with the box: a drag needs no new cover (Amendment A).
+-- so it moves and hides with the box: a drag needs no new cover.
 local function placeCovers()
   if type(Mark) ~= "table" then return end
   local marking = frame:IsShown() and not noMarking()
@@ -379,7 +393,7 @@ local function openTask(task)
   if type(task) ~= "table" or type(task.actions) ~= "table" then return task end
   local open = {}
   for _, a in ipairs(task.actions) do
-    local closed = type(a) == "table" and (call(ns.Advisor.liveActionDone, a[1], a[2]) == true
+    local closed = type(a) == "table" and (call(ns.Advisor.liveActionDone, a[1], a[2], indexOf(a)) == true
       or ((a[2] == "turnin" or a[2] == "objective") and abandoned(a[1])))
     if not closed then open[#open + 1] = a end
   end
@@ -413,8 +427,7 @@ end
 
 local function run()
   pending = false
-  local ok, err = pcall(update)
-  if not ok then geterrorhandler()(err) end
+  ns.Util.safe(update)
 end
 
 -- Updates the box a moment later: one pending C_Timer.After at a time, and a
@@ -428,15 +441,46 @@ function TaskBox.refresh()
 end
 
 ---------------------------------------------------------------------------
--- Position: taskBoxPos (per account), else just above the quest tracker.
+-- Position: taskBoxPos (per account), else the default spot: just above the quest
+-- tracker, or left of the tracker's top when the spot above it would cover the minimap
+-- (MinimapCluster), worked out again when Edit Mode may have moved them.
 -- Placed out of combat only: an anchor on the quest tracker in combat could be
 -- blocked, and a block is not an error pcall would catch.
 ---------------------------------------------------------------------------
 local placeAfterCombat = false
+local LEFT_GAP = 10 -- px between the box and the tracker, left of it
+local LEAST_H = 60 -- the box's height the spot above the tracker is checked for, at least
 
 local function placeAt(...)
   frame:ClearAllPoints()
   return pcall(frame.SetPoint, frame, ...)
+end
+
+-- A frame's effective scale: 1 when it cannot tell.
+local function scaleOf(f)
+  local s = tonumber(method(f, "GetEffectiveScale"))
+  return (s and s > 0) and s or 1
+end
+
+-- f's rectangle on the screen: left, right, top, bottom; nil when it has no position.
+local function screenRect(f)
+  local l, r = tonumber(method(f, "GetLeft")), tonumber(method(f, "GetRight"))
+  local t, b = tonumber(method(f, "GetTop")), tonumber(method(f, "GetBottom"))
+  if not (l and r and t and b) then return nil end
+  local s = scaleOf(f)
+  return l * s, r * s, t * s, b * s
+end
+
+-- Whether the box, its bottom right corner on the tracker's top right, would overlap
+-- MinimapCluster. False when either has no position.
+local function aboveCoversMinimap(tracker)
+  local _, right, top = screenRect(tracker)
+  local ml, mr, mt, mb = screenRect(MinimapCluster)
+  if not (right and ml) then return false end
+  local s = scaleOf(frame)
+  local w = WIDTH * s
+  local h = math.max(tonumber(frame:GetHeight()) or 0, LEAST_H) * s
+  return right - w < mr and ml < right and top < mt and mb < top + h
 end
 
 local function applyPosition()
@@ -448,18 +492,26 @@ local function applyPosition()
     return
   end
   local tracker = ObjectiveTrackerFrame
-  if type(tracker) == "table" and placeAt("BOTTOMRIGHT", tracker, "TOPRIGHT", 0, 0) then return end
+  if type(tracker) == "table" then
+    local ok, covers = pcall(aboveCoversMinimap, tracker)
+    if ok and covers then
+      if placeAt("TOPRIGHT", tracker, "TOPLEFT", -LEFT_GAP, 0) then return end
+    elseif placeAt("BOTTOMRIGHT", tracker, "TOPRIGHT", 0, 0) then
+      return
+    end
+  end
   placeAt("TOPRIGHT", UIParent, "TOPRIGHT", DEFAULT_X, DEFAULT_Y)
 end
 
--- Now, or at PLAYER_REGEN_ENABLED when in combat.
+-- Now, or at PLAYER_REGEN_ENABLED when in combat. True when placed now.
 local function placeSoon()
   if inCombat() then
     placeAfterCombat = true
-    return
+    return false
   end
   placeAfterCombat = false
   pcall(applyPosition)
+  return true
 end
 
 local function hasSavedSpot()
@@ -473,11 +525,12 @@ local function savePosition()
   ns.Settings.set("taskBoxPos", { point = point, relPoint = relPoint, x = x, y = y })
 end
 
--- /advisor box reset: forgets the dragged spot and goes back above the quest
--- tracker (after the fight, in combat).
+-- /advisor box reset: forgets the dragged spot and goes back to the default spot
+-- (after the fight, in combat). True when moved now, false when the move waits for
+-- the end of the fight.
 function TaskBox.resetPosition()
   ns.Settings.set("taskBoxPos", nil)
-  placeSoon()
+  return placeSoon()
 end
 
 function TaskBox.debugLine()
@@ -502,11 +555,13 @@ local function build()
   f:SetMovable(true)
   method(f, "SetDontSavePosition", true) -- the spot lives in taskBoxPos
   local caption = f:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+  useFont(caption, "GameFontNormalSmall")
   caption:SetJustifyH("LEFT")
   caption:SetPoint("TOPLEFT", f, "TOPLEFT", 0, 0)
   caption:SetText(CAPTION)
   color(caption, GREY)
   local title = f:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+  useFont(title, "GameFontNormal")
   title:SetJustifyH("LEFT")
   title:SetWordWrap(true)
   color(title, GOLD)
@@ -536,11 +591,13 @@ end
 
 local function refreshSoon() TaskBox.refresh() end
 
--- The names the new task will show, asked for now (design "Calls settled" 3): its
+-- The names the new task will show, asked for now: its
 -- quests, the NPC at a pickup or turn-in, an objective's NPC or item. An NPC the game
 -- has not cached is watched (Names.prefetch), so the box gets the name and its [✖]
--- by itself; the box is refreshed when a name arrives (Names.onChange).
+-- by itself; the box is refreshed when a name arrives (Names.onChange). Nothing while
+-- the box is turned off: it shows no names.
 local function prefetchTask()
+  if not ns.Settings.get("taskBox") then return end
   local task = call(ns.MapPins and ns.MapPins.task)
   local db = ns.Advisor and ns.Advisor.db
   if type(task) ~= "table" or type(task.actions) ~= "table" then return end
@@ -580,6 +637,13 @@ end)
 ns.Events.on("ADDON_LOADED", function(name)
   if name == "Blizzard_ObjectiveTracker" and not hasSavedSpot() then placeSoon() end
 end)
+-- Edit Mode may move the tracker or the minimap after login: the default spot is worked
+-- out again (after the fight, in combat). An event the client lacks is skipped.
+for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "EDIT_MODE_LAYOUTS_UPDATED" }) do
+  ns.Events.on(event, function()
+    if not hasSavedSpot() then placeSoon() end
+  end)
+end
 -- The refresh first: the prefetch is fail-soft and never keeps the box from updating.
 if ns.MapPins and type(ns.MapPins.onWaypoint) == "function" then
   ns.MapPins.onWaypoint(function()
@@ -591,8 +655,14 @@ end
 if type(ns.UI.Names) == "table" then ns.UI.Names.onChange(refreshSoon) end
 -- a new advisor result: an action of the task may be done now
 ns.Advisor.onUpdate(refreshSoon)
+-- a new text size: the lines are measured again (after UI/Style.lua re-sized the fonts)
+if type(ns.UI.Style) == "table" and type(ns.UI.Style.onFontScale) == "function" then
+  ns.UI.Style.onFontScale(refreshSoon)
+end
 ns.Settings.onChange(function(key)
   if key == "taskBox" or key == "markerIcon" then refreshSoon() end
+  -- turned on: the names of the task it now shows
+  if key == "taskBox" then call(prefetchTask) end
 end)
 -- the saved spot: the settings are read at login, after this file loads
 ns.Init.onReady(function()

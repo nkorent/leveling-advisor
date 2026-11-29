@@ -39,7 +39,8 @@ def test_layers_apply_in_order(qdb):
     q = qdb.quests[100]
     assert q["pre_any"] == [1, 2, 3, 4, 5, 6]
     assert q["quest_level"] == 13          # each layer replaced the previous one; authored is last
-    assert list(qdb.stats["layers"]["Quest"]) == ["legacy", "generated", "traces", "relation-traces", "authored"]
+    assert list(qdb.stats["layers"]["Quest"]) == ["legacy", "legacy-reputation", "generated", "traces",
+                                                  "relation-traces", "authored"]
     assert list(qdb.stats["layers"]["Npc"]) == ["legacy", "generated", "traces", "authored"]
     assert qdb.stats["layers"]["Quest"]["traces"]["rows"] == 3
     assert qdb.stats["raw"] == {"Quest": 19, "Npc": 7, "Object": 1, "Item": 3}
@@ -219,6 +220,25 @@ def test_availability_gates_are_read_through_every_layer(qdb):
                                                     "available_starting_with", "disabled_by_quest", "required_ranks"))
 
 
+def test_reputation_rewards_are_read_through_every_layer(qdb):
+    """0.6.1 spec ruling 4: raw {72, 250}; the legacy reputation provider replaces it with {72, 250},
+    {47, 50}; the generated layer adds {2586, 10}; the authored layer removes {47, 50}. An emptied
+    list reads as None."""
+    assert qdb.quests[100]["rep_rewards"] == [[72, 250], [2586, 10]]
+    assert qdb.quests[200]["rep_rewards"] is None
+    assert qdb.quests[300]["rep_rewards"] is None
+
+
+def test_a_reputation_row_for_a_missing_quest_is_ignored(qdb):
+    """The legacy reputation provider lists quests QuestieDB does not have (9999): such a row creates
+    nothing, and is neither skipped nor a quest problem (the quest's gating is not touched)."""
+    assert 9999 not in qdb.quests
+    assert all(e[1] != 9999 for e in qdb.stats["skipped"])
+    assert 9999 not in qdb.quest_problems
+    assert qdb.stats["layers"]["Quest"]["legacy-reputation"] == {
+        "rows": 3, "fields": 2, "created": 0, "skipped": 0, "ignored": 1, "unresolved": 0, "rejected": 0}
+
+
 def test_race_mask_origin_is_tracked_per_layer(qdb):
     """8c #3: a mask from the Era raw data or the legacy fixes is "era"; one a Forever layer wrote is
     "forever", even when it is the classic 77."""
@@ -313,7 +333,8 @@ def real():
 
 
 def test_real_questiedb_smoke(real):
-    for dt, layers in (("Quest", ["legacy", "generated", "traces", "relation-traces", "authored"]),
+    for dt, layers in (("Quest", ["legacy", "legacy-reputation", "generated", "traces", "relation-traces",
+                                  "authored"]),
                        ("Npc", ["legacy", "generated", "traces", "authored"]),
                        ("Object", ["legacy", "generated", "traces", "authored"]),
                        ("Item", ["legacy", "generated", "traces", "authored"])):
@@ -323,6 +344,9 @@ def test_real_questiedb_smoke(real):
     assert real.quests[272]["race_mask"] == 8 + SKYBORNE_ALLIANCE     # Night Elf + Skyborne, before conversion
     assert real.stats["rejected"] == []
     assert real.xp and all(len(v) == 2 for v in real.xp.values())
+    # The Scrimshank Redemption: Gadgetzan, raw 250, a later layer's Forever amount 100 (outof.games: +100)
+    assert real.quests[10]["rep_rewards"] == [[369, 100]]
+    assert sum(1 for q in real.quests.values() if q["rep_rewards"]) > 3000
     # Task 8: items with their drop sources (the authored layer removes four Forever wolves from 750)
     assert len(real.items) >= 10000
     assert real.items[750]["name"] == "Tough Wolf Meat" and real.items[750]["npc_drops"]

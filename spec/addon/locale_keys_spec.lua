@@ -125,7 +125,92 @@ local function allowed(rel, s)
   return nil
 end
 
+-- Keys glued together with `..`. A translator cannot reorder the pieces of one sentence
+-- made of two keys (L["Kill"] .. " " .. L["them all"]) or of a key and a word
+-- (L["quest"] .. "s"). Two keys may join through a separator with no letter (" · ",
+-- " — ", ", "): those are separate phrases. Returns { {line, why} } for src.
+local function gluedKeys(src)
+  local toks = K.tokenize(src)
+  local function isName(t, v) return t and t.t == "name" and (v == nil or t.v == v) end
+  local function isOp(t, v) return t and t.t == "op" and t.v == v end
+  -- every L[…] / ns.L[…] / Locale.format(…) / Locale.plural(…) (ns.Locale too): its first
+  -- and last token
+  local starts, ends = {}, {}
+  local function close(open)
+    local depth = 0
+    for j = open, #toks do
+      local t = toks[j]
+      if t.t == "op" and (t.v == "(" or t.v == "[" or t.v == "{") then depth = depth + 1
+      elseif t.t == "op" and (t.v == ")" or t.v == "]" or t.v == "}") then
+        depth = depth - 1
+        if depth == 0 then return j end
+      end
+    end
+  end
+  for i, t in ipairs(toks) do
+    local open
+    if isName(t, "L") and isOp(toks[i + 1], "[") then open = i + 1
+    elseif isName(t, "Locale") and isOp(toks[i + 1], ".") and (isName(toks[i + 2], "format") or isName(toks[i + 2], "plural"))
+        and isOp(toks[i + 3], "(") then open = i + 3 end
+    local qualified = isOp(toks[i - 1], ".") or isOp(toks[i - 1], ":")
+    if open and (not qualified or (isOp(toks[i - 1], ".") and isName(toks[i - 2], "ns"))) then
+      local first = qualified and i - 2 or i
+      local last = close(open)
+      if last then starts[first], ends[last] = true, true end
+    end
+  end
+  local function word(t) return t and t.t == "string" and hasLetter(t.v) end
+  local function spaces(t) return t and t.t == "string" and t.v:match("^%s*$") ~= nil end
+  local out = {}
+  for j, t in ipairs(toks) do
+    if isOp(t, "..") then
+      local leftKey, rightKey = ends[j - 1], starts[j + 1]
+      local why
+      if leftKey and rightKey then
+        why = "two keys glued"
+      elseif leftKey and spaces(toks[j + 1]) and isOp(toks[j + 2], "..") and starts[j + 3] then
+        why = "two keys glued by spaces"
+      elseif (leftKey and word(toks[j + 1])) or (rightKey and word(toks[j - 1])) then
+        why = "a key glued to a word"
+      end
+      if why then out[#out + 1] = { line = t.line, why = why } end
+    end
+  end
+  return out
+end
+
 describe("Locale keys", function()
+  it("no keys glued together with ..", function()
+    local hits = {}
+    for _, rel in ipairs(K.FILES(".")) do
+      for _, g in ipairs(gluedKeys(K.read(".", rel))) do
+        hits[#hits + 1] = string.format("%s:%d  %s", rel, g.line, g.why)
+      end
+    end
+    assert(#hits == 0, #hits .. " glued key(s) (use one key with %s):\n" .. table.concat(hits, "\n"))
+  end)
+
+  it("the glue lint sees keys joined directly, by spaces or to a word; not through a separator", function()
+    local src = table.concat({
+      'local a = L["Kill"] .. L["them all"]',
+      'local b = L["Kill"] .. " " .. ns.L["them all"]',
+      'local c = Locale.format("Talk to %s", n) .. "s"',
+      'local d = "Hello " .. ns.Locale.plural(n, "%d quests")',
+      'local e = L["A"] .. " · " .. L["B"]',
+      'local f = x .. " " .. L["(soon)"]',
+      'local g = Locale.plural(n, "%d quests") .. ", " .. Locale.format("~%s XP", x)',
+      'local h = L["A"] .. (y and (" — " .. y) or "")',
+      'local i = "|cff00ff00" .. L["Done"] .. "|r"',
+      'local j = obj.L["x"] .. "word"',
+    }, "\n")
+    assert.same({
+      { line = 1, why = "two keys glued" },
+      { line = 2, why = "two keys glued by spaces" },
+      { line = 3, why = "a key glued to a word" },
+      { line = 4, why = "a key glued to a word" },
+    }, gluedKeys(src))
+  end)
+
   it("no user-visible literal outside the locale helpers", function()
     local used, hits = {}, {}
     for _, rel in ipairs(K.FILES(".")) do
@@ -244,6 +329,8 @@ end)
 -- Completeness of the translations.
 ---------------------------------------------------------------------------
 -- The conversions of a format string: { {pos = n|nil, spec = "s" | "d" | ".1f" …} }.
+-- A conversion is s, d, i, f, g or x (Locale.format's set) with an optional width and
+-- precision; no flags ("% f", "%-5s"): a % before anything else is a stray one.
 local function conversions(s)
   local out, i = {}, 1
   while true do
@@ -252,8 +339,8 @@ local function conversions(s)
     if s:sub(at + 1, at + 1) == "%" then
       i = at + 2
     else
-      local pos, spec = s:match("^%%(%d+)%$([%-%+ #0]*%d*%.?%d*[sdf])", at)
-      if not pos then spec = s:match("^%%([%-%+ #0]*%d*%.?%d*[sdf])", at) end
+      local pos, spec = s:match("^%%(%d+)%$(%d*%.?%d*[sdifgx])", at)
+      if not pos then spec = s:match("^%%(%d*%.?%d*[sdifgx])", at) end
       if not spec then return nil, "a stray % at " .. at end
       out[#out + 1] = { pos = tonumber(pos), spec = spec }
       i = at + 1 + (pos and #pos + 1 or 0) + #spec
@@ -351,6 +438,19 @@ describe("Locale files", function()
     assert.is_nil(placeholderProblem("%s done", "%s 100%% fertig"))
     local _, why = conversions("a 5% b")
     assert.matches("stray", why)
+    -- no flags before a conversion: "5% faster" is not a % f
+    for _, s in ipairs({ "a % f b", "a %-5s b", "a %+d b", "a %#x b", "a %q b" }) do
+      local _, flagged = conversions(s)
+      assert.matches("stray", flagged, s)
+    end
+    assert.is_not_nil(placeholderProblem("%s done", "%s % fertig"))
+  end)
+
+  it("conversions: s, d, i, f, g and x, positional or not, with width and precision", function()
+    assert.same({ { spec = "s" }, { spec = "i" }, { spec = ".1f" }, { spec = "g" }, { spec = "x" }, { spec = "5d" } },
+      conversions("%s %i %.1f %g %x %5d"))
+    assert.same({ { pos = 2, spec = "i" }, { pos = 1, spec = ".2f" } }, conversions("%2$i %1$.2f"))
+    assert.is_nil(placeholderProblem("%s: %i", "%2$i: %1$s", true))
   end)
 
   it("every locale file has every key and only those", function()
@@ -429,7 +529,7 @@ describe("Counts in Russian", function()
     ns.Locale._use("ruRU")
     local t = {}
     for _, key in ipairs({ "%d quests", "%d quests for you", "%d chains", "%d quests left", "+%d more",
-      "%d of its quests start on your way", "Catch up — %d quests you skipped at your level",
+      "Best at %d — %d quests to do", "Catch up — %d quests you skipped at your level",
       '%d quests for "%s"', "+%d points in %s" }) do
       t[key] = forms(key)
     end
@@ -454,10 +554,8 @@ describe("Counts in Russian", function()
       assert.equals(p("%d quests for you") .. " · ~0 XP · " .. p("%d chains"), left.zones[1].stats)
       assert.equals(p("Catch up — %d quests you skipped at your level"),
         ns.ZoneScore.reasonFor(db, {}, 1, false, n, n))
-      -- the dungeon reason (counts up to four are words)
-      if n > 4 then
-        assert.equals("Best at 20 — " .. p("%d of its quests start on your way"), ns.Dungeons.reasonFor(20, n))
-      end
+      -- the dungeon reason: one plural key, the level and the quests to do in it
+      assert.equals(("Best at 20 — %d quests to do:" .. form):format(n), ns.Dungeons.reasonFor(20, n))
       -- the search summary (a plural key with the query in it)
       assert.equals(n .. ' quests for "wolf":' .. form, ns.UI.Search.summary("wolf", n, n))
       -- the route header: quests left (in the log, objectives open)

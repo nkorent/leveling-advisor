@@ -74,7 +74,7 @@ describe("Adapter.snapshot", function()
     local ns = addon.load({
       "Core/Util.lua", "Core/Init.lua", "Core/Settings.lua", "Core/Adapter.lua",
       "Core/DB.lua", "Engine/Tuning.lua", "Engine/Difficulty.lua", "Engine/XP.lua",
-      "Engine/Geo.lua", "Engine/Eligibility.lua", "Engine/Hubs.lua",
+      "Engine/Geo.lua", "Engine/Eligibility.lua", "Engine/Unlock.lua", "Engine/Hubs.lua",
       "Engine/Travel.lua", "Engine/Candidates.lua", "Engine/ZoneScore.lua",
       "Engine/Sections.lua", "Engine/Dungeons.lua", "Engine/Route.lua",
       "Engine/RouteImprove.lua", "Engine/Engine.lua",
@@ -142,7 +142,7 @@ describe("Adapter.snapshot", function()
     local ns = addon.load({
       "Core/Util.lua", "Core/Init.lua", "Core/Settings.lua", "Core/Adapter.lua",
       "Core/DB.lua", "Engine/Tuning.lua", "Engine/Difficulty.lua", "Engine/XP.lua",
-      "Engine/Geo.lua", "Engine/Eligibility.lua", "Engine/Hubs.lua",
+      "Engine/Geo.lua", "Engine/Eligibility.lua", "Engine/Unlock.lua", "Engine/Hubs.lua",
       "Engine/Travel.lua", "Engine/Candidates.lua", "Engine/ZoneScore.lua",
       "Engine/Sections.lua", "Engine/Dungeons.lua", "Engine/Route.lua",
       "Engine/RouteImprove.lua", "Engine/Engine.lua",
@@ -211,6 +211,33 @@ describe("Adapter.realApi", function()
     assert.is_true(log[4730].complete)
   end)
 
+  it("a snapshot walks the quest log once (its entries and the grey level)", function()
+    local infos = {
+      { questID = 1, isHeader = true },
+      { questID = 966, level = 18 },
+      { questID = 4730, level = 12 },
+    }
+    local counts = { num = 0, info = 0 }
+    local ns = addon.load(FILES, {
+      UnitLevel = function() return 18 end,
+      UnitQuestTrivialLevelRange = function() return 5 end,
+      C_QuestLog = {
+        GetNumQuestLogEntries = function() counts.num = counts.num + 1; return #infos end,
+        GetInfo = function(i) counts.info = counts.info + 1; return infos[i] end,
+        IsComplete = function(id) return id == 4730 end,
+        IsQuestTrivial = function(id) return id == 4730 end,
+      },
+    })
+    ns.db = { settings = {} }
+    local s = ns.Adapter.snapshot(ns.Adapter.realApi(), ns.db, {}, nil)
+    assert.same({ num = 1, info = 3 }, counts)
+    assert.same({ [966] = { complete = false }, [4730] = { complete = true } }, s.log)
+    assert.equal(12, s.greyAtOrBelow)
+    -- the next snapshot (a new api) reads the log again
+    ns.Adapter.snapshot(ns.Adapter.realApi(), ns.db, {}, nil)
+    assert.same({ num = 2, info = 6 }, counts)
+  end)
+
   it("returns {} when the log iteration throws", function()
     local ns = addon.load(FILES, {
       C_QuestLog = {
@@ -258,5 +285,110 @@ describe("Adapter grey level", function()
       UnitQuestTrivialLevelRange = function() return 5 end,
     })
     assert.equal(32, ns.Adapter.realApi().greyAtOrBelow())
+  end)
+end)
+
+-- 0.6.1 Task 13: per-objective progress (Contract B `objectives`), keyed by the data's
+-- objective index (field 26), each found in the client's list the way the task box finds it
+-- (QuestInfo.liveProgress). Needs the whole addon (QuestInfo) and the quest data.
+describe("Adapter per-objective progress", function()
+  local ui = require("spec.helpers.ui")
+  -- 9301: two objectives (Thistle Boar x8, Grell x6) in the data's order
+  local function patch(data)
+    data.quests[9301] = { "Two Places", 1, nil, nil, 15, 18, 1, 1439, 0, nil, { 1, 3002, 1439, 45.0, 45.0 },
+      { 1, 3002, 1439, 45.0, 45.0 }, { { 1439, 70.0, 70.0, 1 }, { 1439, 20.0, 80.0, 2 } }, "Kill them.", nil, nil,
+      1000, 1, nil, nil, nil, nil, nil, nil, nil, { { 1, 601, "Thistle Boar", 8 }, { 1, 602, "Grell", 6 } } }
+    -- 9302: a kill and an item objective
+    data.quests[9302] = { "Boar and Earring", 1, nil, nil, 15, 18, 1, 1439, 0, nil, { 1, 3002, 1439, 45.0, 45.0 },
+      { 1, 3002, 1439, 45.0, 45.0 }, { { 1439, 70.0, 70.0, 1 }, { 1439, 20.0, 80.0, 2 } }, "Kill and bring.", nil, nil,
+      1000, 1, nil, nil, nil, nil, nil, nil, nil, { { 1, 601, "Thistle Boar", 8 }, { 3, 603, "Grell Earring", 6 } } }
+  end
+  local function load(code)
+    -- no state: fake.setState would replace the real snapshot
+    local opts = { state = false, chardb = { settings = { guide = false } }, patch = patch }
+    if code then opts.globals = { GetLocale = function() return code end } end
+    local ns = ui.load(opts)
+    return ns
+  end
+  local function api(live)
+    return fakeApi({
+      logEntries = function() return { [9301] = { complete = false }, [966] = { complete = false } } end,
+      objectives = function(id) return live[id] end,
+    })
+  end
+  -- the client lists Grell first: the name finds each one
+  local LIVE = { [9301] = {
+    { text = "Grell slain: 6/6", type = "monster", finished = true, numFulfilled = 6, numRequired = 6 },
+    { text = "Thistle Boar slain: 3/8", type = "monster", finished = false, numFulfilled = 3, numRequired = 8 },
+  } }
+
+  it("keys each objective by the data's index", function()
+    local ns = load()
+    local s = ns.Adapter.snapshot(api(LIVE), ns.db, ns.chardb, ns.Advisor.db)
+    assert.same({ [1] = { have = 3, need = 8, finished = false }, [2] = { have = 6, need = 6, finished = true } },
+      s.log[9301].objectives)
+    assert.is_false(s.log[9301].complete)
+    -- 966's live list is unknown: no per-objective progress, the whole-quest rule
+    assert.is_nil(s.log[966].objectives)
+  end)
+
+  -- Minor 7: off enUS a position match decides the route only when its live type is unique
+  -- in the list; a name match always does. (The task box and tooltips keep the fallback.)
+  it("off enUS an unknown name is found by its position when its type is unique in the list", function()
+    local ns = load("deDE")
+    local live = { [9302] = {
+      { text = "Distelwildschwein getötet: 8/8", type = "monster", finished = true, numFulfilled = 8, numRequired = 8 },
+      { text = "Grellohrring: 2/6", type = "item", finished = false, numFulfilled = 2, numRequired = 6 },
+    } }
+    local a = api(live)
+    a.logEntries = function() return { [9302] = { complete = false } } end
+    local s = ns.Adapter.snapshot(a, ns.db, ns.chardb, ns.Advisor.db)
+    assert.same({ [1] = { have = 8, need = 8, finished = true }, [2] = { have = 2, need = 6, finished = false } },
+      s.log[9302].objectives)
+  end)
+
+  it("off enUS a position match of a type listed twice decides nothing", function()
+    local ns = load("deDE")
+    local live = { [9301] = {
+      { text = "Distelwildschwein getötet: 8/8", type = "monster", finished = true, numFulfilled = 8, numRequired = 8 },
+      { text = "Knurrer getötet: 2/6", type = "monster", finished = false, numFulfilled = 2, numRequired = 6 },
+    } }
+    local s = ns.Adapter.snapshot(api(live), ns.db, ns.chardb, ns.Advisor.db)
+    assert.is_nil(s.log[9301].objectives)
+    -- the display fallback still finds it
+    local q = ns.Advisor.db:quest(9301)
+    assert.same({ have = 8, need = 8, done = true },
+      ns.UI.QuestInfo.liveProgress(live[9301], q.objectives[1].name, nil, q.objectives[1], q.objectives))
+  end)
+
+  it("is fail-soft: no objectives API, no quest data, a failing API or no matcher", function()
+    local ns = load()
+    local s = ns.Adapter.snapshot(fakeApi({ logEntries = function() return { [9301] = { complete = false } } end }),
+      ns.db, ns.chardb, ns.Advisor.db)
+    assert.same({ complete = false }, s.log[9301])
+    s = ns.Adapter.snapshot(api(LIVE), ns.db, ns.chardb, nil)
+    assert.same({ complete = false }, s.log[9301])
+    local broken = api(LIVE)
+    broken.objectives = function() error("boom") end
+    s = ns.Adapter.snapshot(broken, ns.db, ns.chardb, ns.Advisor.db)
+    assert.same({ complete = false }, s.log[9301])
+    ns.UI.QuestInfo = nil
+    s = ns.Adapter.snapshot(api(LIVE), ns.db, ns.chardb, ns.Advisor.db)
+    assert.same({ complete = false }, s.log[9301])
+  end)
+
+  it("the advisor's snapshot carries it", function()
+    local ns, env, fake = ui.load({ state = false, chardb = { settings = { guide = false } }, patch = patch })
+    ns.Advisor.api = api(LIVE)
+    ns.Advisor.compute()
+    assert.is_true(ns.Advisor.last.state.log[9301].objectives[2].finished)
+  end)
+
+  it("realApi.objectives reads C_QuestLog.GetQuestObjectives, fail-soft", function()
+    local ns = addon.load(FILES, { C_QuestLog = { GetQuestObjectives = function(id) return LIVE[id] end } })
+    assert.equal(LIVE[9301], ns.Adapter.realApi().objectives(9301))
+    assert.is_nil(ns.Adapter.realApi().objectives(1))
+    ns = addon.load(FILES, { C_QuestLog = {} })
+    assert.is_nil(ns.Adapter.realApi().objectives(9301))
   end)
 end)

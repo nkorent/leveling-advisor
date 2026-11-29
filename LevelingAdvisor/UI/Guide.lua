@@ -15,8 +15,21 @@ local _, ns = ...; ns.UI = ns.UI or {}; ns.UI.Guide = ns.UI.Guide or {}
 --   * Off removes its own waypoint and gives the game's waypoint pin back
 --     (MapPins.releaseOurs); a pause keeps the current waypoint as it is.
 --   * While it runs it asks the advisor for a result (which the book only
---     computes while it is open) when the target's quest action is done, on a
+--     computes while it is open) when the target's action is done, on a
 --     level up, at login and on resume, so it moves on with the book closed.
+--   * It also follows progress: an objective count change (the log's light
+--     snapshot, read once per burst of QUEST_LOG_UPDATE), QUEST_ACCEPTED, QUEST_TURNED_IN,
+--     QUEST_REMOVED and ZONE_CHANGED_NEW_AREA ask for a result at most once per
+--     PROGRESS_ASK_S (progress inside the window asks once when it ends), and
+--     that result re-plans the top zone from where the player stands
+--     (Advisor.progressed), so the next step is the best one from here.
+--   * The book's "Your route" is the same plan, so progress is followed
+--     while the book is open too, with the guide off or paused: the list re-plans as the
+--     guide would (the same rate limit; the route's first stop is kept as the guide's target
+--     is). Opening the book while the guide is not running counts as progress (nothing
+--     followed it while the book was closed). Turned on or resumed with the book open, the
+--     guide keeps the list's first stop. The guide's own asks (its target done, level up,
+--     login) stay the guide's.
 --   * A waypoint the player reached (the game clears it on arrival) is not set
 --     again for the same target, not even after a /reload.
 -- On/off is the per-character setting "guide" (Core/Settings.lua keeps it in
@@ -29,6 +42,9 @@ local call = ns.Util.call
 local L, Locale = ns.L, ns.Locale
 
 Guide.MAX_ASKS = 2 -- results asked for one target, so a disagreement never loops
+Guide.PROGRESS_ASK_S = 2 -- at most one progress-driven result (and re-plan) per this many seconds
+local PROGRESS_EARLY_S = 0.05 -- a window timer firing this much early has still ended it
+local LOG_READ_S = 0.25 -- a burst of QUEST_LOG_UPDATE is read once, this long after its first
 -- Seconds after these events in which SUPER_TRACKING_CHANGED is the game's own
 -- auto-tracking, not the player's choice.
 Guide.AUTO_TRACK_S = { QUEST_ACCEPTED = 2, QUEST_TURNED_IN = 2, QUEST_REMOVED = 2, PLAYER_ENTERING_WORLD = 5 }
@@ -42,14 +58,21 @@ local asked = 0 -- results asked for that target
 local pending, pendingForce = false, false -- an update waiting for the end of combat
 local failed = false -- the last set did not take (shown by /advisor debug)
 local autoTrackUntil -- GetTime() up to which a super-tracked quest is the game's doing
+local logShot -- the light snapshot of the quest log seen last (nil: none yet)
+local lastProgressAsk -- GetTime() of the last progress-driven ask
+local progressWaiting = false -- progress seen inside the window: one ask when it ends
+local timerRearmed = false -- the window's timer fired early and was set once more
+local logReadPending = false -- a read of the log is on its way (onQuestLog)
 
 local inCombat = ns.Util.inCombat
 
+-- No baseline of the log and no progress waiting: the next read of the log is the baseline.
+local function dropBaseline()
+  logShot, progressWaiting, timerRearmed = nil, false, false
+end
+
 local function notify(reason)
-  for i = 1, #listeners do
-    local ok, err = pcall(listeners[i], reason)
-    if not ok then geterrorhandler()(err) end
-  end
+  for i = 1, #listeners do ns.Util.safe(listeners[i], reason) end
 end
 
 -- fn(reason): reason is "enabled" (on or off), "paused" (paused or resumed) or
@@ -77,6 +100,13 @@ function Guide.paused()
 end
 
 local function active() return Guide.enabled() and not Guide.paused() end
+
+local function bookShown() return ns.Util.call(ns.Advisor.isShown) == true end
+
+-- Progress is followed (and re-plans the top zone) while the guide runs or the book is open.
+local function following()
+  return active() or bookShown()
+end
 
 -- The waypoint the guide set last ({ mapID, x, y }, 0-100), kept across reloads.
 local function spot()
@@ -110,6 +140,7 @@ local function setPaused(on, why)
   s.why = on and why or nil
   if on then
     pending, pendingForce = false, false
+    dropBaseline()
     setSpot(nil)
     ns.Util.say(Locale.format("guide paused — click %s to continue.", L["Resume guide"]))
   end
@@ -119,56 +150,55 @@ end
 ---------------------------------------------------------------------------
 -- The target.
 ---------------------------------------------------------------------------
-local function hasPoint(p)
-  return type(p) == "table" and p.mapID ~= nil and type(p.x) == "number" and type(p.y) == "number"
+local hasPoint = ns.UI.QuestInfo.hasPoint
+
+-- The actions of a plan step that are neither done nor ruled out (Model.openActions, the
+-- book's own rule), in order; the step's first action when none is.
+local function openActions(step, state, db)
+  local out = ns.UI.Model.openActions(step, state, db)
+  local first = type(step) == "table" and type(step.actions) == "table" and step.actions[1]
+  if #out == 0 and first then out[1] = { first[1], first[2], first[3] } end
+  return out
 end
 
--- The first action of a plan step that is neither done nor ruled out.
-local function firstOpen(step, state, db)
-  local A = ns.Advisor
-  local actions = type(step) == "table" and step.actions or {}
-  for _, a in ipairs(actions) do
-    if not A.actionDone(a[1], a[2], state) and not A.questDropped(db, a[1], state) then
-      return a[1], a[2]
-    end
-  end
-  if actions[1] then return actions[1][1], actions[1][2] end
-end
-
-local function findTarget()
+-- cached: read the plan made already, never make one (Advisor.cachedPlan).
+local function findTarget(cached)
   local A = ns.Advisor
   local last = A and A.last
-  local zones = last and type(last.rec) == "table" and last.rec.zones
-  local top = type(zones) == "table" and zones[1]
-  if not (type(top) == "table" and top.mapID ~= nil) then return nil end
-  local plan = A.plan(top.mapID)
+  local top = last and ns.UI.Model.topZone(last.rec)
+  if not top then return nil end
+  local plan
+  if cached then plan = A.cachedPlan(top.mapID) else plan = A.plan(top.mapID) end
   local route = ns.UI.Model.route(plan, last.state, A.db)
   local i = route and route.current
   local step = i and route.steps[i]
   if not (step and hasPoint(step.place)) then return nil end
-  local questID, kind = firstOpen(plan.steps[i], last.state, A.db)
+  local open = openActions(plan.steps[i], last.state, A.db)
+  local first = open[1] or {}
+  local questID, kind, index = first[1], first[2], first[3]
   local label
   for _, q in ipairs(step.quests or {}) do
     if q.questID == questID then label = q.name end
   end
   return { mapID = step.place.mapID, x = step.place.x, y = step.place.y,
-    questID = questID, kind = kind, label = label or step.title }
+    questID = questID, kind = kind, objectiveIndex = index, label = label or step.title, actions = open }
 end
 
--- The next step of the top zone's route: { mapID, x, y, questID, kind, label }
--- (kind "pickup" | "objective" | "turnin"), or nil when there is none.
+-- The next step of the top zone's route: { mapID, x, y, questID, kind, objectiveIndex,
+-- label, actions } (kind "pickup" | "objective" | "turnin"; objectiveIndex the objective's
+-- index for an objective whose point names one, else nil; actions every open action of the
+-- step, the target's first), or nil when there is none.
 function Guide.target()
-  local ok, t = pcall(findTarget)
-  if not ok then
-    geterrorhandler()(t)
-    return nil
-  end
-  return t
+  return (ns.Util.safe(findTarget, false))
 end
 
+-- The objective index is part of the target: objective 2 at objective 1's place is a new
+-- target (its waypoint task changes).
 local function keyOf(t)
   if not t then return nil end
-  return string.format("%s|%.1f|%.1f|%s|%s", tostring(t.mapID), t.x, t.y, tostring(t.questID), tostring(t.kind))
+  local key = string.format("%s|%.1f|%.1f|%s|%s", tostring(t.mapID), t.x, t.y, tostring(t.questID), tostring(t.kind))
+  if t.objectiveIndex ~= nil then key = key .. "|" .. tostring(t.objectiveIndex) end
+  return key
 end
 
 ---------------------------------------------------------------------------
@@ -197,13 +227,17 @@ local function taken(t)
 end
 
 local placing = false -- inside place(): its own super-tracking is no player choice
+local progressAsk, keepNow -- defined with the progress wiring below
 
 local function place(t)
   local previous = spot()
   -- before the call: the client may report the new waypoint from inside it
   setSpot(t)
+  -- the task: every open action of the step (the box shows what is left there), the
+  -- target's first; objectiveIndex puts the target's objective first in the box
   local entry = { mapID = t.mapID, x = t.x, y = t.y, quests = { { id = t.questID, name = t.label } },
-    task = t.questID and t.kind and { actions = { { t.questID, t.kind } } } or nil }
+    task = t.questID and t.kind and { actions = t.actions or { { t.questID, t.kind, t.objectiveIndex } },
+      objectiveIndex = t.objectiveIndex } or nil }
   placing = true
   local ok, set = pcall(ns.MapPins.setWaypoint, entry, { quiet = true })
   placing = false
@@ -251,23 +285,30 @@ end
 -- A result even while the book is closed (the scheduler's "open" request).
 -- Returns true when this ask armed the scheduler (or, in combat, queued the
 -- compute for the end of the fight); false when a compute was already on its
--- way or queued (this ask joins it) or there is no scheduler.
+-- way or queued (this ask joins it) or there is no scheduler. A queued compute
+-- counts as joined only when it is sure to run after the fight (`pendingForce`, set by
+-- an "open" or "zone" request in combat): the advisor's own quest request in a fight
+-- queues one only for an open book or map. The combat check keeps a flag left over
+-- after a fight from swallowing an ask (today the scheduler's onCombatEnd always clears it).
 local function askResult()
   local s = ns.Advisor and ns.Advisor.scheduler
   if not s then return false end
-  local joined = s.armed == true or (s.pending == true and inCombat())
+  local joined = s.armed == true or (s.pendingForce == true and inCombat())
   pcall(s.request, s, "open")
   return not joined
 end
 
 -- Sets the current target at once, and asks for a fresh result: the last one
 -- may be older than the quest log (the book computes only while it is open),
--- and the new result moves the waypoint on from a step done since.
+-- and the new result re-plans the top zone from where the player is now and moves
+-- the waypoint on from a step done since. With the book open its list is fresh (progress is
+-- followed while it is open), so that target, the list's first stop, is kept unless another
+-- is clearly better; with the book closed nothing is kept.
 local function resume()
   setPaused(false)
   lastKey = nil
   local status, t = update(true)
-  askResult()
+  progressAsk(bookShown() and keepNow() or nil)
   return status, t
 end
 
@@ -309,7 +350,7 @@ function Guide.describe()
   end
   local t = Guide.target()
   if not t then return L["Guide: on — no next step right now."] end
-  local zone = ns.UI.QuestInfo.zoneName(ns.Advisor.db, t.mapID) or Locale.format("map %s", tostring(t.mapID))
+  local zone = ns.Util.zoneName(ns.Advisor.db, t.mapID) or Locale.format("map %s", tostring(t.mapID))
   return Locale.format("Guide: on — next: %s (%s), %s %s.", tostring(t.label),
     WHAT[t.kind] or tostring(t.kind), zone, ns.UI.Style.coords(t.x, t.y))
 end
@@ -381,6 +422,7 @@ end
 local function stop()
   pending, pendingForce = false, false
   lastKey, failed, current, asked = nil, false, nil, 0
+  dropBaseline()
   local p = spot()
   if p and ns.MapPins.isWaypointAt(p) and type(C_Map) == "table"
       and type(C_Map.ClearUserWaypoint) == "function" and pcall(C_Map.ClearUserWaypoint) then
@@ -389,20 +431,167 @@ local function stop()
   ns.MapPins.releaseOurs()
 end
 
--- Whether the target's quest action looks done in the live quest log.
+-- Whether the target's action looks done in the live quest log (an objective: that objective).
 local function liveDone(t)
-  return ns.Advisor.liveActionDone(t.questID, t.kind)
+  return ns.Advisor.liveActionDone(t.questID, t.kind, t.objectiveIndex)
 end
 
--- An ask counts towards MAX_ASKS only when it armed the scheduler (or queued the
--- compute in combat): a burst of QUEST_LOG_UPDATE in one debounce window, or in
--- one fight, is one compute, so one ask.
-local function onQuestLog()
-  if not (active() and current) or asked >= Guide.MAX_ASKS then return end
+-- A light snapshot of the quest log: each quest's ID, whether it is complete and its
+-- objective counts, as one string in quest ID order (the log listing its quests in another
+-- order is no progress); nil without C_QuestLog. Without GetQuestObjectives it still sees
+-- quests come, go and complete. Its two work tables are kept from one read to the next.
+local ids, parts = {}, {}
+
+local function logSnapshot()
+  local Q = C_QuestLog
+  if type(Q) ~= "table" or type(Q.GetNumQuestLogEntries) ~= "function" or type(Q.GetInfo) ~= "function" then
+    return nil
+  end
+  local n = call(Q.GetNumQuestLogEntries)
+  if type(n) ~= "number" then return nil end
+  for i = #ids, 1, -1 do ids[i] = nil end
+  for id in pairs(parts) do parts[id] = nil end
+  for i = 1, n do
+    local info = call(Q.GetInfo, i)
+    local id = type(info) == "table" and not info.isHeader and not info.isHidden and info.questID
+    if type(id) == "number" and not parts[id] then
+      local part = tostring(id) .. (call(Q.IsComplete, id) == true and "c" or "")
+      local objectives = call(Q.GetQuestObjectives, id)
+      if type(objectives) == "table" then
+        for _, o in ipairs(objectives) do
+          if type(o) == "table" then
+            part = part .. ":" .. tostring(o.numFulfilled) .. (o.finished and "f" or "")
+          end
+        end
+      end
+      ids[#ids + 1] = id
+      parts[id] = part
+    end
+  end
+  table.sort(ids)
+  for i, id in ipairs(ids) do ids[i] = parts[id] end
+  return table.concat(ids, ";")
+end
+
+-- A progress-driven ask: the result re-plans the top zone from the player's position,
+-- keeping the current target as the first stop unless another is clearly better (`keep`;
+-- Resume passes none). The log seen now is the baseline: the log update that follows an
+-- accept or a turn-in is no second progress. shot (optional): the log as readLog has just read
+-- it (a snapshot string), so it is not read again; anything else (a timer's or an event's
+-- argument, passed on by the callers below) is no read.
+function progressAsk(keep, shot)
+  progressWaiting, timerRearmed = false, false
+  lastProgressAsk = now()
+  logShot = type(shot) == "string" and shot or logSnapshot()
+  call(ns.Advisor.progressed, keep)
+  askResult()
+end
+
+-- The current target, for the re-plan to keep.
+local function keepOf(t)
+  if not t then return nil end
+  return { questID = t.questID, kind = t.kind, objectiveIndex = t.objectiveIndex }
+end
+
+-- What a progress re-plan keeps first: the guide's target while it runs, else the route's
+-- current first stop as the book shows it (the plan made already; none is made for it).
+function keepNow()
+  if active() then return keepOf(current) end
+  return keepOf(ns.Util.safe(findTarget, true))
+end
+
+-- Calls fn in `wait` seconds; returns whether the timer was set (not without C_Timer).
+local function armTimer(wait, fn)
+  local T = type(C_Timer) == "table" and C_Timer or nil
+  return T ~= nil and type(T.After) == "function" and pcall(T.After, wait, fn)
+end
+
+-- Progress inside the last window asks once the window has ended: the window's timer (a
+-- timer firing up to PROGRESS_EARLY_S early counts; far earlier it is set once more), or
+-- the next read of the log should no timer run (shot: that read).
+local function progressDue(shot)
+  if not (progressWaiting and following()) then return end
+  local t = now()
+  if t and lastProgressAsk then
+    local left = lastProgressAsk + Guide.PROGRESS_ASK_S - t
+    if left > PROGRESS_EARLY_S then
+      if not timerRearmed then
+        timerRearmed = true
+        armTimer(left, progressDue)
+      end
+      return
+    end
+  end
+  progressAsk(keepNow(), shot)
+end
+
+-- Progress seen: ask at once, or once the window of the last progress ask ends. Without
+-- GetTime there is no window (the scheduler's debounce still joins a burst). shot: the log as
+-- readLog has just read it (progressAsk).
+local function onProgress(shot)
+  if not following() then return end
+  local t = now()
+  if not (t and lastProgressAsk) or t - lastProgressAsk >= Guide.PROGRESS_ASK_S then
+    progressAsk(keepNow(), shot)
+    return
+  end
+  if progressWaiting then return end
+  progressWaiting, timerRearmed = true, false
+  armTimer(lastProgressAsk + Guide.PROGRESS_ASK_S - t, progressDue)
+end
+
+-- The book opened while the guide is not running: nothing followed the progress (or the walk)
+-- made while it was closed, so the open counts as progress: one re-plan from where the player
+-- is, rate-limited like any. The running guide followed all along.
+local function onBookShown()
+  if active() then return end
+  onProgress()
+end
+
+-- One read of the log for a burst of QUEST_LOG_UPDATE: progress against the last read,
+-- and the target's done-check. An ask counts towards MAX_ASKS only when it armed the
+-- scheduler (or queued the compute in combat): a burst of QUEST_LOG_UPDATE in one debounce
+-- window, or in one fight, is one compute, so one ask. The progress asks have their own limit.
+-- While nothing follows progress (the guide not running, the book closed) there is no
+-- baseline and nothing waits: the next baseline is taken once something follows again.
+local function readLog()
+  logReadPending = false
+  if not following() then
+    dropBaseline()
+    return
+  end
+  local shot = logSnapshot()
+  if shot ~= nil and logShot ~= nil and shot ~= logShot then
+    onProgress(shot)
+  else
+    progressDue(shot)
+  end
+  logShot = shot
+  if not active() or not current or asked >= Guide.MAX_ASKS then return end
   if liveDone(current) and askResult() then asked = asked + 1 end
 end
 
-ns.Advisor.onUpdate(function() update(false) end)
+-- QUEST_LOG_UPDATE comes in bursts: the log is read once, LOG_READ_S after the first (at
+-- once without C_Timer).
+local function onQuestLog()
+  if not following() then
+    dropBaseline()
+    return
+  end
+  if logReadPending then return end
+  logReadPending = true
+  if not armTimer(LOG_READ_S, readLog) then readLog() end
+end
+
+-- A result: a progress-driven one has seen the progress waiting for the window's end (the
+-- log moved before it was computed), and the log it saw is the new baseline.
+ns.Advisor.onUpdate(function(_, last)
+  if following() then
+    if type(last) == "table" and last.progressed then progressWaiting = false end
+    logShot = logSnapshot()
+  end
+  update(false)
+end)
 
 ns.Settings.onChange(function(key, value)
   if key ~= "guide" then return end
@@ -414,12 +603,20 @@ ns.Settings.onChange(function(key, value)
   notify("enabled")
 end)
 
+-- The book's OnShow, after the window's own (which marks it shown and asks for a result).
+if type(ns.UI.onBuild) == "function" then
+  ns.UI.onBuild(function(f) ns.Util.method(f, "HookScript", "OnShow", onBookShown) end)
+end
+
 ns.Events.on("USER_WAYPOINT_UPDATED", onWaypointUpdated)
 ns.Events.on("SUPER_TRACKING_CHANGED", onSuperTracking)
 for event, seconds in pairs(Guide.AUTO_TRACK_S) do
   ns.Events.on(event, function() autoTracking(seconds) end)
 end
 ns.Events.on("QUEST_LOG_UPDATE", onQuestLog)
+for _, event in ipairs({ "QUEST_ACCEPTED", "QUEST_TURNED_IN", "QUEST_REMOVED", "ZONE_CHANGED_NEW_AREA" }) do
+  ns.Events.on(event, onProgress)
+end
 ns.Events.on("PLAYER_LEVEL_UP", function()
   if active() then askResult() end
 end)

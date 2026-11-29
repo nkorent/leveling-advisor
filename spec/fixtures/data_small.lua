@@ -119,7 +119,8 @@ ns.Data.continents = {
 ns.Data.dungeons = {
   BFD = { name = "Blackfathom Deeps", entrance = { 1440, 14.0, 14.0 }, minLevel = 22, maxLevel = 28,
     groupSize = 5, faction = 3, live = true, quests = { 1199, 1275, 6563, 6922 } },
-  WC = { name = "Wailing Caverns", entrance = { 1440, 90.0, 60.0 }, minLevel = 17, maxLevel = 24,
+  -- the real range (15-24): Best at 19, so at 22 it ties BFD (Best at 25) on the level fit
+  WC = { name = "Wailing Caverns", entrance = { 1440, 90.0, 60.0 }, minLevel = 15, maxLevel = 24,
     groupSize = 5, faction = 3, live = true, quests = { 1486 } },
 }
 

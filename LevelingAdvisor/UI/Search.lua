@@ -5,7 +5,7 @@ local Style, List, QuestInfo, QuestRow, QuestDetail = UI.Style, UI.List, UI.Ques
 local method = ns.Util.method
 local L, Locale = ns.L, ns.Locale
 
--- Quest search (spec 5.10): a box in the book's title strip; the matches fill
+-- Quest search: a box in the book's title strip; the matches fill
 -- the left page, the picked quest's detail the right.
 Search.LIMIT = 50
 local HINT = L["Type at least 2 letters."]
@@ -127,8 +127,8 @@ local function initRow(frame, e)
   local zone = e.zone
   QuestRow.render(frame, e.row, {
     selected = UI.current() and UI.current().questID == e.row.questID,
-    sub = zone and (zone .. " · " .. (e.row.short or "")) or e.row.short,
-    onClick = function(row) UI.select(row.questID) end,
+    sub = zone and (zone .. Style.SEP .. (e.row.short or "")) or e.row.short,
+    onClick = QuestRow.selectRow,
   })
 end
 
@@ -166,7 +166,7 @@ local function update(v, ctx)
     local elements = {}
     for i, row in ipairs(rows) do
       local q = method(ctx.db, "quest", row.questID)
-      elements[i] = { kind = "quest", row = row, height = QuestRow.HEIGHT,
+      elements[i] = { kind = "quest", row = row, height = QuestRow.height(),
         zone = type(q) == "table" and QuestInfo.zoneName(ctx.db, q.zone) or nil }
     end
     view.list:set(elements, "search:" .. query:lower())

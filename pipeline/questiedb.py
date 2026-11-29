@@ -6,6 +6,7 @@ Questie's entity data since Questie v12. Its Forever flavor is read here: the ra
 the order docs/forever.md gives (a later layer overrides an earlier one):
 
   legacy           src/corrections/Forever/legacy/classic{Quest,NPC,Object,Item}Fixes.lua   Load()
+  legacy-reputation src/corrections/Forever/legacy/classicQuestReputationFixes.lua          Load()
   generated        src/corrections/Forever/generated/foreverBase{Quest,Npc,Object,Item}.lua
   traces           src/corrections/Forever/traces/forever{Quest,Npc,Object,Item}Traces.lua
   relation-traces  src/corrections/Forever/traces/foreverQuestRelationTraces.lua
@@ -15,7 +16,10 @@ then the Dynamic Corrections (legacy LoadFactionFixes, then LoadDynamic) evaluat
 Alliance and once for Horde, the Questie master quest blacklist evaluated for a Forever client,
 areaId -> uiMapID for NPC and object spawns, and the quest XP support tables. Items are read for
 their name and drop sources only (npcDrops, objectDrops: the "where it drops" of an item objective,
-Contract A field 26). The quest reputation and item-start providers are not read (not output fields).
+Contract A field 26). The legacy quest reputation provider (classicQuestReputationFixes.lua) is read
+as its own layer after the legacy fixes, for reputationReward only (the reward faction ids, Contract A
+field 16): a row of it for a quest that does not exist is ignored (counted, never created, skipped or
+a quest problem). The item-start provider is not read (no output field).
 A data file's key table may lack only trailing keys of its meta (the item data predates teachesSpell).
 
 Only data, correction, enum and support files are evaluated, never QuestieDB's or Questie's code
@@ -58,9 +62,10 @@ from pathlib import Path
 
 import lupa
 
-from pipeline.questie import (_PROXY, _apply_blacklist, _blank, _eval_table, _extract_data_string,
-                              _extract_table, _fix_fields, _friendly, _new_sandbox, _read_keys,
-                              _union_conflict)
+from pipeline.common import is_number
+from pipeline.questie import (PROXY, apply_blacklist, blank, eval_table, extract_data_string,
+                              extract_table, fix_fields, friendly, new_sandbox, read_keys,
+                              union_conflict)
 
 DATATYPES = ("Quest", "Npc", "Object", "Item")
 # datatype: (raw data file, its key table, its data string)
@@ -79,6 +84,8 @@ STATIC_LAYERS = (
                 "Npc": (f"{_F}/legacy/classicNPCFixes.lua", "QuestieNPCFixes"),
                 "Object": (f"{_F}/legacy/classicObjectFixes.lua", "QuestieObjectFixes"),
                 "Item": (f"{_F}/legacy/classicItemFixes.lua", "QuestieItemFixes")}),
+    ("legacy-reputation", {"Quest": (f"{_F}/legacy/classicQuestReputationFixes.lua",
+                                     "QuestieClassicQuestReputationFixes")}),
     ("generated", {"Quest": (f"{_F}/generated/foreverBaseQuest.lua", "ForeverBaseQuest"),
                    "Npc": (f"{_F}/generated/foreverBaseNpc.lua", "ForeverBaseNpc"),
                    "Object": (f"{_F}/generated/foreverBaseObject.lua", "ForeverBaseObject"),
@@ -94,6 +101,9 @@ STATIC_LAYERS = (
                   "Item": (f"{_F}/foreverItemFixes.lua", "ForeverItemFixes")}),
 )
 FOREVER_LAYERS = frozenset({"generated", "traces", "relation-traces", "authored"})
+# Layers that only add a field to existing entities: a row for a missing id is ignored ("ignored" in the
+# layer counts), never created, skipped or a quest problem (the reputation rows list quests Forever lacks).
+NO_NEW_ENTRIES = frozenset({"legacy-reputation"})
 # Dynamic providers in application order: (static layer whose module defines it, function).
 DYNAMIC_PROVIDERS = (("legacy", "LoadFactionFixes"), ("authored", "LoadDynamic"))
 ENUM_DIR = "src/corrections/enum"
@@ -112,14 +122,16 @@ FIELDS = {
               "parentQuest", "requiredSpell", "availableUntilCompleted", "availableStartingWith", "requiredRanks",
               "disabledByQuest",
               # reported only (merge report "next_quest_in_chain"), never gating
-              "nextQuestInChain"),
+              "nextQuestInChain",
+              # the reward factions (merge.faction_ids: Contract A field 16), never gating
+              "reputationReward"),
     "Npc": ("name", "minLevel", "spawns", "friendlyToFaction"),
     "Object": ("name", "spawns"),
     "Item": ("name", "npcDrops", "objectDrops"),     # an item objective's name and sources
 }
 UNIONABLE = ("startedBy", "finishedBy")
 # Quest fields the merge does not gate on: a faction disagreement there just keeps the static value.
-NOT_GATING = frozenset({"name", "objectives", "sourceItemId", "nextQuestInChain"})
+NOT_GATING = frozenset({"name", "objectives", "sourceItemId", "nextQuestInChain", "reputationReward"})
 # Where a field value came from: the Era raw data and the legacy (Classic) fixes are Era-origin; every
 # Forever layer is not. Only an Era-origin race mask 77/178/255 means "the whole faction" (merge._race).
 ERA_ORIGINS = frozenset({"raw", "legacy", "dynamic-legacy"})
@@ -134,7 +146,7 @@ _FLAVOR_CONSTANTS = frozenset({"classKeys", "npcFlags"})   # never read from the
 class QuestieDBData:
     """Result of load_questiedb().
 
-    quests: {id: dict} with pipeline.questie._blank's fields (race_mask keeps Forever bits),
+    quests: {id: dict} with pipeline.questie.blank's fields (race_mask keeps Forever bits),
     plus "new_in_forever": created by a Forever layer (generated, traces, authored), not Era data,
     and "faction_fixes": None, or {"Alliance": {field: value}, "Horde": {field: value}} for the
     gating fields whose Dynamic Corrections differ by faction (output field names).
@@ -174,7 +186,7 @@ class _Bad(Exception):
 # ---------------------------------------------------------------- Lua values -> Python trees
 
 def _tree(v, isproxy=None):
-    """Lua value -> Python: tables become dicts (keys kept), integral floats ints, proxies _PROXY."""
+    """Lua value -> Python: tables become dicts (keys kept), integral floats ints, proxies PROXY."""
     if v is None or isinstance(v, (str, bool)):
         return v
     if isinstance(v, float):
@@ -182,7 +194,7 @@ def _tree(v, isproxy=None):
     if isinstance(v, int):
         return v
     if lupa.lua_type(v) != "table" or (isproxy is not None and isproxy(v)):
-        return _PROXY
+        return PROXY
     out = {}
     for k, x in v.items():
         if isinstance(k, float) and k.is_integer():
@@ -192,16 +204,12 @@ def _tree(v, isproxy=None):
 
 
 def _has_proxy(t) -> bool:
-    if t is _PROXY:
+    if t is PROXY:
         return True
     return isinstance(t, dict) and any(_has_proxy(x) for x in t.values())
 
 
 # ---------------------------------------------------------------- canonical shapes
-
-def _num(v) -> bool:
-    return isinstance(v, (int, float)) and not isinstance(v, bool)
-
 
 def _freeze(t):
     """Positional table -> tuple (nil holes as None), recursively."""
@@ -234,7 +242,7 @@ def _id_list(t, strict: bool) -> list[int]:
 def _coordinate(row) -> tuple:
     """Spawn tuple as QuestieDB reads it: phase 0 (or none) omitted, (-1, -1) kept as is."""
     tup = _freeze(row) if isinstance(row, dict) else None
-    if not tup or len(tup) < 2 or len(tup) > 3 or not _num(tup[0]) or not _num(tup[1]):
+    if not tup or len(tup) < 2 or len(tup) > 3 or not is_number(tup[0]) or not is_number(tup[1]):
         raise _Bad("malformed coordinate")
     if len(tup) == 3 and tup[2] not in (None, 0):
         return tup[0], tup[1], tup[2]
@@ -266,7 +274,7 @@ def _shape(shape: str | None, t, strict: bool):
         return _id_list(t, strict) or None
     if shape == "pair":
         tup = _freeze(t) if isinstance(t, dict) else None
-        if tup is None or len(tup) > 2 or any(v is not None and not _num(v) for v in tup):
+        if tup is None or len(tup) > 2 or any(v is not None and not is_number(v) for v in tup):
             raise _Bad("malformed pair")
         return None if tup in ((), (0, 0)) else tup      # {0, 0} reads back as nil
     if shape == "questgivers":
@@ -290,11 +298,11 @@ def _shape(shape: str | None, t, strict: bool):
                 if rows:
                     out[g] = rows
         return out or None
-    if shape == "pairs":       # {{a, b}, ...} (requiredRanks): a list of numeric pairs
+    if shape in ("pairs", "reputationpairs"):   # {{a, b}, ...} (requiredRanks, reputationReward)
         out = []
         for row in _items(t, strict):
             pair = _freeze(row) if isinstance(row, dict) else None
-            if pair is None or len(pair) != 2 or not all(_num(v) for v in pair):
+            if pair is None or len(pair) != 2 or not all(is_number(v) for v in pair):
                 raise _Bad("malformed pair in a pair list")
             out.append(pair)
         return out or None
@@ -322,7 +330,7 @@ def _replacement(ftype: str, shape: str | None, t):
         return _shape(shape, t, strict=False)
     if isinstance(t, dict):
         raise _Bad("a non-empty table on a scalar field")
-    if (ftype == "number" and not _num(t)) or (ftype == "string" and not isinstance(t, str)):
+    if (ftype == "number" and not is_number(t)) or (ftype == "string" and not isinstance(t, str)):
         raise _Bad(f"expected a {ftype}")
     return t
 
@@ -429,7 +437,7 @@ class _Meta:
 
 
 def _lua_dict(text: str, name: str) -> dict:
-    return _tree(_eval_table("return " + text, name))
+    return _tree(eval_table("return " + text, name))
 
 
 def _read_meta(root: Path, dt: str) -> _Meta:
@@ -437,9 +445,9 @@ def _read_meta(root: Path, dt: str) -> _Meta:
     m = re.search(r"\bfieldCount\s*=\s*(\d+)", path.read_text(encoding="utf-8"))
     if not m:
         raise ValueError(f"no fieldCount in {path}")
-    keys = _lua_dict(_extract_table(path, "keys"), "keys")
-    types = _lua_dict(_extract_table(path, "types"), "types")
-    structures = _lua_dict(_extract_table(path, "structures"), "structures")
+    keys = _lua_dict(extract_table(path, "keys"), "keys")
+    types = _lua_dict(extract_table(path, "types"), "types")
+    structures = _lua_dict(extract_table(path, "structures"), "structures")
     meta = _Meta(keys=keys, names={i: n for n, i in keys.items()}, types=types, structures=structures,
                  field_count=int(m.group(1)))
     bad = [n for n, i in keys.items() if not (isinstance(i, int) and 1 <= i <= meta.field_count)
@@ -483,7 +491,7 @@ class _Loader:
     # -- inputs
     def _keys(self, dt: str) -> dict:
         rel, key_table, _data = DATA_FILES[dt]
-        keys = _read_keys(self.root / rel, key_table)
+        keys = read_keys(self.root / rel, key_table)
         meta = self.meta[dt] = _read_meta(self.root, dt)
         # the data's key table may lack only trailing meta keys (fields added after the data was written)
         top = max(keys.values(), default=0)
@@ -496,7 +504,7 @@ class _Loader:
     def _raw(self, dt: str) -> None:
         rel, _keys, data_field = DATA_FILES[dt]
         keys, meta = self._keys(dt), self.meta[dt]
-        data = _eval_table(_extract_data_string(self.root / rel, data_field), data_field)
+        data = eval_table(extract_data_string(self.root / rel, data_field), data_field)
         ents = self.ents[dt]
         for eid, row in data.items():
             if not isinstance(eid, (int, float)) or lupa.lua_type(row) != "table":
@@ -520,7 +528,7 @@ class _Loader:
             self.faction_stated |= set(ents)
 
     def _sandbox(self) -> None:
-        self.lua, self.sb = _new_sandbox(flags=FOREVER_FLAGS, forbidden=FORBIDDEN_GLOBALS, globals_={})
+        self.lua, self.sb = new_sandbox(flags=FOREVER_FLAGS, forbidden=FORBIDDEN_GLOBALS, globals_={})
         lua, sb = self.lua, self.sb
         ns = lua.table_from({"Enum": lua.table()})
         enum_dir = self.root / ENUM_DIR
@@ -590,6 +598,9 @@ class _Loader:
                 counts[key] += 1
 
         meta, ent = self.meta[dt], ents.get(eid)
+        if ent is None and layer in NO_NEW_ENTRIES:
+            count("ignored")
+            return
         if ent is None:
             name = (ops.get("name") or {}).get("set")
             if not isinstance(name, str):
@@ -639,7 +650,8 @@ class _Loader:
                 rel, module = files[dt]
                 mod = modules[(layer, dt)] = (self._module(rel, module), rel)
                 counts = self.stats["layers"][dt][layer] = {
-                    "rows": 0, "fields": 0, "created": 0, "skipped": 0, "unresolved": 0, "rejected": 0}
+                    "rows": 0, "fields": 0, "created": 0, "skipped": 0, "ignored": 0, "unresolved": 0,
+                    "rejected": 0}
                 rows = self._rows(dt, mod[0].Load(mod[0]), layer)
                 counts["rows"] = len(rows)
                 for eid in sorted(rows):
@@ -706,7 +718,7 @@ class _Loader:
                     dyn["faction_dependent"] += 1
                     self.stats["faction_dependent"].append((dt, eid, name))
                     continue
-                union = _union_conflict(name, _parts(va), _parts(vh)) if name in UNIONABLE else None
+                union = union_conflict(name, _parts(va), _parts(vh)) if name in UNIONABLE else None
                 if union is None:
                     dyn["not_applied"] += 1
                     self.stats["dynamic_not_applied"].append((dt, eid, name))
@@ -722,8 +734,8 @@ class _Loader:
     # -- support data
     def _zones(self) -> tuple[dict, dict]:
         path = self.root / ZONES_FILE
-        override = _tree(_eval_table(_extract_data_string(path, "areaIdToUiMapIdOverride"), "override"))
-        base = _tree(_eval_table(_extract_data_string(path, "areaIdToUiMapId"), "areaIdToUiMapId"))
+        override = _tree(eval_table(extract_data_string(path, "areaIdToUiMapIdOverride"), "override"))
+        base = _tree(eval_table(extract_data_string(path, "areaIdToUiMapId"), "areaIdToUiMapId"))
         return override, base
 
     def _spawns(self, dt: str, override: dict, base: dict) -> dict:
@@ -768,9 +780,9 @@ class _Loader:
         bit = int((flags and flags["REPEATABLE"]) or 1)
         out = {}
         for qid in sorted(self.ents["Quest"]):
-            q = _blank(qid)
+            q = blank(qid)
             for name, value in self.ents["Quest"][qid].items():
-                fields, _unresolved = _fix_fields(name, _as_lists(value), bit)
+                fields, _unresolved = fix_fields(name, _as_lists(value), bit)
                 q.update(fields or {})
             q["race_mask_origin"] = _origin(q["race_mask"], self.origins["Quest"].get(qid, {}).get("requiredRaces"))
             q["objectives"] = _objective_rows(self.ents["Quest"][qid].get("objectives"))
@@ -781,7 +793,7 @@ class _Loader:
                 for faction, values in self.faction_fixes[qid].items():
                     out_fields = q["faction_fixes"][faction] = {}
                     for name, value in values.items():
-                        out_fields.update(_fix_fields(name, _as_lists(value), bit)[0] or {})
+                        out_fields.update(fix_fields(name, _as_lists(value), bit)[0] or {})
                     if "requiredRaces" in values:
                         out_fields["race_mask_origin"] = _origin(
                             out_fields.get("race_mask"), self.fix_origins[qid][faction].get("requiredRaces"))
@@ -813,15 +825,15 @@ class _Loader:
             self._sandbox()
             self._dynamic(self._static())
             quests = self._quests()
-            hidden_ids = _apply_blacklist(self.sb, self.blacklist, quests, self.stats)
+            hidden_ids = apply_blacklist(self.sb, self.blacklist, quests, self.stats)
             override, base = self._zones()
             npc_spawns, object_spawns = self._spawns("Npc", override, base), self._spawns("Object", override, base)
             xp = self._xp()
         except lupa.LuaError as e:
             raise ValueError(f"QuestieDB evaluation failed: {e}") from e
         npcs = {nid: {"name": e.get("name") if isinstance(e.get("name"), str) else None,
-                      "friendly": _friendly(e.get("friendlyToFaction")),
-                      "level": int(e["minLevel"]) if _num(e.get("minLevel")) else None,
+                      "friendly": friendly(e.get("friendlyToFaction")),
+                      "level": int(e["minLevel"]) if is_number(e.get("minLevel")) else None,
                       "faction_known": nid in self.faction_stated}
                 for nid, e in sorted(self.ents["Npc"].items())}
         objects = {oid: {"name": e.get("name") if isinstance(e.get("name"), str) else None}
@@ -846,18 +858,18 @@ def _objective_rows(groups) -> list[dict]:
     for g in sorted(groups or {}):
         value = groups[g]
         if g == 4:
-            if value and _num(value[0]):
+            if value and is_number(value[0]):
                 out.append({"group": 4, "id": int(value[0]), "text": None})
             continue
         for row in value:
             text = row[2] if g == 5 and len(row) > 2 else row[1] if g != 5 and len(row) > 1 else None
             text = text if isinstance(text, str) and text.strip() else None
             if g == 5:
-                ids = [i for i in (row[0] or ()) if _num(i)] if isinstance(row[0], tuple) else []
-                base = row[1] if len(row) > 1 and _num(row[1]) else (ids[0] if ids else None)
+                ids = [i for i in (row[0] or ()) if is_number(i)] if isinstance(row[0], tuple) else []
+                base = row[1] if len(row) > 1 and is_number(row[1]) else (ids[0] if ids else None)
                 if base is not None:
                     out.append({"group": 5, "id": int(base), "ids": [int(i) for i in ids], "text": text})
-            elif row and _num(row[0]):
+            elif row and is_number(row[0]):
                 out.append({"group": g, "id": int(row[0]), "text": text})
     return out
 

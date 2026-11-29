@@ -28,40 +28,26 @@ local function disc(parent, size, color, layer)
   return t
 end
 
--- Shift+click marking (UI/Mark.lua; design 2026-11-28 section 2): while the mouse
+-- Shift+click marking (UI/Mark.lua): while the mouse
 -- is over a marker that names an NPC (QuestInfo.markName) and Shift is held, Mark
 -- lays a cover over it; the cover's click targets and marks the NPC and runs the
 -- marker's own click.
-local function markApi()
-  local M = UI.Mark
-  if type(M) == "table" and type(M.shiftEnter) == "function" then return M end
-  return nil
-end
+local markApi = Style.markApi
 
--- The NPC a Shift+click on the marker marks (its name in the client's language), or nil.
-local function markName(point)
-  local M = markApi()
-  if not M then return nil end
+-- The marker's NPC, from one QuestInfo.markName: the name a Shift+click marks (the
+-- client's; nil when it cannot be marked) and the NPC's ID (nil without one).
+local function markTarget(point)
   local name, npcID = QuestInfo.markName(ns.Advisor and ns.Advisor.db, point)
-  if name and M.markable(name, npcID) then return name end
-  return nil
-end
-
--- The marker's NPC, asked for while the mouse is on it: once the name arrives the book
--- refreshes (Names.onChange, UI/Window.lua) and the marker shows it.
-local function prefetch(point)
-  local _, npcID = QuestInfo.markName(ns.Advisor and ns.Advisor.db, point)
-  if npcID ~= nil then ns.Util.prefetchName("npc", npcID) end
-end
-
-local function hideTooltipOf(owner)
-  if type(GameTooltip) == "table" and method(GameTooltip, "GetOwner") == owner then method(GameTooltip, "Hide") end
+  local M = markApi()
+  if not (M and name and M.markable(name, npcID)) then name = nil end
+  return name, npcID
 end
 
 -- The marker's tooltip, owned by owner: the marker, or the cover over it. A
--- markable marker's tooltip ends with the Shift+click line.
+-- markable marker's tooltip ends with the Shift+click line. Returns markTarget's name
+-- and NPC ID (nil, nil without a tooltip).
 local function showTooltip(mm, b, owner)
-  if type(GameTooltip) ~= "table" or not b.point then return end
+  if type(GameTooltip) ~= "table" or not b.point then return nil, nil end
   GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
   if b.point.kind == "objective" then
     local model = mm.model
@@ -72,9 +58,10 @@ local function showTooltip(mm, b, owner)
   else
     GameTooltip:SetText(b.point.label .. " " .. Style.coords(b.point.x, b.point.y), 1, 1, 1)
   end
-  local name = markName(b.point)
+  local name, npcID = markTarget(b.point)
   if name then GameTooltip:AddLine(markApi().tooltipLine(name)) end
   GameTooltip:Show()
+  return name, npcID
 end
 
 local function clickMarker(mm, b)
@@ -88,12 +75,19 @@ local function clickMarker(mm, b)
         task = { actions = { { id, "objective" } },
           objectiveIndex = type(p.objective) == "table" and p.objective.index or nil }
       elseif p.kind == "giver" or p.kind == "turnin" then
-        -- a giver marker is for the pickup; one that is the turn-in too follows the quest
-        local turnin = p.kind == "turnin" or (p.merged and model.complete)
+        -- a giver marker is for the pickup; one that is the turn-in too follows the quest, and
+        -- so does the giver of a quest due for its turn-in at an unknown place (the turn-in at
+        -- the one spot known; turninUnknown)
+        local turnin = p.kind == "turnin" or (p.merged and model.complete) or model.turninUnknown
         task = { actions = { { id, turnin and "turnin" or "pickup" } } }
       end
     end
-    UI.Nav.showPlace({ mapID = mm.mapID, x = p.x, y = p.y }, p.label, p.kind, task)
+    -- who is at the marker, for the focus pin Nav adds when the waypoint fails: the NPC
+    -- a Shift+click on the marker marks, or no one
+    -- (the data's name, as the world map's pins carry it)
+    local npc, npcID = QuestInfo.markName(ns.Advisor and ns.Advisor.db, p, QuestInfo.dataName)
+    local who = npc and { kind = 1, id = npcID, name = npc } or nil
+    UI.Nav.showPlace({ mapID = mm.mapID, x = p.x, y = p.y }, p.label, p.kind, task, who)
   end
 end
 
@@ -105,11 +99,7 @@ local function markHandlers(mm, b, point)
       if button == "LeftButton" then clickMarker(mm, b) end
     end,
     enter = function(cover) showTooltip(mm, b, cover) end,
-    leave = function(cover)
-      hideTooltipOf(cover)
-      local M = markApi()
-      if M then M.shiftLeave(b) end
-    end,
+    leave = function(cover) Style.leaveMarkable(b, cover) end,
     -- the marker still shows point, is visible and is under the mouse
     valid = function()
       return b.point == point and method(b, "IsVisible") and method(b, "IsMouseOver") and true or false
@@ -129,17 +119,14 @@ local function newMarker(mm)
   b.rim = disc(b, 11, { 0, 0, 0 }, "BACKGROUND")
   b.dot = disc(b, 9, { 0.9, 0.25, 0.15 }, "ARTWORK")
   b:SetScript("OnEnter", function(self)
-    prefetch(self.point)
-    showTooltip(mm, self, self)
-    local name = markName(self.point)
+    local name, npcID = showTooltip(mm, self, self)
+    -- the marker's NPC, asked for while the mouse is on it: once the name arrives the book
+    -- refreshes (Names.onChange, UI/Window.lua) and the marker shows it
+    if npcID ~= nil then ns.Util.prefetchName("npc", npcID) end
     if name then markApi().shiftEnter(self, name, markHandlers(mm, self, self.point)) end
   end)
   -- a tooltip the cover owns stays: the cover came up under the mouse
-  b:SetScript("OnLeave", function(self)
-    hideTooltipOf(self)
-    local M = markApi()
-    if M then M.shiftLeave(self) end
-  end)
+  b:SetScript("OnLeave", function(self) Style.leaveMarkable(self, self) end)
   b:SetScript("OnClick", function(self) clickMarker(mm, self) end)
   return b
 end
@@ -160,7 +147,8 @@ end
 -- mouse is on it or on its cover) shows its point's new tooltip, and is marked by
 -- its new point: a name now known in the client's language gets its Shift+click line
 -- and, with Shift held, its cover; a cover already up keeps going for the new point.
-local function refreshHover(mm)
+-- `tooltipOnly` (combat starting) redraws the tooltip and leaves the covers alone.
+local function refreshHover(mm, tooltipOnly)
   local tip = GameTooltip
   if type(tip) ~= "table" or not method(tip, "IsShown") then return end
   local owner = method(tip, "GetOwner")
@@ -168,8 +156,8 @@ local function refreshHover(mm)
   for _, b in ipairs(mm.markers) do
     local c = M and M.covering(b)
     if b.point and method(b, "IsShown") and (owner == b or (c ~= nil and owner == c)) then
-      showTooltip(mm, b, owner)
-      local name = markName(b.point)
+      local name = showTooltip(mm, b, owner)
+      if tooltipOnly then return end
       if name then
         M.shiftEnter(b, name, markHandlers(mm, b, b.point))
       elseif c then
@@ -180,6 +168,21 @@ local function refreshHover(mm)
   end
 end
 
+-- Every mini map made, for the combat redraw below.
+local maps = {}
+
+-- Combat starts: the hovered marker's line says marking is off (Mark has let the covers
+-- go; no new one now, InCombatLockdown() is still false). It ends: the Shift+click line
+-- and, with Shift held, the cover come back.
+local function redrawAll(tooltipOnly)
+  for _, mm in ipairs(maps) do
+    if mm.model and method(mm.frame, "IsShown") then refreshHover(mm, tooltipOnly) end
+  end
+end
+
+ns.Events.on("PLAYER_REGEN_DISABLED", function() redrawAll(true) end)
+ns.Events.on("PLAYER_REGEN_ENABLED", function() redrawAll(false) end)
+
 local function place(mm, w, x, y)
   w:ClearAllPoints()
   w:SetPoint("CENTER", mm.box, "TOPLEFT", x / 100 * MiniMap.W, -y / 100 * MiniMap.H)
@@ -187,6 +190,7 @@ end
 
 function MiniMap.new(parent)
   local mm = { markers = {} }
+  maps[#maps + 1] = mm
   mm.frame = CreateFrame("Frame", nil, parent)
   mm.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, 0)
   mm.frame:SetSize(MiniMap.W, MiniMap.H + CAPTION_H)

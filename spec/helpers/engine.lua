@@ -6,6 +6,11 @@
 --               into a fresh ns (so it starts with `local _, ns = ...` and sets
 --               ns.Data); data() returns ns.Data. Loaded lazily on call.
 --   states   -> S18/S20/H20 from spec.helpers.states, loaded lazily on access.
+--   dbWith(ns, edit) -> ns.DB over a fresh data() after edit(data); edit gets the whole Data
+--               table (data.quests, data.zones, data.dungeons, ...).
+--   copyRec(r) -> a shallow copy of a record (a quest row to add or change in dbWith).
+--   busiestZone(db) -> the zone with the most quests (the first in zoneIDs order on a tie).
+--   rng(seed)  -> a seeded generator: each call gives the next number in [0, 1).
 -- Record shapes: steps have `actions` = list of {questID, kind}; sections have
 -- `key` and `rows` (each with `questID`); dungeons have `pickups` (questID).
 local ADDON = "LevelingAdvisor"
@@ -48,6 +53,36 @@ M.states = setmetatable({}, { __index = function(t, k)
   return rawget(t, k)
 end })
 
+function M.dbWith(ns, edit)
+  local data = M.data()
+  edit(data)
+  return ns.DB.new(data)
+end
+
+function M.copyRec(r)
+  local out = {}
+  for k, v in pairs(r) do out[k] = v end
+  return out
+end
+
+function M.busiestZone(db)
+  local busiest, most = nil, -1
+  for _, id in ipairs(db:zoneIDs()) do
+    local n = #db:questsInZone(id)
+    if n > most then busiest, most = id, n end
+  end
+  return busiest
+end
+
+-- The specs' LCG (seed = (seed * 1103515245 + 12345) % 2^31): the same seed gives the same
+-- numbers on every run.
+function M.rng(seed)
+  return function()
+    seed = (seed * 1103515245 + 12345) % 2147483648
+    return seed / 2147483648
+  end
+end
+
 function M.with(base, overrides)
   local out = {}
   for k, v in pairs(base) do out[k] = v end
@@ -67,34 +102,31 @@ function M.keys(sections)
   return out
 end
 
-function M.find(sections, key)
-  for _, s in ipairs(sections) do
-    if s.key == key then return s end
+-- The first element of list that pred accepts, and its index; nil when none does.
+local function first(list, pred)
+  for i, v in ipairs(list) do
+    if pred(v) then return v, i end
   end
   return nil
+end
+
+function M.find(sections, key)
+  return (first(sections, function(s) return s.key == key end))
 end
 
 function M.stepOf(steps, questID, kind)
-  for i, step in ipairs(steps) do
-    for _, a in ipairs(step.actions) do
-      if a[1] == questID and a[2] == kind then return i end
-    end
-  end
-  return nil
+  local _, i = first(steps, function(step)
+    return first(step.actions, function(a) return a[1] == questID and a[2] == kind end) ~= nil
+  end)
+  return i
 end
 
 function M.candidateFor(candidates, questID)
-  for _, c in ipairs(candidates) do
-    if c.quest.id == questID then return c end
-  end
-  return nil
+  return (first(candidates, function(c) return c.quest.id == questID end))
 end
 
 function M.pickupFor(dungeon, questID)
-  for _, p in ipairs(dungeon.pickups) do
-    if p.questID == questID then return p end
-  end
-  return nil
+  return (first(dungeon.pickups, function(p) return p.questID == questID end))
 end
 
 -- Every row's questID across all sections, in display order.

@@ -101,6 +101,52 @@ describe("Locale core", function()
     assert.equals("50%", Locale.format("%d%%", 50))
   end)
 
+  it("a positional translation that names a missing argument gives the English key, formatted", function()
+    Locale._use("deDE")
+    Locale.register("deDE", {
+      ["%s of %d"] = "%3$d von %1$s",
+      ['%d quests for "%s"'] = { one = "%3$s: %1$d Quest", other = "%3$s: %1$d Quests" },
+    })
+    assert.equals("A of 3", Locale.format("%s of %d", "A", 3))
+    assert.equals('1 quest for "wolf"', Locale.plural(1, '%d quests for "%s"', 1, "wolf"))
+    assert.equals('6 quests for "wolf"', Locale.plural(6, '%d quests for "%s"', 6, "wolf"))
+    -- every argument there: the translation itself
+    Locale.register("deDE", { ["%s and %s"] = "%2$s und %1$s" })
+    assert.equals("B und A", Locale.format("%s and %s", "A", "B"))
+  end)
+
+  it("format on a plural key gives its other form, not an error", function()
+    assert.equals("3 quests", Locale.format("%d quests", 3))
+    Locale._use("deDE")
+    Locale.register("deDE", { ["%d quests"] = { one = "%d Quest", other = "%d Quests" } })
+    assert.equals("1 Quests", Locale.format("%d quests", 1))
+    Locale._use("ruRU")
+    Locale.register("ruRU", { ["%d quests"] = { one = "%d задание", few = "%d задания", many = "%d заданий" } })
+    assert.equals("5 заданий", Locale.format("%d quests", 5)) -- Russian has no other: its many
+  end)
+
+  it("plural fills the count, not a %%d, and an escaped %% shows as %", function()
+    Locale._use("deDE")
+    Locale.register("deDE", { ["%d done"] = { one = "%%d: %d erledigt", other = "%d erledigt (100%%)" } })
+    assert.equals("%d: 1 erledigt", Locale.plural(1, "%d done"))
+    assert.equals("4 erledigt (100%)", Locale.plural(4, "%d done"))
+    assert.equals("1,200 erledigt (100%)", Locale.plural(1200, "%d done"))
+  end)
+
+  it("positional conversions: s, d, i, f, g and x; any other gives the English key", function()
+    Locale._use("deDE")
+    Locale.register("deDE", {
+      ["%s %d %i %.1f %g %x"] = "%6$x %5$g %4$.1f %3$i %2$d %1$s",
+      ["%s at %d"] = "%2$q bei %1$s",
+    })
+    assert.equals("ff 2.5 1.3 9 8 A", Locale.format("%s %d %i %.1f %g %x", "A", 8, 9, 1.26, 2.5, 255))
+    assert.equals("Bob at 7", Locale.format("%s at %d", "Bob", 7))
+    -- a count given as a string (Locale.number) prints as it is through %i too
+    Locale.register("deDE", { ["+%i points in %s"] = { one = "%2$s: +%1$i Punkt", other = "%2$s: +%1$i Punkte" } })
+    assert.equals("Westfall: +1,234 Punkte",
+      Locale.plural(1234, "+%i points in %s", Locale.number(1234), "Westfall"))
+  end)
+
   it("a key's @@ context is never shown", function()
     assert.equals("Level %s", ns.L["Level %s@@a level range"])
     assert.equals("Level 22–28", Locale.format("Level %s@@a level range", "22–28"))
@@ -134,5 +180,59 @@ describe("Locale core", function()
     _G.BreakUpLargeNumbers = nil
     assert.is_true(ok)
     assert.equals("<7030>", got)
+  end)
+end)
+
+---------------------------------------------------------------------------
+-- A load without Core/Locale.lua (an update from 0.5 without a restart, some specs,
+-- tools/make-export-fixture.lua): one English fallback, Core/Util.lua's, serves every
+-- file, the engine too (it loads before Util and reads ns.L / ns.Locale when it makes text).
+---------------------------------------------------------------------------
+describe("Locale fallback without Core/Locale.lua", function()
+  local addon = require("spec.helpers.addon")
+  local ENGINE = {
+    "Core/DB.lua", "Engine/Tuning.lua", "Engine/Difficulty.lua", "Engine/XP.lua", "Engine/Geo.lua",
+    "Engine/Eligibility.lua", "Engine/Unlock.lua", "Engine/Hubs.lua", "Engine/Travel.lua",
+    "Engine/Candidates.lua", "Engine/ZoneScore.lua", "Engine/Sections.lua", "Engine/Dungeons.lua",
+    "Engine/Route.lua", "Engine/RouteImprove.lua", "Engine/Engine.lua",
+  }
+
+  local function read(rel)
+    local f = assert(io.open("LevelingAdvisor/" .. rel, "r"))
+    local s = f:read("*a")
+    f:close()
+    return s
+  end
+
+  it("only Core/Util.lua builds one; the engine files have no copy", function()
+    for _, rel in ipairs(ENGINE) do
+      local src = read(rel)
+      assert.is_nil(src:find("ns%.L%s+or"), rel .. " has its own L fallback")
+      assert.is_nil(src:find("ns%.Locale%s+or"), rel .. " has its own Locale fallback")
+    end
+    assert.truthy(read("Core/Util.lua"):find("ns.Locale = {", 1, true))
+  end)
+
+  it("the engine's text is English through Util's fallback, Util loaded after the engine", function()
+    local files = {}
+    for i, f in ipairs(ENGINE) do files[i] = f end
+    files[#files + 1] = "Core/Util.lua"
+    local ns = addon.load(files)
+    assert.equals("Alternative — boat to Wetlands", ns.ZoneScore.transportReason("boat", "Wetlands"))
+    assert.equals("Best at 20 — 5 quests to do", ns.Dungeons.reasonFor(20, 5))
+    assert.equals("Best at 20 — All quests done", ns.Dungeons.reasonFor(20, 0, true))
+    assert.equals("Best at 20", ns.Dungeons.reasonFor(20, 0, false))
+    assert.equals("Level 5", ns.Locale.format("Level %s@@a level range", 5))
+    assert.equals("2 quests", ns.Locale.plural(2, "%d quests"))
+    assert.equals('2 quests for "wolf"', ns.Locale.plural(2, '%d quests for "%s"', 2, "wolf"))
+    assert.equals("enUS", ns.Locale.code)
+  end)
+
+  it("Util loaded first: the same fallback", function()
+    local files = { "Core/Util.lua" }
+    for _, f in ipairs(ENGINE) do files[#files + 1] = f end
+    local ns = addon.load(files)
+    assert.equals("Alternative — tram to Ironforge", ns.ZoneScore.transportReason("tram", "Ironforge"))
+    assert.equals("Not in combat: try again after the fight.", ns.Util.COMBAT_MSG)
   end)
 end)

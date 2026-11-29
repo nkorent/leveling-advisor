@@ -3,6 +3,9 @@
 --   ui.FILES                 the addon's .lua files in TOC order, Data/ excluded
 --   ui.load(opts) -> ns, env, fake, out
 --   ui.with(name, overrides)  a copy of a named state with fields overridden
+--   ui.boxModel(ns[, state])  the task box's model of our waypoint's task, built as the box
+--                            builds it (TaskBox.model with the advisor's db and state, or
+--                            `state`, the live objectives and the client's names)
 --   ui.spy(tbl, name[, fn])  wraps tbl[name] (or replaces it with fn); the spy
 --                            counts calls in .n and keeps each call's args in
 --                            .calls (a list of {n = select("#"), ...})
@@ -40,6 +43,20 @@
 --            and GetCursorPosition (set fake.cursor = { x, y })
 --   compartment true adds AddonCompartmentFrame (RegisterAddon is recorded in
 --            fake.compartment)
+--   fonts    true: the client's font objects (ui.FONTS: QuestFont, GameFontNormal, ... with
+--            their sizes) and CreateFont, which makes a Font object (ui.API.Font) named as a
+--            global. Without it neither exists, and the addon keeps the Blizzard font names.
+--            A Font object's SetFontObject(base) inherits from base by reference: GetFont and
+--            GetFontHeight read its own values (SetFont, SetFontHeight) over the base's, and a
+--            new SetFontObject drops its own values. A font string with SetFontObject(font)
+--            depends on that font; changing the font object's font or height (SetFont,
+--            SetFontHeight, SetFontObject) never touches the strings' own colour and shadow
+--            (SetTextColor, SetShadowColor, SetShadowOffset). CopyFontObject(src) on a font
+--            object copies src's values (a snapshot) and pushes its colour and shadow to every
+--            string that depends on it, overwriting their own. A font string measures in
+--            proportion to its font: GetStringWidth and GetStringHeight scale the 6 px a
+--            character and 14 px a line by its font's height / the height of the Blizzard font
+--            (one of ui.FONTS) it comes from
 --   waypointPin  with worldMap: Blizzard's user-waypoint pin, as Blizzard_SharedMapDataProviders
 --            has it: WaypointLocationPinMixin (on MapCanvasPinMixin), the
 --            WaypointLocationPinTemplate and a data provider on the world map that shows one
@@ -51,6 +68,9 @@
 --   widgets, named(name), find(pred), findAll(pred)
 --   text(s)       the first visible widget whose text is s, else the first one
 --   visible(w)    w and every parent are shown
+--   slide(slider, v)  moves a slider as the mouse does: its value, then OnValueChanged(self, v,
+--                 true) (Slider:SetValue from code runs OnValueChanged(self, v, false), as on
+--                 the client, when the value changes; the value is kept within SetMinMaxValues)
 --   click(w, button)  runs the PreClick, OnClick and PostClick scripts, as the client does
 --                 for a button (args: button or "LeftButton", down = false)
 --   enter(w), leave(w)  run OnEnter / OnLeave; the mouse is over w (w:IsMouseOver()) from
@@ -93,6 +113,8 @@
 --                     indexing, calling and concatenating it raise); fake.secretChecks counts
 --                     issecretvalue calls
 --   fake.zoneNames    [mapID] = name for C_Map.GetMapInfo (nil: GetMapInfo returns nil)
+--   fake.factionNames [factionID] = name for C_Reputation.GetFactionDataByID(id).name (nil: it
+--                     returns nil)
 --   fake.questTitles  [questID] = title; C_QuestLog.GetTitleForQuestID reads it,
 --                     RequestLoadQuestByID appends to fake.questRequests. Installed on demand
 --                     (a bare C_QuestLog would change the Adapter's reads): call
@@ -186,6 +208,12 @@ function ui.with(name, overrides)
   local s = deepcopy((assert(require("spec.helpers.states")[name], "unknown state " .. name)))
   for k, v in pairs(overrides or {}) do s[k] = v end
   return s
+end
+
+function ui.boxModel(ns, state)
+  local A = ns.Advisor
+  return ns.UI.TaskBox.model(ns.MapPins.task(), A.db, state or (A.last and A.last.state),
+    ns.UI.QuestInfo.liveObjectives, ns.Util.name)
 end
 
 function ui.spy(tbl, name, fn)
@@ -304,7 +332,21 @@ function W:GetTextColor()
   local c = self.textColor or {}
   return c[1], c[2], c[3], c[4]
 end
-function W:SetFontObject(f) self.font = f end
+-- A font string (or button, edit box) takes the font; a Font object inherits from it
+-- (opts.fonts, see the top).
+function W:SetFontObject(f)
+  if self.kind == "Font" then
+    self.parentFont, self.fontFile, self.fontSize, self.fontFlags = f, nil, nil, nil
+    return
+  end
+  local old = rawget(self, "font")
+  if type(old) == "table" and old.dependents then old.dependents[self] = nil end
+  self.font = f
+  if type(f) == "table" and f.kind == "Font" then
+    f.dependents = f.dependents or setmetatable({}, { __mode = "k" })
+    f.dependents[self] = true
+  end
+end
 function W:SetShadowOffset(x, y)
   self.shadowOffset = { x, y }
   self.calls[#self.calls + 1] = { "SetShadowOffset", x, y }
@@ -321,17 +363,72 @@ function W:GetShadowColor()
   local c = self.shadowColor or { 0, 0, 0, 0 }
   return c[1], c[2], c[3], c[4]
 end
-function W:GetFontObject() return self.font end
+function W:GetFontObject()
+  if self.kind == "Font" then return self.parentFont end
+  return self.font
+end
 function W:SetWordWrap(v) self.wordWrap = v end
 function W:SetJustifyH(v) self.justifyH = v end
 function W:SetJustifyV(v) self.justifyV = v end
-function W:GetStringWidth() return #(self.text or "") * 6 end
+-- A Font object's height: its own, else its base's (opts.fonts).
+local function fontHeight(f)
+  while type(f) == "table" do
+    local own = rawget(f, "fontSize")
+    if own then return own end
+    f = rawget(f, "parentFont")
+  end
+  return nil
+end
+-- The Blizzard font a Font object comes from (through SetFontObject or CopyFontObject).
+local function originFont(f)
+  while type(f) == "table" do
+    local up = rawget(f, "parentFont") or rawget(f, "copyOf")
+    if not up then return f end
+    f = up
+  end
+  return nil
+end
+-- A font string's size against the Blizzard font it comes from: 1 for a font name.
+local function textScale(self)
+  local f = rawget(self, "font")
+  if type(f) ~= "table" then return 1 end
+  local h, base = fontHeight(f), fontHeight(originFont(f))
+  if h and base and base > 0 then return h / base end
+  return 1
+end
+function W:GetStringWidth() return #(self.text or "") * 6 * textScale(self) end
 function W:GetStringHeight()
   local n = #(self.text or "")
   if n == 0 then return 0 end
+  local k = textScale(self)
   local width = self.width or 0
-  if width <= 0 then return 14 end
-  return 14 * math.ceil(n * 6 / width)
+  if width <= 0 then return 14 * k end
+  return 14 * k * math.ceil(n * 6 * k / width)
+end
+
+-- Font objects (opts.fonts; see the top). GetFont / GetFontHeight read the object's own
+-- values over the ones it inherits.
+function W:SetFont(file, height, flags) self.fontFile, self.fontSize, self.fontFlags = file, height, flags end
+function W:GetFont()
+  local f = self
+  while type(f) == "table" do
+    if rawget(f, "fontFile") then return f.fontFile, fontHeight(self), f.fontFlags end
+    f = rawget(f, "parentFont")
+  end
+  return nil
+end
+function W:SetFontHeight(h) self.fontSize = h end
+function W:GetFontHeight() return fontHeight(self) end
+function W:CopyFontObject(src)
+  assert(type(src) == "table" and src.kind == "Font", "CopyFontObject: a Font object expected")
+  local file, size, flags = src:GetFont()
+  self.parentFont, self.fontFile, self.fontSize, self.fontFlags = nil, file, size, flags
+  self.textColor, self.shadowOffset, self.shadowColor = src.textColor, src.shadowOffset, src.shadowColor
+  self.copyOf = originFont(src)
+  -- the copy reaches every string that uses this font: their own colour and shadow go
+  for fs in pairs(rawget(self, "dependents") or {}) do
+    fs.textColor, fs.shadowOffset, fs.shadowColor = self.textColor, self.shadowOffset, self.shadowColor
+  end
 end
 
 function W:SetScript(name, fn) self.scripts[name] = fn end
@@ -462,8 +559,26 @@ end
 function W:SetNormalTexture(t) self.normal = t end
 function W:SetPushedTexture(t) self.pushed = t end
 function W:SetMinMaxValues(lo, hi) self.min, self.max = lo, hi end
-function W:SetValue(v) self.value = v end
+function W:GetMinMaxValues() return self.min, self.max end
+-- A slider keeps its value within its range and runs OnValueChanged(self, value, userInput)
+-- when the value changes (userInput false from code; fake.slide passes true).
+local function slide(self, v, userInput)
+  if self.min and v < self.min then v = self.min end
+  if self.max and v > self.max then v = self.max end
+  local changed = v ~= self.value
+  self.value = v
+  if changed then
+    local fn = self.scripts.OnValueChanged
+    if fn then fn(self, v, userInput) end
+  end
+end
+function W:SetValue(v)
+  if self.kind == "Slider" then return slide(self, v, false) end
+  self.value = v
+end
 function W:GetValue() return self.value end
+function W:SetValueStep(v) self.valueStep = v end
+function W:GetValueStep() return self.valueStep end
 function W:SetStatusBarTexture(t) self.barTexture = t end
 function W:SetStatusBarColor(r, g, b, a) self.barColor = { r, g, b, a } end
 
@@ -576,6 +691,11 @@ local STATUS_BAR = {
   "SetStatusBarAtlas", "SetReverseFill", "GetReverseFill", "SetFillStyle", "GetFillStyle",
   "SetRotatesTexture",
 }
+-- A Font object (CreateFont): the font instance methods and the object's own.
+local FONT = {
+  "GetName", "GetObjectType", "IsObjectType", "IsForbidden", "CopyFontObject", "GetAlpha", "SetAlpha",
+  "GetFontHeight", "SetFontHeight", "GetFontObjectForAlphabet",
+}
 local GAME_TOOLTIP = {
   "SetOwner", "GetOwner", "IsOwned", "ClearLines", "SetText", "AddLine", "AddDoubleLine",
   "AddTexture", "NumLines", "SetItemByID", "SetHyperlink", "SetMinimumWidth", "SetPadding",
@@ -602,6 +722,7 @@ ui.API = {
   Slider = apiSet(SCRIPT_REGION, FRAME, VALUE_BAR, SLIDER),
   StatusBar = apiSet(SCRIPT_REGION, FRAME, VALUE_BAR, STATUS_BAR),
   GameTooltip = apiSet(SCRIPT_REGION, FRAME, GAME_TOOLTIP),
+  Font = apiSet(FONT, FONT_INSTANCE),
 }
 -- CreateFrame accepts these (not Texture or FontString).
 local FRAME_TYPES = {
@@ -642,6 +763,14 @@ ui.PROTECTED_METHODS = { "Show", "Hide", "SetShown", "SetPoint", "ClearAllPoints
 ui.ATLASES = {
   "QuestNormal", "QuestTurnin", "QuestDaily", "Waypoint-MapPin-Tracked",
   "Waypoint-MapPin-Untracked", "QuestBG-Parchment", "Campaign-QuestLog-LoreBook",
+}
+
+-- The client's font objects with opts.fonts: name -> size (Blizzard_Fonts_Shared, the
+-- roman member's height).
+ui.FONTS = {
+  QuestFont = 13, QuestTitleFont = 18, GameFontNormal = 12, GameFontNormalSmall = 10,
+  GameFontNormalLarge = 16, GameFontHighlight = 12, GameFontHighlightSmall = 10,
+  GameFontDisable = 12, GameFontDisableSmall = 10, NumberFontNormal = 14,
 }
 
 ---------------------------------------------------------------------------
@@ -788,6 +917,14 @@ local function newClient(opts)
         w.scripts.OnClick = function(self) self:GetParent():Hide() end
       elseif t == "UICheckButtonTemplate" then
         w.Text = w:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+      elseif t == "UISliderTemplateWithLabels" or t == "OptionsSliderTemplate" then
+        -- the label above, the range ends below; OptionsSliderTemplate is 144 x 17
+        w.Text = w:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+        w.Low = w:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+        w.Low.text = "LOW"
+        w.High = w:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+        w.High.text = "HIGH"
+        if t == "OptionsSliderTemplate" then w.width, w.height = 144, 17 end
       elseif t == "SearchBoxTemplate" then
         w.Instructions = w:CreateFontString(nil, "ARTWORK", "GameFontDisable")
         -- the template's own handler (hides the placeholder, shows the clear button)
@@ -855,6 +992,7 @@ local function newClient(opts)
     run(w, "OnClick", button, false)
     run(w, "PostClick", button, false)
   end
+  function fake.slide(slider, v) slide(slider, v, true) end
   function fake.enter(w)
     rawset(w, "mouseOver", true)
     run(w, "OnEnter", false)
@@ -907,6 +1045,13 @@ local function newClient(opts)
   fake.npcNames, fake.npcAsks = {}, 0
   fake.zoneNames, fake.questTitles, fake.questRequests = {}, {}, {}
   fake.itemNames, fake.itemRequests = {}, {}
+  fake.factionNames = {}
+  g.C_Reputation = {
+    GetFactionDataByID = function(id)
+      local n = fake.factionNames[id]
+      if n ~= nil then return { factionID = id, name = n } end
+    end,
+  }
   fake.time = 0
   -- GetTime is absent unless asked for (the Guide's "no GetTime" path relies on it).
   function fake.useClock()
@@ -942,6 +1087,24 @@ local function newClient(opts)
     end,
   }
   if opts.sideTabTemplate then g.QuestLogTabButtonMixin = sideTabMixin end
+  -- Font objects (opts.fonts). They are not widgets: fake.widgets does not list them.
+  fake.fonts = {}
+  local function newFont(name)
+    local f = setmetatable({ kind = "Font", name = name, points = {}, scripts = {}, events = {}, calls = {} },
+      KIND_MT.Font)
+    if name then
+      fake.fonts[name] = f
+      if env then env[name] = f end
+      g[name] = f
+    end
+    return f
+  end
+  if opts.fonts then
+    for name, size in pairs(ui.FONTS) do
+      newFont(name):SetFont("Fonts\\FRIZQT__.TTF", size, "")
+    end
+    g.CreateFont = function(name) return newFont(name) end
+  end
   g.CreateColor = function(r, g_, b, a)
     local c = { r = r, g = g_, b = b, a = a }
     function c:GetRGBA() return self.r, self.g, self.b, self.a end

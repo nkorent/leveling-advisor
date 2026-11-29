@@ -9,8 +9,19 @@ local PANEL_NAME = "Leveling Advisor"
 
 -- markerIcon: the raid target marker that Shift+click puts on an NPC (1 Star .. 8 Skull; 7 Cross).
 -- taskBox: the waypoint task box (UI/TaskBox.lua); its dragged spot is taskBoxPos (default nil).
+-- pinScale, fontScale, windowScale: the map icon, text and window sizes (Settings_.RANGES).
 Settings_.DEFAULTS = { elite = true, dungeons = true, pinsAll = true, recorder = true, minimap = true,
-  giverRibbon = true, guide = true, markerIcon = 7, taskBox = true }
+  giverRibbon = true, guide = true, markerIcon = 7, taskBox = true,
+  pinScale = 1, fontScale = 1, windowScale = 1 }
+
+-- The sizes, each a factor of the normal size: the world map's pins (UI/MapPins.lua), the
+-- addon's text (UI/Style.lua font objects) and the book window (UI/Window.lua). Their
+-- sliders move in steps; the window's resize grip saves any value in the range.
+Settings_.RANGES = {
+  pinScale = { min = 0.6, max = 1.6, step = 0.1 },
+  fontScale = { min = 0.85, max = 1.25, step = 0.05 },
+  windowScale = { min = 0.7, max = 1.5, step = 0.05 },
+}
 
 -- Kept per character (LevelingAdvisorCharDB.settings, made on the first write);
 -- every other key is per account (LevelingAdvisorDB.settings).
@@ -28,7 +39,8 @@ local OPTIONS = {
 }
 
 local listeners = {}
-local panelFrame, panelCategory
+local panelCategory -- the registered category (or legacy frame), once registered
+local builtPanel -- the panel frame, built once (registered or not)
 
 -- The table that holds key: the character's or the account's settings, or nil
 -- before the saved variables are set up. create: make the character's table.
@@ -54,18 +66,31 @@ function Settings_.set(key, value)
   local t = store(key, true)
   if not t then return end
   t[key] = value
-  for i = 1, #listeners do
-    local ok, err = pcall(listeners[i], key, value)
-    if not ok then geterrorhandler()(err) end
-  end
+  for i = 1, #listeners do ns.Util.safe(listeners[i], key, value) end
 end
 
 function Settings_.onChange(fn)
   listeners[#listeners + 1] = fn
 end
 
+-- A number setting (Settings_.RANGES) as a number in its range: a saved value out of
+-- range is clamped, one that is not a number reads as the default.
+function Settings_.number(key)
+  local v = tonumber(Settings_.get(key))
+  if v == nil or v ~= v then v = tonumber(Settings_.DEFAULTS[key]) or 1 end
+  local r = Settings_.RANGES[key]
+  if r then v = math.min(math.max(v, r.min), r.max) end
+  return v
+end
+
+-- The settings the engine reads (the player state's `settings`): only a change to one of
+-- them asks the advisor for a compute (Core/Advisor.lua).
+Settings_.ENGINE = { elite = true, dungeons = true }
+
 function Settings_.forEngine()
-  return { elite = Settings_.get("elite"), dungeons = Settings_.get("dungeons") }
+  local out = {}
+  for key in pairs(Settings_.ENGINE) do out[key] = Settings_.get(key) end
+  return out
 end
 
 function Settings_.aboutLine()
@@ -129,6 +154,101 @@ local function addMarkerRow(frame, top)
   return row, MARKER_LABEL_H + MARKER_SIZE + 8
 end
 
+-- The size sliders, under the marker row. The label sits above the slider, the range's
+-- ends below it (the template's Low and High) and the value to its right.
+local SLIDERS = {
+  { key = "pinScale", label = L["Map icon size"] },
+  { key = "fontScale", label = L["Text size"] },
+  { key = "windowScale", label = L["Window size"] },
+}
+-- The client's labelled slider; the deprecated copy of it if the first one is missing.
+local SLIDER_TEMPLATES = { "UISliderTemplateWithLabels", "OptionsSliderTemplate" }
+local SLIDER_X, SLIDER_W, SLIDER_H = 24, 200, 17
+local SLIDER_LABEL_H = 20 -- the label above the slider
+local SLIDER_ROW_H = SLIDER_LABEL_H + SLIDER_H + 22 -- label, slider, the range labels and a gap
+
+local method = ns.Util.method
+
+-- 1.15 -> "115%".
+local function percent(v)
+  return Locale.format("%d%%", math.floor(v * 100 + 0.5))
+end
+
+-- v on the slider's steps from its minimum, to two decimals (no float residue).
+local function snap(v, r)
+  local n = math.floor((v - r.min) / r.step + 0.5)
+  return math.floor((r.min + n * r.step) * 100 + 0.5) / 100
+end
+
+-- The first slider template the client has, or nil.
+local function newSlider(frame)
+  for _, template in ipairs(SLIDER_TEMPLATES) do
+    local ok, s = pcall(CreateFrame, "Slider", nil, frame, template)
+    if ok and type(s) == "table" and type(s.SetMinMaxValues) == "function" then return s end
+  end
+  return nil
+end
+
+-- One labelled slider at y = top for opt.key; returns it (s:laRefresh() shows the saved
+-- value), or nil when the client has no slider template. A move saves the setting,
+-- snapped to its step; showing the saved value writes nothing.
+local function addSlider(frame, top, opt)
+  local r = Settings_.RANGES[opt.key]
+  local s = newSlider(frame)
+  if not s then return nil end
+  local label = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+  label:SetPoint("TOPLEFT", frame, "TOPLEFT", 20, top)
+  label:SetText(opt.label)
+  s:SetPoint("TOPLEFT", frame, "TOPLEFT", SLIDER_X, top - SLIDER_LABEL_H)
+  s:SetSize(SLIDER_W, SLIDER_H)
+  s:SetMinMaxValues(r.min, r.max)
+  s:SetValueStep(r.step)
+  method(s, "SetObeyStepOnDrag", true)
+  method(s.Text, "SetText", "")
+  method(s.Low, "SetText", percent(r.min))
+  method(s.High, "SetText", percent(r.max))
+  local value = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  value:SetPoint("LEFT", s, "RIGHT", 10, 0)
+  s.laLabel, s.laValue = label, value
+  local syncing = false
+  -- only a move by the mouse saves: not the value shown (syncing), nor one set from code
+  -- (userInput false)
+  s:SetScript("OnValueChanged", function(_, v, userInput)
+    if syncing or userInput == false or type(v) ~= "number" then return end
+    local stepped = snap(v, r)
+    if stepped ~= Settings_.number(opt.key) then Settings_.set(opt.key, stepped) end
+    value:SetText(percent(Settings_.number(opt.key)))
+  end)
+  function s:laRefresh()
+    local v = Settings_.number(opt.key)
+    syncing = true
+    local ok, err = pcall(self.SetValue, self, v)
+    syncing = false
+    if not ok then ns.Util.report(err) end
+    value:SetText(percent(v))
+  end
+  s:laRefresh()
+  return s
+end
+
+-- The sliders from y = top down; returns them (by key) and the height they take.
+local function addSliders(frame, top)
+  local list, y = {}, top
+  for _, opt in ipairs(SLIDERS) do
+    local s = addSlider(frame, y, opt)
+    if s then
+      list[opt.key] = s
+      y = y - SLIDER_ROW_H
+    end
+  end
+  Settings_.onChange(function(key)
+    if list[key] then list[key]:laRefresh() end
+  end)
+  return list, top - y
+end
+
+local ABOUT_INSET = 16 -- the about line's gap to the panel's left and right edges
+
 local function buildPanel()
   local frame = CreateFrame("Frame", nil, nil)
   frame.name = PANEL_NAME
@@ -136,26 +256,41 @@ local function buildPanel()
   for i, opt in ipairs(OPTIONS) do boxes[i] = addCheckbox(frame, i, opt) end
   local top = -16 - #OPTIONS * 30 - 8
   -- fail-soft: without the picker the panel still has its checkboxes
-  local ok, markers, height = pcall(addMarkerRow, frame, top)
-  if not ok then
-    geterrorhandler()(markers)
-    markers, height = nil, 0
-  end
+  local markers, height = ns.Util.safe(addMarkerRow, frame, top)
+  top = top - (height or 0)
+  -- fail-soft too: without the sliders the sizes still work, set from code
+  local sliders, sliderH = ns.Util.safe(addSliders, frame, top - 4)
+  sliders, sliderH = sliders or {}, sliderH or 0
+  if sliderH > 0 then top = top - 4 - sliderH end
+  -- Below the last control, as wide as the panel less 16 px on each side: the long
+  -- line wraps at the panel's edge. Both top corners at the same y, so the line's height
+  -- is its text's.
   local about = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  about:SetPoint("TOPLEFT", frame, "TOPLEFT", 16, top - height - 4)
+  about:SetPoint("TOPLEFT", frame, "TOPLEFT", ABOUT_INSET, top - 4)
+  about:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -ABOUT_INSET, top - 4)
+  about:SetJustifyH("LEFT")
+  about:SetWordWrap(true)
   about:SetText(Settings_.aboutLine())
   frame:SetScript("OnShow", function()
     for i, opt in ipairs(OPTIONS) do boxes[i]:SetChecked(Settings_.get(opt.key)) end
     if markers then markers:refresh() end
+    for _, s in pairs(sliders) do s:laRefresh() end
     about:SetText(Settings_.aboutLine())
   end)
   return frame
 end
 
--- Returns the registered category (or legacy frame), or nil when no API exists.
+-- Returns the registered category (or legacy frame), or nil when no API exists. The panel
+-- frame is built once: a client without a panel API (where Settings.open tries again on
+-- every call) or a second call reuses it, and a registered panel is not registered again.
 function Settings_.registerPanel()
-  local ok, frame = pcall(buildPanel)
-  if not ok then return nil end
+  if panelCategory then return panelCategory end
+  if not builtPanel then
+    local ok, built = pcall(buildPanel)
+    if not ok then return nil end
+    builtPanel = built
+  end
+  local frame = builtPanel
   if type(Settings) == "table" and Settings.RegisterCanvasLayoutCategory
       and Settings.RegisterAddOnCategory then
     local ok2, category = pcall(function()
@@ -164,13 +299,13 @@ function Settings_.registerPanel()
       return c
     end)
     if ok2 and category then
-      panelFrame, panelCategory = frame, category
+      panelCategory = category
       return category
     end
   end
   if type(InterfaceOptions_AddCategory) == "function" then
     if pcall(InterfaceOptions_AddCategory, frame) then
-      panelFrame, panelCategory = frame, frame
+      panelCategory = frame
       return frame
     end
   end
@@ -188,6 +323,6 @@ function Settings_.open()
       and Settings.OpenToCategory then
     pcall(Settings.OpenToCategory, panelCategory:GetID())
   elseif InterfaceOptionsFrame_OpenToCategory then
-    pcall(InterfaceOptionsFrame_OpenToCategory, panelFrame)
+    pcall(InterfaceOptionsFrame_OpenToCategory, builtPanel)
   end
 end

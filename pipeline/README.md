@@ -70,5 +70,7 @@ Per-patch procedure (after a Forever patch changes quests):
    requests, roughly four hours).
 3. `crawl --dungeons --refresh-lists`, then `dungeon-quests`, when dungeons changed.
 4. `build`, then check `data/build/report.json`: kept/excluded counts, `excluded_by_reason`,
-   `unknown_tags`, `unknown_requirements` and `warnings` against the previous build, and commit the
-   rebuilt `LevelingAdvisor/Data/*.lua` with the new counts in the build notes.
+   `unknown_tags`, `unknown_requirements`, `prereq_rulings` (prerequisites of the other faction
+   dropped, exclusive lists made "one of"), `rep_faction_ids` (reputation names left without a faction
+   id) and `warnings` against the previous build, and commit the rebuilt `LevelingAdvisor/Data/*.lua`
+   with the new counts in the build notes.

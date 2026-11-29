@@ -553,6 +553,7 @@ describe("book window", function()
         "UI\\Guide.lua", "UI\\TaskBox.lua", "UI\\Items.lua", "UI\\Menu.lua", "UI\\QuestRow.lua", "UI\\MiniMap.lua", "UI\\UnlockPath.lua",
         "UI\\QuestDetail.lua",
         "UI\\MainView.lua", "UI\\RouteView.lua", "UI\\Search.lua", "UI\\QuestLogTab.lua",
+        "UI\\MinimapButton.lua", "UI\\GiverRibbon.lua",
       }, ui_files)
       assert.falsy(read("LevelingAdvisor/LevelingAdvisor.toc"):find("Bindings.xml", 1, true))
     end)
@@ -560,7 +561,8 @@ describe("book window", function()
     it("every stub module exists in ns.UI", function()
       local ns = ui.load({ noData = true })
       for _, name in ipairs({ "List", "ZoneArt", "QuestInfo", "Model", "Nav", "Guide", "Items", "Menu",
-          "QuestRow", "MiniMap", "UnlockPath", "QuestDetail", "MainView", "RouteView", "Search", "QuestLogTab" }) do
+          "QuestRow", "MiniMap", "UnlockPath", "QuestDetail", "MainView", "RouteView", "Search", "QuestLogTab",
+          "MinimapButton", "GiverRibbon" }) do
         assert.is_table(ns.UI[name], name)
       end
     end)

@@ -22,7 +22,6 @@ bounds (CONTINENT_BOUNDS), accepted only when they reproduce the census continen
 from __future__ import annotations
 
 import json
-import os
 import re
 import sys
 from collections import Counter
@@ -31,6 +30,7 @@ from pathlib import Path
 import lupa
 
 from pipeline.census import read_census_json
+from pipeline.common import LINK_FACTIONS, is_number, write_text_atomic
 from pipeline.curated import load_dungeons, load_zones, name_key, read_toml
 
 OPENMAP_COMMIT = "6c2299f6e1f9bdce1bbd92145f84a05b0c6c05a7"
@@ -47,7 +47,6 @@ BOUNDS_TOLERANCE = 1.0                                               # yards
 OPENMAP_CONTINENTS = {0: 1415, 1: 1414}                              # OpenMap continent -> census uiMapID
 TRANSPORT_KINDS = {"boat": "boat", "zeppelin": "zeppelin", "airship": "zeppelin"}
 TRANSPORT_FACTIONS = {"zeppelin": "Horde"}     # classic: zeppelins are Horde; OpenMap's faction field wins
-LINK_FACTIONS = ("Alliance", "Horde")
 HINT_TABLES = ("instances", "transports")
 CITY_FACTIONS = {1453: "Alliance", 1455: "Alliance", 1457: "Alliance",   # Stormwind, Ironforge, Darnassus
                  1454: "Horde", 1456: "Horde", 1458: "Horde"}            # Orgrimmar, Thunder Bluff, Undercity
@@ -208,7 +207,7 @@ def check_bounds(census: dict) -> dict:
     for continent, (left, right, top, bottom) in CONTINENT_BOUNDS.items():
         m = census["maps"].get(continent)
         yards = (m or {}).get("yards")
-        if not isinstance(yards, list) or len(yards) != 2 or not all(_num(v) for v in yards):
+        if not isinstance(yards, list) or len(yards) != 2 or not all(is_number(v) for v in yards):
             raise ValueError(f"bounds gate: census map {continent} has no continent yards")
         size = [left - right, top - bottom]
         diff = [round(size[0] - yards[0], 4), round(size[1] - yards[1], 4)]
@@ -283,16 +282,12 @@ def load_zone_hints(path: Path, census: dict) -> ZoneHints:
     return ZoneHints(tables)
 
 
-def _num(v) -> bool:
-    return isinstance(v, (int, float)) and not isinstance(v, bool)
-
-
 def _is_id(v) -> bool:
     return isinstance(v, int) and not isinstance(v, bool)
 
 
 def _rect_ok(rect) -> bool:
-    return isinstance(rect, (list, tuple)) and len(rect) == 4 and all(_num(v) for v in rect) \
+    return isinstance(rect, (list, tuple)) and len(rect) == 4 and all(is_number(v) for v in rect) \
         and rect[1] > rect[0] and rect[3] > rect[2]
 
 
@@ -369,7 +364,7 @@ def transport_links(places: dict, zones: dict, hints: ZoneHints | None = None) -
             continue
         ends = {"from": (t["continent"], t["x"], t["y"]), "to": (t["to_continent"], t["to_x"], t["to_y"])}
         unknown = [(end, c, x, y) for end, (c, x, y) in ends.items()
-                   if c not in OPENMAP_CONTINENTS or not (_num(x) and _num(y))]
+                   if c not in OPENMAP_CONTINENTS or not (is_number(x) and is_number(y))]
         if unknown:
             for end, c, x, y in unknown:
                 problems.append({"type": "unknown-continent", **where, "end": end, "continent": c, "world": [x, y]})
@@ -450,7 +445,7 @@ def reference_dungeons(places: dict, zones: dict, hints: ZoneHints | None = None
             continue
         names = [m["name"] for m in members]
         if g.get("map") is not None:
-            if not _is_id(g["map"]) or not all(_num(v) and 0 <= v <= 1 for v in (g.get("x"), g.get("y"))):
+            if not _is_id(g["map"]) or not all(is_number(v) and 0 <= v <= 1 for v in (g.get("x"), g.get("y"))):
                 problems.append({"type": "bad-spot", "names": names, "map": g.get("map"), "x": g.get("x"),
                                  "y": g.get("y")})
                 continue
@@ -460,7 +455,7 @@ def reference_dungeons(places: dict, zones: dict, hints: ZoneHints | None = None
             entrance = [g["map"], round(g["x"] * 100, 4), round(g["y"] * 100, 4)]
         else:
             c, x, y = g.get("continent"), g.get("x"), g.get("y")
-            if c not in OPENMAP_CONTINENTS or not (_num(x) and _num(y)):
+            if c not in OPENMAP_CONTINENTS or not (is_number(x) and is_number(y)):
                 problems.append({"type": "unknown-continent", "names": names, "continent": c, "world": [x, y]})
                 continue
             continent = OPENMAP_CONTINENTS[c]
@@ -531,14 +526,6 @@ def dungeons_toml(dungeons: dict[str, dict]) -> str:
                       "source"):
             parts.append(f"{field} = {_toml_value(dungeons[key][field])}\n")
     return "".join(parts)
-
-
-def write_text_atomic(path: Path, text: str) -> None:
-    """Writes text to path through a temp file and os.replace, making the parent dir."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(text, encoding="utf-8")
-    os.replace(tmp, path)
 
 
 # ---------------------------------------------------------------- CLI

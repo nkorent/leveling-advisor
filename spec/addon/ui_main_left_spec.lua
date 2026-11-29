@@ -26,7 +26,9 @@ describe("main page, left side", function()
       reason = "You are here — finish before you leave", isHere = true }, m.zones[1])
     assert.equal("1 quest for you · ~900 XP", m.zones[3].stats)
     assert.equal("Catch up — 1 quest you skipped at your level", m.zones[3].reason)
-    assert.is_nil(m.dungeon)
+    -- 0.6.1 owner's rule: the dungeon whose range holds level 18 (WC 15–24), one quest to do
+    assert.same({ key = "WC", name = "Wailing Caverns", levels = "15–24", group = "5 players",
+      stats = "1 quest for you · ~1,800 XP", reason = "Best at 19 — 1 quest to do", artMapID = 1440 }, m.dungeon)
   end)
 
   it("char line leaves out an unknown zone and the percent without xpMax", function()
@@ -42,7 +44,7 @@ describe("main page, left side", function()
     local m = ns.UI.Model.left(ns.Advisor.last.rec, ns.Advisor.last.state, ns.Advisor.db, {})
     assert.same({ key = "BFD", name = "Blackfathom Deeps", levels = "22–28", group = "5 players",
       stats = "4 quests for you · ~8,400 XP",
-      reason = "Best at 22 — three of its quests start on your way", artMapID = 1440 }, m.dungeon)
+      reason = "Best at 25 — 4 quests to do", artMapID = 1440 }, m.dungeon)
   end)
 
   it("ZoneArt crop places 8 tiles, fit places 12", function()
@@ -80,10 +82,14 @@ describe("main page, left side", function()
     assert.same({ 0.16, 0.11, 0.05 }, { unpack(c.laCard.border[1].color, 1, 3) })
   end)
 
-  it("dungeon card hidden at S18, shown at S22 and opens the dungeon", function()
-    local ns, _, fake = open()
-    assert.is_false(fake.visible(fake.text("Blackfathom Deeps")) or false)
+  it("dungeon card hidden with no dungeon, Wailing Caverns at S18, Blackfathom Deeps at S22 and opens it", function()
+    -- level 14: no dungeon's range holds it
+    local ns, _, fake = open({ state = ui.with("S18", { level = 14 }) })
     assert.is_false(fake.visible(fake.text("Recommended Dungeon")) or false)
+    fake.setState("S18")
+    ns.UI.refresh()
+    assert.is_true(fake.visible(fake.text("Wailing Caverns")))
+    assert.is_false(fake.visible(fake.text("Blackfathom Deeps")) or false)
     fake.setState("S22")
     ns.UI.refresh()
     assert.is_true(fake.visible(fake.text("Blackfathom Deeps")))

@@ -17,8 +17,7 @@ describe("UI.Style", function()
     assert.same({ 860, 620, 18, 382 }, { S.WIDTH, S.HEIGHT, S.PAGE_PAD, S.CONTENT_W })
   end)
 
-  it("DIFFICULTY is the map pins' colour table", function()
-    assert.equal(ns.MapPins.COLORS, S.DIFFICULTY)
+  it("DIFFICULTY: the difficulty colours (the book's and the map pins')", function()
     assert.same({
       grey = { 0.5, 0.5, 0.5 },
       green = { 0.25, 0.75, 0.25 },
@@ -26,6 +25,21 @@ describe("UI.Style", function()
       orange = { 1.0, 0.5, 0.25 },
       red = { 1.0, 0.1, 0.1 },
     }, S.DIFFICULTY)
+    assert.equal(S.DIFFICULTY.orange, S.difficulty("orange"))
+    assert.equal(S.DIFFICULTY.yellow, S.difficulty("purple"))
+    assert.equal(S.DIFFICULTY.yellow, S.difficulty(nil))
+    assert.equal(" \194\183 ", S.SEP)
+  end)
+
+  it("hideTooltipOf hides the tooltip only for its owner", function()
+    local a, b = fake.newFrame("Frame"), fake.newFrame("Frame")
+    fake.tooltip:SetOwner(a, "ANCHOR_RIGHT")
+    fake.tooltip:Show()
+    S.hideTooltipOf(b)
+    S.hideTooltipOf(nil)
+    assert.is_true(fake.tooltip:IsShown())
+    S.hideTooltipOf(a)
+    assert.is_false(fake.tooltip:IsShown())
   end)
 
   it("number", function()

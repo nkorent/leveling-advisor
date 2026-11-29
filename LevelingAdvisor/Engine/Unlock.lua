@@ -334,9 +334,11 @@ end
 -- { index, length }: index = 1 + the quests the Unlock Path counts before this one (its
 -- total, an any-group once), length = index + the longest chain of quests that need this one.
 -- nil when the quest (or stub) is unknown or neither comes before nor after another quest.
-function Unlock.position(db, questID, state)
+-- `path` (optional): the quest's Unlock.path for this state when the caller has walked it
+-- already (false: it has none), so it is not walked again.
+function Unlock.position(db, questID, state, path)
   if not record(db, questID) then return nil end
-  local path = Unlock.path(db, questID, state)
+  if path == nil then path = Unlock.path(db, questID, state) end
   local before = path and path.total or 0
   local after = stepsAfter(forward(db), questID)
   if before == 0 and after == 0 then return nil end

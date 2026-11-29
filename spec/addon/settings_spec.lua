@@ -9,6 +9,8 @@ local function fakeFrames(created)
     function fs:SetText(t) self.text = t end
     function fs:SetPoint() end
     function fs:SetFontObject() end
+    function fs:SetWordWrap(v) self.wordWrap = v end
+    function fs:SetJustifyH(v) self.justifyH = v end
     return fs
   end
   local function newFrame(kind, name, parent, template)
@@ -54,10 +56,15 @@ describe("Settings", function()
     assert.equal(7, ns.Settings.get("markerIcon"))
     assert.is_nil(ns.Settings.get("taskBoxPos"))
     assert.same({ elite = true, dungeons = true, pinsAll = true, recorder = true, minimap = true,
-      giverRibbon = true, guide = true, markerIcon = 7, taskBox = true }, ns.Settings.DEFAULTS)
+      giverRibbon = true, guide = true, markerIcon = 7, taskBox = true,
+      pinScale = 1, fontScale = 1, windowScale = 1 }, ns.Settings.DEFAULTS)
     assert.is_nil(ns.Settings.PER_CHARACTER.markerIcon) -- per account
     assert.is_nil(ns.Settings.PER_CHARACTER.taskBox)
     assert.is_nil(ns.Settings.PER_CHARACTER.taskBoxPos)
+    for _, k in ipairs({ "pinScale", "fontScale", "windowScale" }) do
+      assert.equal(1, ns.Settings.get(k))
+      assert.is_nil(ns.Settings.PER_CHARACTER[k])
+    end
   end)
 
   it("keeps the guide per character, in a table made on the first write", function()
@@ -111,10 +118,10 @@ describe("Settings", function()
 
   it("aboutLine with and without data meta", function()
     local ns = setup()
-    assert.equals("Leveling Advisor 0.6.0 — GPL-3.0 — " .. SOURCES .. " Game data not built.",
+    assert.equals("Leveling Advisor 0.6.1 — GPL-3.0 — " .. SOURCES .. " Game data not built.",
       ns.Settings.aboutLine())
     ns.Data = { meta = { gameData = "1.60.1" } }
-    assert.equals("Leveling Advisor 0.6.0 — GPL-3.0 — " .. SOURCES .. " Game data 1.60.1.",
+    assert.equals("Leveling Advisor 0.6.1 — GPL-3.0 — " .. SOURCES .. " Game data 1.60.1.",
       ns.Settings.aboutLine())
   end)
 
@@ -225,6 +232,36 @@ describe("Settings", function()
       assert.equals(7, id)
     end)
 
+    it("reuses one panel frame on a client without a panel API", function()
+      local ns, _, _, created = setup()
+      ns.Settings.open()
+      ns.Settings.open()
+      assert.is_nil(ns.Settings.registerPanel())
+      local panels = 0
+      for _, f in ipairs(created) do
+        if f.name == "Leveling Advisor" then panels = panels + 1 end
+      end
+      assert.equals(1, panels)
+      assert.equals(8, #checkboxes(created))
+    end)
+
+    it("registers its panel once", function()
+      local registered = 0
+      local cat = { GetID = function() return 3 end }
+      local ns, _, _, created = setup({
+        Settings = {
+          RegisterCanvasLayoutCategory = function() return cat end,
+          RegisterAddOnCategory = function() registered = registered + 1 end,
+          OpenToCategory = function() end,
+        },
+      })
+      assert.equals(cat, ns.Settings.registerPanel())
+      ns.Settings.open()
+      assert.equals(cat, ns.Settings.registerPanel())
+      assert.equals(1, registered)
+      assert.equals(8, #checkboxes(created))
+    end)
+
     it("falls back to the legacy opener", function()
       local opened
       local ns = setup({
@@ -326,5 +363,26 @@ describe("Settings marker row", function()
     local buttons, highlight = row(fake, frame)
     frame:GetScript("OnShow")(frame)
     assert.equal(buttons[7], on(highlight))
+  end)
+
+  -- 0.6.1 (owner): the About line wraps at the panel's width instead of running past it.
+  it("the about line wraps: anchored to both top corners of the panel, 16 px in, left-justified", function()
+    local ns, env, fake, frame = panel()
+    local about = fake.find(function(w)
+      return w.kind == "FontString" and w.parent == frame and w.text == ns.Settings.aboutLine()
+    end)
+    assert.is_truthy(about)
+    assert.is_true(about.wordWrap)
+    assert.equal("LEFT", about.justifyH)
+    assert.equal(2, about:GetNumPoints())
+    -- the top edge and both side edges, from the same y: its height is its text's (a RIGHT
+    -- anchor would fix its vertical centre to the panel's too)
+    local p1, rel1, relP1, x1, y1 = about:GetPoint(1)
+    assert.same({ "TOPLEFT", frame, "TOPLEFT", 16 }, { p1, rel1, relP1, x1 })
+    assert.same({ "TOPRIGHT", frame, "TOPRIGHT", -16, y1 }, { about:GetPoint(2) })
+    -- OnShow sets the text again (a data build may have changed it): still wrapped
+    frame:GetScript("OnShow")(frame)
+    assert.is_true(about.wordWrap)
+    assert.same({}, env.errors)
   end)
 end)

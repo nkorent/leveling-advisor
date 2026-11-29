@@ -146,7 +146,9 @@ describe("minimap button", function()
   end)
 
   it("the menu's Resume guide resumes the guide and puts its waypoint back", function()
-    local ns, env, fake, _, btn = load()
+    -- 4730 turned in and 5061 done: the guide's step is 4763's pickup at 37.4, 40.1
+    local ns, env, fake, _, btn = load({ state = ui.with("S18", { log = { [966] = { complete = false } },
+      completed = { [4762] = true, [965] = true, [4730] = true, [5061] = true } }) })
     fake.setUserWaypoint(nil)
     ns.Events.dispatch("USER_WAYPOINT_UPDATED")
     assert.is_true(ns.UI.Guide.paused())

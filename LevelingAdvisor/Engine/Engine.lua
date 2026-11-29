@@ -1,6 +1,6 @@
 local _, ns = ...
 
--- Facade: the whole Recommendation (Contract C) in one call.
+-- Facade: the whole Recommendation (zones, dungeon, sections) in one call.
 local Engine = {}
 ns.Engine = Engine
 
@@ -36,23 +36,28 @@ function Engine.compute(db, state)
   local reach = ns.Travel.fromPlayer(db, state)
   local zones = ns.ZoneScore.rank(db, state, candidates, reach)
   local sections = ns.Sections.build(db, state, candidates, zones)
-  local dungeon = ns.Dungeons.recommend(db, state, candidates, zones, reach)
+  local dungeon = ns.Dungeons.recommend(db, state)
   local rec = { zones = zones, dungeon = dungeon, sections = sections }
   reusable[rec] = { db = db, state = state, candidates = candidates, print = fingerprint(state) }
   return rec
 end
 
--- clock: optional function returning milliseconds
-function Engine.route(db, state, mapID, rec, clock)
+-- The candidates to route on: the ones compute built for rec when the reuse rule above
+-- holds (same db, same state table, same fingerprint), else a fresh build.
+local function candidatesFor(db, state, rec)
   local seen = rec and reusable[rec]
-  local candidates
   if seen and seen.db == db and seen.state == state and seen.print == fingerprint(state) then
-    candidates = seen.candidates
-  else
-    candidates = ns.Candidates.build(db, state)
+    return seen.candidates
   end
-  return ns.Route.forZone(db, state, mapID, candidates, {
+  return ns.Candidates.build(db, state)
+end
+
+-- clock: optional function returning milliseconds; keep: optional current target to keep as
+-- the first stop ({ questID, kind, objectiveIndex }, Route.forZone's opts.keep)
+function Engine.route(db, state, mapID, rec, clock, keep)
+  return ns.Route.forZone(db, state, mapID, candidatesFor(db, state, rec), {
     dungeonKey = rec and rec.dungeon and rec.dungeon.key,
     clock = clock,
+    keep = keep,
   })
 end

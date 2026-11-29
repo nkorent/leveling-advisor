@@ -4,7 +4,7 @@ local call, method = ns.Util.call, ns.Util.method
 local inCombat = ns.Util.inCombat
 local L, Locale = ns.L, ns.Locale
 
--- Shift+click marking (design 2026-11-28, "1. Mark core" and Amendment A).
+-- Shift+click marking.
 -- SetRaidTarget is protected on this client: only a hardware click that runs a
 -- secure action can put a raid marker on a unit. Two kinds of buttons:
 --   * LevelingAdvisorMarkButton, hidden, SecureActionButtonTemplate on UIParent:
@@ -108,15 +108,7 @@ local function liveInfo()
 end
 
 -- Runs one of our handlers: an error goes to the error handler, never further.
-local function safe(fn, ...)
-  if type(fn) ~= "function" then return nil end
-  local ok, res = pcall(fn, ...)
-  if not ok then
-    geterrorhandler()(res)
-    return nil
-  end
-  return res
-end
+local safe = ns.Util.safe
 
 ---------------------------------------------------------------------------
 -- The marker button.
@@ -129,6 +121,10 @@ do
 end
 
 local configured, pendingSync = false, false
+-- From PLAYER_REGEN_DISABLED (just before the lockdown, when InCombatLockdown() is still
+-- false) to PLAYER_REGEN_ENABLED: no cover comes up, and a tooltip drawn then already
+-- says marking is off.
+local fighting = false
 
 local function configure(b)
   b:SetAttribute("type", "raidtarget")
@@ -254,12 +250,12 @@ local function place(c, host, region, text, watch)
 end
 
 -- Lays a cover over region for a mark click on name and returns it; nil in
--- combat, without the secure template, for a name Mark.macro refuses or for a
--- region without a frame. handlers (all optional): click(mouseButton) is the
--- region's own click, enter(cover) and leave(cover) its hover, valid() -> bool
--- keeps the cover while true. A region keeps one cover.
+-- combat (from PLAYER_REGEN_DISABLED on), without the secure template, for a name
+-- Mark.macro refuses or for a region without a frame. handlers (all optional):
+-- click(mouseButton) is the region's own click, enter(cover) and leave(cover) its
+-- hover, valid() -> bool keeps the cover while true. A region keeps one cover.
 function Mark.cover(region, name, handlers)
-  if not button or region == nil or inCombat() then return nil end
+  if not button or region == nil or fighting or inCombat() then return nil end
   local text = Mark.macro(name)
   if not text then return nil end
   local host = hostOf(region)
@@ -326,9 +322,10 @@ function Mark.markable(name, npcID)
     and ns.Util.name("npc", npcID, name) == name
 end
 
--- The grey tooltip line of a markable region: text, r, g, b.
+-- The grey tooltip line of a markable region: text, r, g, b. From the start of combat
+-- (PLAYER_REGEN_DISABLED) it says marking is off.
 function Mark.tooltipLine(name)
-  if inCombat() then return COMBAT_LINE, GREY, GREY, GREY end
+  if fighting or inCombat() then return COMBAT_LINE, GREY, GREY, GREY end
   return Locale.format("Shift+click: mark %s %s", tostring(name), Mark.iconText()), GREY, GREY, GREY
 end
 
@@ -357,18 +354,19 @@ function Mark.shiftLeave(region)
   if c then Mark.uncover(c) end
 end
 
--- Shift down covers the hovered region, Shift up lets its cover go. A region
--- that was hidden without its OnLeave reaching us (a book closed by the click)
--- is forgotten rather than given a cover nobody sees.
+-- Shift down covers the hovered region, Shift up lets its cover go once no Shift
+-- key is held (releasing one while the other is down keeps it). A region that was
+-- hidden without its OnLeave reaching us (a book closed by the click) is forgotten
+-- rather than given a cover nobody sees.
 local function onModifier(key, down)
-  if not SHIFT_KEYS[key] or not hovered or inCombat() then return end
+  if not SHIFT_KEYS[key] or not hovered or fighting or inCombat() then return end
   if down == 1 or down == true then
     if method(hovered.region, "IsVisible") == false then
       hovered = nil
       return
     end
     Mark.cover(hovered.region, hovered.name, hovered.handlers)
-  else
+  elseif not shiftHeld() then
     local c = byRegion[hovered.region]
     if c then Mark.uncover(c) end
   end
@@ -394,9 +392,15 @@ local function remacro()
   end
 end
 
-ns.Events.on("PLAYER_REGEN_DISABLED", function() Mark.uncoverAll() end)
+-- Registered before MapPins and MiniMap (TOC order): their combat handlers redraw a
+-- tooltip after the covers are gone and `fighting` is set or cleared.
+ns.Events.on("PLAYER_REGEN_DISABLED", function()
+  fighting = true
+  Mark.uncoverAll()
+end)
 ns.Events.on("MODIFIER_STATE_CHANGED", onModifier)
 ns.Events.on("PLAYER_REGEN_ENABLED", function()
+  fighting = false
   if pendingSync then sync() end
 end)
 ns.Settings.onChange(function(key)

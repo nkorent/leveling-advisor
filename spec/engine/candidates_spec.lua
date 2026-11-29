@@ -12,12 +12,6 @@ describe("Candidates level fit", function()
     db = ns.DB.new(H.data())
   end)
 
-  local function dbWith(edit)
-    local data = H.data()
-    edit(data.quests)
-    return ns.DB.new(data)
-  end
-
   local function cand(d, s, id)
     return H.candidateFor(ns.Candidates.build(d, s), id)
   end
@@ -28,7 +22,8 @@ describe("Candidates level fit", function()
   end)
 
   it("a soon quest is later, class quests too", function()
-    local d = dbWith(function(q)
+    local d = H.dbWith(ns, function(data)
+      local q = data.quests
       q[4763][5] = 19 -- requiredLevel 19 at level 18
       q[5061][5] = 19 -- the druid class quest
     end)
@@ -38,6 +33,21 @@ describe("Candidates level fit", function()
     end
     -- a soon quest of a fitting colour is later all the same
     assert.equals("yellow", cand(d, S18, 4763).fit)
+  end)
+
+  -- 0.6.1 #45: the XP a candidate carries
+  it("takes the XP the player recorded for a quest at this level over the estimate", function()
+    assert.equals(1700, cand(db, S18, 4763).xp)
+    assert.equals(1875, cand(db, with(S18, { recordedXP = { [4763] = { [18] = 1875 } } }), 4763).xp)
+  end)
+
+  -- Dungeon quests have their own setting (dungeons); the elite setting leaves them alone.
+  it("elite off keeps a dungeon quest for a group of five, and drops an elite quest", function()
+    local s = with(H.states.S20, { settings = { elite = false, dungeons = true } })
+    local wc = cand(db, s, 1486)
+    assert.is_not_nil(wc, "the dungeon quest was dropped")
+    assert.same({ "eligible", 5 }, { wc.status, wc.quest.groupSize })
+    assert.is_nil(cand(db, s, 1000))
   end)
 
   it("yellow and green quests stay eligible", function()

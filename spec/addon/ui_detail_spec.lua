@@ -6,6 +6,9 @@ describe("quest detail page", function()
   local function load(opts)
     opts = opts or {}
     opts.state = opts.state or "S18"
+    -- these tests are about the sections' rows: "Your route" (ui_main_route_spec) starts
+    -- collapsed, so every row stays in its section (0.6.1 Task 14)
+    opts.chardb = opts.chardb or { collapsed = { route = true } }
     ns, env, fake = ui.load(opts)
     db, state = ns.Advisor.db, ns.Advisor.last.state
   end
@@ -309,7 +312,7 @@ describe("quest detail page", function()
     ns.UI.select(7003) -- an available quest: a kept source would still say how far 4763's giver is
     assert.equal(7003, ns.UI.current().questID)
     assert.is_nil(ns.UI.current().source)
-    assert.truthy(fake.visible(fake.text("Step 2 of your Darkshore route.")))
+    assert.truthy(fake.visible(fake.text("Step 3 of your Darkshore route.")))
     assert.falsy(fake.visible(fake.text("Its quest giver is 51 yd from you.")))
     ns.UI.select(4730) -- a complete one
     assert.truthy(fake.visible(fake.text("It is complete: turn it in to Marine Tidehunter.")))
@@ -677,6 +680,33 @@ describe("quest detail page", function()
         local d = detail(966)
         assert.is_falsy(d.parts.head.meta:GetText():find("Chain ", 1, true))
         assert.truthy(fake.visible(fake.text("1 quest before this one · 1 done"))) -- the path still shows
+      end)
+
+      it("an Unlock error is reported once per session, however often rows and pages ask", function()
+        load()
+        ns.Unlock.position = function() error("position broke") end
+        local QI = ns.UI.QuestInfo
+        for _ = 1, 3 do assert.is_nil(QI.chainPosition(db, 966, state)) end
+        detail(966)
+        ns.UI.refresh()
+        ns.UI.open()
+        assert.equal(1, #env.errors)
+        assert.truthy(env.errors[1]:find("position broke", 1, true))
+        assert.truthy(fake.visible(fake.text("1 quest before this one · 1 done"))) -- the path still shows
+      end)
+
+      it("the detail page walks the unlock path once", function()
+        load()
+        local walks = ui.spy(ns.Unlock, "path")
+        local m = ns.UI.QuestInfo.detail(db, 966, state, { section = "chains" })
+        assert.equal(1, walks.n) -- the Unlock Path, its status, "Chain n/m" and Why Now
+        assert.equal("Chain 2/3", m.chainText)
+        assert.equal("The next step of a chain you have started (step 2 of 3).", m.why)
+        walks.n = 0
+        m = ns.UI.QuestInfo.detail(db, 991, state, { section = "chains" }) -- a quest on no chain
+        assert.equal(1, walks.n)
+        assert.is_nil(m.chainText)
+        assert.same({}, env.errors)
       end)
 
       it("Unlock.path throwing: the page renders without the section and the error is reported", function()

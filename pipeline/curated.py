@@ -12,10 +12,10 @@ import re
 import tomllib
 from pathlib import Path
 
-LINK_KINDS = ("walk", "boat", "zeppelin", "tram", "portal", "flight")
+from pipeline.common import LINK_FACTIONS, LINK_KINDS, is_number
+
 ZONE_FACTIONS = ("Alliance", "Horde", "Contested")
 ZONE_KINDS = ("city", "battleground")   # optional zones.toml `kind`; absent = a leveling zone
-LINK_FACTIONS = ("Alliance", "Horde")
 DUNGEON_FACTIONS = ("Alliance", "Horde", "Both")
 GENERATED_SOURCES = ("openmap",)   # removable with build --without
 CURATED_SOURCE = "curated"
@@ -29,12 +29,8 @@ def read_toml(path: Path) -> dict:
         raise ValueError(f"{path}: invalid TOML: {e}") from e
 
 
-def _num(v) -> bool:
-    return isinstance(v, (int, float)) and not isinstance(v, bool)
-
-
 def _coord(v, where: str) -> None:
-    if not _num(v) or not 0 <= v <= 100:
+    if not is_number(v) or not 0 <= v <= 100:
         raise ValueError(f"{where}: coordinate {v!r} outside 0-100")
 
 

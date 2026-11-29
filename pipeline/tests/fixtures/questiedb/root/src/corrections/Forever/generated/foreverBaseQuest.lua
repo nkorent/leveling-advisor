@@ -10,6 +10,7 @@ function ForeverBaseQuest:Load()
         [100] = { -- Layered Quest : https://wowhead.com/forever/quest=100
             [questKeys.questLevel] = 10,
             [questKeys.preQuestSingle_add] = {3},
+            [questKeys.reputationReward_add] = {{2586, 10}},
         },
         [200] = { -- Ops Quest : https://wowhead.com/forever/quest=200
             [questKeys.startedBy_add] = {nil, {424005}},

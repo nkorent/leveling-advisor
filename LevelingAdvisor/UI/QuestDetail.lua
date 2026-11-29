@@ -5,11 +5,13 @@ local Style, QuestInfo = UI.Style, UI.QuestInfo
 local method = ns.Util.method
 local L = ns.L
 
--- The quest detail page: a scrolling stack of named sections (spec 5.6).
+-- The quest detail page: a scrolling stack of named sections.
 local W = 360
 local GAP = 10
+-- px at text size 1; the ones that hold text grow with it (Style.fit)
 local GIVER_H, BUTTON_H = 56, 26
 local HEADING_H = 24
+local COORDS_Y, STATUS_Y = 23, 38 -- the giver's coordinates and status lines
 local ORDER = { "head", "giver", "unlock", "map", "why", "objective", "items", "actions" }
 
 local function fill(frame, r, g, b, a)
@@ -58,9 +60,9 @@ local function buildGiver(frame)
   g.title:SetWidth(W - 30 - 44)
   g.title:SetWordWrap(false)
   g.coords = Style.text(frame, "GameFontNormalSmall", Style.INK_SOFT)
-  g.coords:SetPoint("TOPLEFT", frame, "TOPLEFT", 30, -23)
+  g.coords:SetPoint("TOPLEFT", frame, "TOPLEFT", 30, -COORDS_Y)
   g.status = Style.text(frame, "GameFontNormalSmall", Style.INK_SOFT)
-  g.status:SetPoint("TOPLEFT", frame, "TOPLEFT", 30, -38)
+  g.status:SetPoint("TOPLEFT", frame, "TOPLEFT", 30, -STATUS_Y)
   g.status:SetWidth(W - 30 - 44)
   g.status:SetWordWrap(true) -- "Needs 4 earlier quests first. Start with ..." takes two lines
   g.pin = Style.pinButton(frame, nil)
@@ -114,7 +116,7 @@ local function renderHead(d, m)
   h.title:SetWidth(W)
   h.hit:SetHeight(math.max(height(h.title), 20))
   local y = height(h.title) + 4
-  local c = Style.DIFFICULTY[m.color] or Style.DIFFICULTY.yellow
+  local c = Style.difficulty(m.color)
   h.level:SetText("[" .. tostring(m.level or "?") .. "]")
   Style.setTextColor(h.level, c[1], c[2], c[3])
   h.level:ClearAllPoints()
@@ -125,7 +127,7 @@ local function renderHead(d, m)
   if m.chainText then bits[#bits + 1] = m.chainText end
   for _, t in ipairs(m.tags or {}) do bits[#bits + 1] = t.text end
   if m.xpText then bits[#bits + 1] = m.xpText end
-  h.meta:SetText(table.concat(bits, " · "))
+  h.meta:SetText(table.concat(bits, Style.SEP))
   h.meta:SetWidth(W - levelW)
   h.meta:ClearAllPoints()
   h.meta:SetPoint("TOPLEFT", h.title, "TOPLEFT", levelW, -y)
@@ -150,7 +152,10 @@ local function renderGiver(d, m)
   g.title:SetText(m.giver.title or "")
   g.coords:SetText(m.giver.coords or "")
   g.status:SetText(m.giver.status or "")
-  setSection(d, "giver", math.max(GIVER_H, 38 + height(g.status) + 6))
+  local frame = d.byName.giver.frame
+  g.coords:SetPoint("TOPLEFT", frame, "TOPLEFT", 30, -Style.fit(COORDS_Y))
+  g.status:SetPoint("TOPLEFT", frame, "TOPLEFT", 30, -Style.fit(STATUS_Y))
+  setSection(d, "giver", math.max(Style.fit(GIVER_H), Style.fit(STATUS_Y) + height(g.status) + 6))
 end
 
 local function renderBlock(d, name, text)
@@ -158,7 +163,9 @@ local function renderBlock(d, name, text)
   if not text then setSection(d, name, 0); return end
   b.body:SetText(text)
   b.body:SetWidth(W)
-  setSection(d, name, HEADING_H + math.max(height(b.body), 14))
+  local h = Style.fit(HEADING_H)
+  b.body:SetPoint("TOPLEFT", d.byName[name].frame, "TOPLEFT", 0, -h)
+  setSection(d, name, h + math.max(height(b.body), 14))
 end
 
 ---------------------------------------------------------------------------
@@ -190,7 +197,7 @@ local function itemsHeading(p, y, label)
   h:ClearAllPoints()
   h:SetPoint("TOPLEFT", p.frame, "TOPLEFT", 0, -y)
   h:Show(); h.rule:Show()
-  return y + HEADING_H
+  return y + Style.fit(HEADING_H)
 end
 
 local function itemsLabel(p, y, text)

@@ -1,6 +1,6 @@
 """CLI:
   python -m pipeline crawl [--max N] [--refresh-lists] [--reparse] [--out DIR] [--cache DIR]
-  python -m pipeline crawl --dungeons [--refresh-lists] [--out DIR] [--cache DIR]   # dungeon list + pages only
+  python -m pipeline crawl --dungeons [--max N] [--refresh-lists] [--out DIR] [--cache DIR]   # dungeon list + pages only
   python -m pipeline dungeon-quests [--oog DIR] [--curated DIR] [--report FILE]   # pages -> dungeons.quests.generated.toml
   python -m pipeline census [--input FILE] [--out FILE]
   python -m pipeline import-recorder <file-or-> [--out DIR]
@@ -20,8 +20,9 @@ from pathlib import Path
 from pipeline.build import run as run_build
 from pipeline.census import load_census
 from pipeline.crawl import crawl_dungeons, crawl_outofgames
+from pipeline.common import write_json_atomic
 from pipeline.fetch import USER_AGENT, PoliteFetcher
-from pipeline.http import make_http_get
+from pipeline.httpfetch import make_http_get
 from pipeline.merge import REMOVABLE_SOURCES
 from pipeline.poi import run as run_poi
 from pipeline.recorder_import import cmd_import_recorder
@@ -38,7 +39,7 @@ def cmd_crawl(args) -> int:
         # offline: the cached HTML only, no request at all (not even robots.txt)
         fetcher = PoliteFetcher.offline(cache)
         if args.dungeons:
-            result = crawl_dungeons(fetcher, Path(args.out), log=log)
+            result = crawl_dungeons(fetcher, Path(args.out), log=log, max_dungeons=args.max)
         else:
             result = crawl_outofgames(fetcher, Path(args.out), max_quests=args.max, log=log,
                                       refresh_lists=False, reparse=True)
@@ -62,9 +63,10 @@ def cmd_crawl(args) -> int:
 
     fetcher = PoliteFetcher(cache, robots, http_get)
     # robots.txt was a request too: the first crawl request waits min_interval after it.
-    fetcher._last_start = robots_started
+    fetcher.note_request(robots_started)
     if args.dungeons:
-        result = crawl_dungeons(fetcher, Path(args.out), log=log, refresh_lists=args.refresh_lists)
+        result = crawl_dungeons(fetcher, Path(args.out), log=log, refresh_lists=args.refresh_lists,
+                                max_dungeons=args.max)
     else:
         result = crawl_outofgames(fetcher, Path(args.out), max_quests=args.max, log=log,
                                   refresh_lists=args.refresh_lists, reparse=args.reparse)
@@ -84,17 +86,33 @@ def cmd_dungeon_quests(args) -> int:
     from pipeline.curated import read_toml
     from pipeline.dungeon_quests import build_quest_lists, write_quests_toml
     oog, curated = Path(args.oog), Path(args.curated)
-    pages = [json.loads(p.read_text(encoding="utf-8")) for p in sorted((oog / "dungeons").glob("*.json"))]
-    if not pages:
+    files = sorted((oog / "dungeons").glob("*.json"))
+    if not files:
         print(f"dungeon-quests: no dungeon pages in {oog / 'dungeons'} (run: crawl --dungeons)", file=sys.stderr)
         return 2
-    dungeons = read_toml(curated / "dungeons.generated.toml").get("dungeons") or {}
+    pages = []
+    for p in files:
+        try:
+            page = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as e:     # JSONDecodeError and UnicodeDecodeError are ValueErrors
+            print(f"dungeon-quests: cannot read {p}: {e}", file=sys.stderr)
+            return 2
+        if not (isinstance(page, dict) and isinstance(page.get("name"), str)
+                and isinstance(page.get("quest_ids"), list)):
+            print(f"dungeon-quests: {p} is not a dungeon page (needs a name and quest_ids); "
+                  "run: crawl --dungeons --reparse", file=sys.stderr)
+            return 2
+        pages.append(page)
+    try:
+        dungeons = read_toml(curated / "dungeons.generated.toml").get("dungeons") or {}
+    except (OSError, ValueError) as e:
+        print(f"dungeon-quests: cannot read dungeons.generated.toml: {e} (run: poi)", file=sys.stderr)
+        return 2
     known = {int(p.stem) for p in (oog / "quests").glob("*.json") if p.stem.isdigit()}
     lists, report = build_quest_lists(pages, dungeons, known)
     write_quests_toml(lists, curated / "dungeons.quests.generated.toml")
     report_path = Path(args.report)
-    report_path.parent.mkdir(parents=True, exist_ok=True)
-    report_path.write_text(json.dumps(report, indent=1, sort_keys=True), encoding="utf-8")
+    write_json_atomic(report_path, report, sort_keys=True)
     print(f"dungeon-quests: {len(pages)} pages, {len(lists)} dungeons with a list, "
           f"{len(report['unmatched_pages'])} unmatched pages, {len(report['zero_quests'])} with 0 quests, "
           f"{len(report['ambiguous_wing'])} ambiguous-wing pages -> {report_path}", flush=True)
@@ -122,9 +140,7 @@ def cmd_census(args) -> int:
         return 2
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
-    tmp = out.with_name(out.name + ".tmp")
-    tmp.write_text(json.dumps(census, indent=1, ensure_ascii=False), encoding="utf-8")
-    tmp.replace(out)
+    write_json_atomic(out, census)
     maps = census["maps"].values()
     continents = sum(1 for m in maps if m["mapType"] == 2)
     zones = sum(1 for m in maps if m["mapType"] == 3)
@@ -137,7 +153,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="pipeline")
     sub = ap.add_subparsers(dest="cmd", required=True)
     c = sub.add_parser("crawl", help="crawl outof.games quests and NPCs")
-    c.add_argument("--max", type=int, default=None, help="stop after N quests")
+    c.add_argument("--max", type=int, default=None, help="stop after N quests (with --dungeons: after N dungeon pages)")
     c.add_argument("--dungeons", action="store_true",
                    help="crawl only the dungeon list and dungeon pages (no quests or NPCs)")
     c.add_argument("--refresh-lists", action="store_true",

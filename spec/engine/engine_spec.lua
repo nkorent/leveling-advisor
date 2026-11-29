@@ -13,8 +13,8 @@ end
 
 describe("Engine.compute", function()
   it("returns exactly zones, dungeon and sections", function()
-    assert.same({ "sections", "zones" }, sortedKeys(Engine.compute(db, S18))) -- dungeon is nil at 18
-    -- BFD at 22 (its level-23 and -24 quests are orange, so not recommended, at 20)
+    -- no dungeon's level range holds 14 (WC starts at 15)
+    assert.same({ "sections", "zones" }, sortedKeys(Engine.compute(db, with(S18, { level = 14 }))))
     assert.same({ "dungeon", "sections", "zones" }, sortedKeys(Engine.compute(db, H.states.S22)))
   end)
 
@@ -24,7 +24,11 @@ describe("Engine.compute", function()
     -- Darkshore (1439) and Loch Modan (1432) are Alliance-only
     assert.same({ 1440 }, { r.zones[1].mapID })
     assert.equals(1, #r.zones)
-    assert.is_nil(r.dungeon)
+    -- every fixture dungeon quest is Alliance only: nothing for the Horde; the best by level
+    -- is shown (BFD and WC tie at gap 3: the lower key) with the level fit alone
+    assert.same({ "BFD", 0, false, "Best at 25" },
+      { r.dungeon.key, r.dungeon.questCount, r.dungeon.allDone, r.dungeon.reason })
+    assert.same({}, r.dungeon.pickups)
   end)
 
   it("level extremes do not error", function()
@@ -109,6 +113,9 @@ describe("Engine.route candidate reuse", function()
   end)
 end)
 
+-- 0.6.1 #13: the deterministic guards are operation counts (the quest lookups, distances and
+-- improver moves the engine makes); the timings are a coarse check with a wide margin (the
+-- best of several runs), so a loaded machine or a slow CI runner does not decide them.
 describe("Engine performance", function()
   local synthetic = require("spec.helpers.synthetic")
   local big = ns.DB.new(synthetic(7000, 50))
@@ -126,6 +133,33 @@ describe("Engine performance", function()
     return n, dup
   end
 
+  -- The best of `runs` timings of fn (seconds), each after a collection; warm-up calls first,
+  -- so LuaJIT's trace compilation is not timed (WoW has no JIT and never pays it).
+  local function bestOf(runs, warmup, fn)
+    for _ = 1, warmup do fn() end
+    local best = math.huge
+    for _ = 1, runs do
+      collectgarbage()
+      local t = os.clock()
+      fn()
+      best = math.min(best, os.clock() - t)
+    end
+    return best
+  end
+
+  -- How many quest lookups and distances Engine.compute makes on synthetic data of n quests.
+  -- The counters sit on this db and on this spec's own Geo; `distance` is the real
+  -- Geo.distance, which the caller puts back.
+  local function computeCounts(n, distance)
+    local d = ns.DB.new(synthetic(n, 50))
+    local lookups, distances = 0, 0
+    local quest = d.quest
+    d.quest = function(...) lookups = lookups + 1; return quest(...) end
+    ns.Geo.distance = function(...) distances = distances + 1; return distance(...) end
+    Engine.compute(d, S18)
+    return lookups, distances
+  end
+
   it("synthetic data is deterministic and varied", function()
     assert.same(synthetic(7000, 50), synthetic(7000, 50))
     local n, dup = giverStats(synthetic(7000, 50))
@@ -139,44 +173,52 @@ describe("Engine performance", function()
     assert.is_true(#r.sections > 0)
   end)
 
-  -- Warm-up and best-of-batches below exclude only LuaJIT trace compilation
-  -- and GC pauses. WoW has no JIT so never pays that cost; with -joff, cold
-  -- and warm runs take the same time. One call does not finish compiling the
-  -- traces, so this test must not rely on an earlier test having run: it warms
-  -- up on its own (20 untimed calls) and takes the best of 5 timed batches of
-  -- 5 calls, each after a collection. The 10 ms bound is unchanged.
-  it("computes 7,000 quests under 10 ms", function()
-    for _ = 1, 20 do Engine.compute(big, S18) end -- warm up
-    local best = math.huge
-    for _ = 1, 5 do
-      collectgarbage()
-      local t = os.clock()
-      for _ = 1, 5 do Engine.compute(big, S18) end
-      best = math.min(best, (os.clock() - t) / 5)
-    end
-    assert.is_true(best < 0.010, ("best %.2f ms"):format(best * 1000))
+  it("compute's quest lookups and distances grow linearly with the quest count", function()
+    local distance = ns.Geo.distance
+    finally(function() ns.Geo.distance = distance end)
+    local l1, d1 = computeCounts(3500, distance)
+    local l2, d2 = computeCounts(7000, distance)
+    assert.is_true(l1 > 0 and d1 > 0)
+    -- twice the quests (in as many zones): at most 2.2 times the work, never a square
+    assert.is_true(l2 <= 2.2 * l1, ("quest lookups %d -> %d"):format(l1, l2))
+    assert.is_true(d2 <= 2.2 * d1, ("distances %d -> %d"):format(d1, d2))
   end)
 
-  it("routes the busiest synthetic zone under 15 ms", function()
-    local busiest, most = nil, -1
-    for _, id in ipairs(big:zoneIDs()) do
-      local n = #big:questsInZone(id)
-      if n > most then busiest, most = id, n end
+  -- Coarse: the count test above carries the guarantee. About 3 ms with LuaJIT on a desktop
+  -- (the design's goal is 10 ms); the bound passes a machine 5 times slower.
+  it("computes 7,000 quests under 15 ms (best of 5 batches of 5)", function()
+    local batch = bestOf(5, 4, function()
+      for _ = 1, 5 do Engine.compute(big, S18) end
+    end)
+    assert.is_true(batch / 5 < 0.015, ("best %.2f ms"):format(batch / 5 * 1000))
+  end)
+
+  -- Without a clock only the evaluated-move cap stops the improver: the same work on every
+  -- machine. (The hook on RouteImprove.improve reads its stats; finally puts it back.)
+  it("routes the busiest synthetic zone within the improver's move cap, without a clock", function()
+    local improve, seen = ns.RouteImprove.improve, nil
+    ns.RouteImprove.improve = function(...)
+      local steps, stats = improve(...)
+      seen = stats
+      return steps, stats
     end
+    finally(function() ns.RouteImprove.improve = improve end)
+    local steps = Engine.route(big, S18, H.busiestZone(big), Engine.compute(big, S18))
+    assert.is_true(#steps > 0)
+    assert.is_true(seen.evaluated <= ns.Tuning.ROUTE_IMPROVE_MAX_EVALUATED)
+    assert.is_true(seen.passes <= ns.Tuning.ROUTE_IMPROVE_MAX_PASSES)
+  end)
+
+  -- Coarse: the move-cap test above carries the guarantee. About 9 ms with LuaJIT on a desktop
+  -- (the greedy, then the improver until its 3 ms budget); the bound passes a machine 5 times
+  -- slower.
+  it("routes the busiest synthetic zone under 45 ms (best of 5)", function()
+    local busiest = H.busiestZone(big)
     local rec = Engine.compute(big, S18)
     local clock = function() return os.clock() * 1000 end
-    -- One untimed run warms LuaJIT's trace compiler. The timed figure is the
-    -- best of three runs after a collection, so a GC pause or a busy machine
-    -- does not decide the result.
-    local steps = Engine.route(big, S18, busiest, rec, clock)
-    local ms = math.huge
-    for _ = 1, 3 do
-      collectgarbage()
-      local t = os.clock()
-      steps = Engine.route(big, S18, busiest, rec, clock)
-      ms = math.min(ms, (os.clock() - t) * 1000)
-    end
-    assert.is_true(ms < 15, ("best %.2f ms"):format(ms))
+    local steps
+    local best = bestOf(5, 1, function() steps = Engine.route(big, S18, busiest, rec, clock) end)
+    assert.is_true(best < 0.045, ("best %.2f ms"):format(best * 1000))
     assert.is_true(#steps > 0)
   end)
 end)

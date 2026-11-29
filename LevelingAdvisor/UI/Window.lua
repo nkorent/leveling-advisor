@@ -1,6 +1,6 @@
 local _, ns = ...
 
--- The advisor book (spec 5.5): one ButtonFrameTemplate window with two
+-- The advisor book: one ButtonFrameTemplate window with two
 -- parchment pages, a footer (settings toggles and the game data version), a
 -- settings gear, a view registry and a back stack.
 --
@@ -50,10 +50,7 @@ local frame, pages, toggles
 local restored = false   -- the last view is restored on the first open after login
 local skipRender = false -- UI.show opens a closed book without rendering the old view
 
-local function report(err)
-  local handler = call(geterrorhandler)
-  if handler then pcall(handler, err) end
-end
+local report = ns.Util.report
 
 ---------------------------------------------------------------------------
 -- Tooltips.
@@ -97,12 +94,17 @@ local function setPortrait(f)
   if type(tex) == "table" then call(SetPortraitTexture, tex, "player") end
 end
 
+-- The offsets of a point are in the book's own units, so they depend on its size
+-- (windowScale): w.scale is the size they were saved at (nil: 1), and they are
+-- converted to the book's size now, which keeps the point where it was.
 local function restorePosition(f)
   f:ClearAllPoints()
   local w = type(ns.db) == "table" and ns.db.window
   -- Init.migrate always creates db.window, so only a saved point counts.
   if type(w) == "table" and type(w.point) == "string" then
-    f:SetPoint(w.point, UIParent, w.relPoint or w.point, tonumber(w.x) or 0, tonumber(w.y) or 0)
+    local saved, now = tonumber(w.scale) or 1, f:GetScale()
+    f:SetPoint(w.point, UIParent, w.relPoint or w.point,
+      (tonumber(w.x) or 0) * saved / now, (tonumber(w.y) or 0) * saved / now)
   else
     f:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
   end
@@ -114,7 +116,139 @@ local function savePosition(f)
   if type(point) ~= "string" then return end
   if type(ns.db.window) ~= "table" then ns.db.window = {} end
   local w = ns.db.window
+  local scale = f:GetScale()
   w.point, w.relPoint, w.x, w.y = point, relPoint, x, y
+  w.scale = scale ~= 1 and scale or nil
+end
+
+---------------------------------------------------------------------------
+-- Window size (Settings windowScale): the whole book scales in proportion, its content
+-- keeps its layout (no reflow) and its top-left corner stays in place. The grip at its
+-- bottom-right corner and the Options slider both set it.
+---------------------------------------------------------------------------
+local GRIP_SIZE = 16
+local GRIP = "Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-"
+
+-- The sizes the book may take: the setting's range, the top no larger than the screen
+-- (UIParent) holds.
+local function scaleRange()
+  local r = type(ns.Settings.RANGES) == "table" and ns.Settings.RANGES.windowScale
+    or { min = 0.7, max = 1.5 }
+  local hi = r.max
+  local w, h = tonumber(method(UIParent, "GetWidth")), tonumber(method(UIParent, "GetHeight"))
+  if w and h and w > 0 and h > 0 then hi = math.min(hi, w / Style.WIDTH, h / Style.HEIGHT) end
+  return r.min, math.max(r.min, hi)
+end
+
+local function clampScale(s)
+  local lo, hi = scaleRange()
+  return math.min(math.max(s, lo), hi)
+end
+
+-- The book's top-left corner in UIParent's units, or nil before it has a layout.
+local function topLeft(f)
+  local l, t = tonumber(method(f, "GetLeft")), tonumber(method(f, "GetTop"))
+  if not (l and t) then return nil end
+  local s = f:GetScale()
+  return l * s, t * s
+end
+
+-- Scales the book to s, its top-left corner at (x, y) in UIParent's units (default: where
+-- it is). A book without a layout yet keeps its anchor point in place instead.
+local function setScale(f, s, x, y)
+  local old = f:GetScale()
+  if not x then x, y = topLeft(f) end
+  f:SetScale(s)
+  if x then
+    f:ClearAllPoints()
+    f:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", x / s, y / s)
+    return
+  end
+  local point, rel, relPoint, px, py = f:GetPoint(1)
+  if type(point) == "string" then
+    f:ClearAllPoints()
+    f:SetPoint(point, rel, relPoint, (tonumber(px) or 0) * old / s, (tonumber(py) or 0) * old / s)
+  end
+end
+
+-- The cursor in UIParent's units, or nil without the API.
+local function cursor()
+  local cx, cy = call(GetCursorPosition)
+  cx, cy = tonumber(cx), tonumber(cy)
+  if not (cx and cy) then return nil end
+  local k = tonumber(method(UIParent, "GetEffectiveScale")) or 1
+  if k <= 0 then k = 1 end
+  return cx / k, cy / k
+end
+
+-- The cursor (cx, cy) projected on the book's diagonal from its top-left corner (d.x, d.y),
+-- as a size: the size whose bottom-right corner is nearest the cursor.
+local function project(d, cx, cy)
+  local w, h = Style.WIDTH, Style.HEIGHT
+  return ((cx - d.x) * w + (d.y - cy) * h) / (w * w + h * h)
+end
+
+-- Whole hundredths within the range, rounded down when rounding would leave it.
+local function settle(s)
+  local lo, hi = scaleRange()
+  s = math.floor(s * 100 + 0.5) / 100
+  if s > hi then s = math.floor(hi * 100) / 100 end
+  return math.max(s, lo)
+end
+
+local function buildGrip(f)
+  local grip = CreateFrame("Button", nil, f)
+  grip:SetSize(GRIP_SIZE, GRIP_SIZE)
+  grip:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -1, 1)
+  grip:SetNormalTexture(GRIP .. "Up")
+  grip:SetHighlightTexture(GRIP .. "Highlight")
+  grip:SetPushedTexture(GRIP .. "Down")
+  -- While a drag is on: the top-left corner (x, y), the size at the press (scale), the
+  -- press point (cx, cy), the grab (the size over the press point's projection: the
+  -- cursor holds the grip where it took it, not at the corner) and whether it moved.
+  local drag
+  local function finish()
+    grip:SetScript("OnUpdate", nil)
+    local d = drag
+    drag = nil
+    if not (d and d.moved) then return end -- a click: nothing changes, nothing is saved
+    local size = settle(f:GetScale())
+    if math.abs(size - d.scale) < 0.001 then
+      setScale(f, d.scale, d.x, d.y) -- back to the size it had: nothing to save
+      return
+    end
+    setScale(f, size, d.x, d.y)
+    savePosition(f)
+    ns.Settings.set("windowScale", size) -- the listener below finds the book at that size
+  end
+  local function update()
+    local d = drag
+    if not d then return end
+    -- the release went elsewhere (outside the game window, alt-tab): end here
+    if type(IsMouseButtonDown) == "function" and not call(IsMouseButtonDown, "LeftButton") then
+      finish()
+      return
+    end
+    local cx, cy = cursor()
+    if not cx or (not d.moved and cx == d.cx and cy == d.cy) then return end
+    d.moved = true
+    setScale(f, clampScale(project(d, cx, cy) * d.grab), d.x, d.y)
+  end
+  grip:SetScript("OnMouseDown", function(_, button)
+    if button ~= "LeftButton" then return end
+    local x, y = topLeft(f)
+    local cx, cy = cursor()
+    if not (x and cx) then return end
+    local d = { x = x, y = y, scale = f:GetScale(), cx = cx, cy = cy, moved = false }
+    local p = project(d, cx, cy)
+    if p <= 0 then return end
+    d.grab = d.scale / p
+    drag = d
+    grip:SetScript("OnUpdate", update)
+  end)
+  grip:SetScript("OnMouseUp", finish)
+  f:HookScript("OnHide", finish) -- closed mid-drag: the size so far is kept
+  f.laGrip = grip
 end
 
 ---------------------------------------------------------------------------
@@ -339,7 +473,11 @@ local function render()
     if ok then title = t else report(t) end
   end
   setTitle(frame, title and (TITLE .. " — " .. tostring(title)) or TITLE)
-  local ok, err = pcall(def.update, view, ctx)
+  -- the open page's NPC names the game has not cached yet are asked for until they
+  -- arrive (Names.fetchAhead; the page then refreshes through Names.onChange)
+  local N = UI.Names
+  local run = type(N) == "table" and type(N.fetchAhead) == "function" and N.fetchAhead or pcall
+  local ok, err = run(def.update, view, ctx)
   if not ok then report(err) end
 end
 
@@ -367,12 +505,14 @@ local function build()
     self:StopMovingOrSizing()
     savePosition(self)
   end)
+  f:SetScale(clampScale(ns.Settings.number("windowScale")))
   restorePosition(f)
   if type(UISpecialFrames) == "table" then table.insert(UISpecialFrames, FRAME_NAME) end -- ESC closes
 
   buildBook(f)
   buildFooter(f)
   buildGear(f)
+  buildGrip(f)
 
   f:HookScript("OnShow", function(self)
     self:Raise()
@@ -391,10 +531,7 @@ local function build()
   UI.frame = f
   local hooks = buildHooks
   buildHooks = {}
-  for _, fn in ipairs(hooks) do
-    local ok, err = pcall(fn, f)
-    if not ok then report(err) end
-  end
+  for _, fn in ipairs(hooks) do ns.Util.safe(fn, f) end
 end
 
 ---------------------------------------------------------------------------
@@ -403,8 +540,7 @@ end
 -- Runs fn(frame) once after the window is built, or at once when it is.
 function UI.onBuild(fn)
   if frame then
-    local ok, err = pcall(fn, frame)
-    if not ok then report(err) end
+    ns.Util.safe(fn, frame)
   else
     buildHooks[#buildHooks + 1] = fn
   end
@@ -523,19 +659,30 @@ function UI.playerInfo()
   local info = { name = call(UnitName, "player"), race = (call(UnitRace, "player")),
     className = (call(UnitClass, "player")), rested = tonumber(call(GetXPExhaustion)) or 0 }
   local state = ns.Advisor and ns.Advisor.last and ns.Advisor.last.state
-  local map = type(C_Map) == "table" and state and state.mapID and call(C_Map.GetMapInfo, state.mapID)
-  info.zoneName = type(map) == "table" and map.name or nil
+  -- the client's map name (no db: Model.left puts the data's zone name first)
+  info.zoneName = state and ns.Util.mapName(nil, state.mapID) or nil
   return info
 end
 
 -- Advisor results re-render the open book.
 ns.Advisor.onUpdate(function() UI.refresh() end)
+-- So does a new text size: the fonts are re-sized, the text is measured again.
+Style.onFontScale(function() UI.refresh() end)
+-- A new window size (the Options slider; the grip has already applied its own).
+ns.Settings.onChange(function(key)
+  if key ~= "windowScale" or not frame then return end
+  local s = clampScale(ns.Settings.number("windowScale"))
+  if math.abs(s - frame:GetScale()) < 0.001 then return end
+  setScale(frame, s)
+  savePosition(frame)
+end)
 -- So does a name that arrived in the client's language (UI/Names.lua; throttled there).
 if type(UI.Names) == "table" then UI.Names.onChange(function() UI.refresh() end) end
 
--- A route page opened in combat has no plan; draw it once the fight is over.
+-- A route page opened in combat has no plan; draw it once the fight is over. So is the main
+-- page's "Your route".
 ns.Events.on("PLAYER_REGEN_ENABLED", function()
-  if UI.isShown() and (view.kind == "zone" or view.kind == "dungeon") then UI.refresh() end
+  if UI.isShown() and (view.kind == "zone" or view.kind == "dungeon" or view.kind == "main") then UI.refresh() end
 end)
 
 ---------------------------------------------------------------------------

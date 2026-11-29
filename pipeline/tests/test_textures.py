@@ -1,4 +1,4 @@
-"""tools/make-pin-textures.py writes the map pin and bookmark TGA textures."""
+"""tools/make-textures.py writes the map pin and bookmark TGA textures."""
 import struct
 import subprocess
 import sys
@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-SCRIPT = ROOT / "tools" / "make-pin-textures.py"
+SCRIPT = ROOT / "tools" / "make-textures.py"
 MEDIA = ROOT / "LevelingAdvisor" / "Media"
 TEXTURES = ("PinShield.tga", "PinShieldGlow.tga", "BookmarkTab.tga", "ChainLink.tga")
 

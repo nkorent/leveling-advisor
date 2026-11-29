@@ -83,7 +83,7 @@ def test_level_range_percentiles(levels, expected):
 # ---------------------------------------------------------------- provisional build
 
 def test_provisional_zones(tmp_path):
-    report = build(provisional_oog(), {}, {}, {}, tmp_path / "Data", tmp_path / "report.json",
+    report = build(provisional_oog(), {}, tmp_path / "Data", tmp_path / "report.json",
                    provisional=True, built="2026-11-25")
     data = load_data(tmp_path / "Data")
     z = data.zones[1439]
@@ -119,7 +119,7 @@ def gen_links(tmp_path, *rows):
 
 
 def build_prov(tmp_path, curated, **kw):
-    return build(provisional_oog(), {}, {}, {}, tmp_path / "Data", tmp_path / "report.json",
+    return build(provisional_oog(), {}, tmp_path / "Data", tmp_path / "report.json",
                  provisional=True, curated_dir=curated, **kw)
 
 
@@ -132,7 +132,7 @@ ns.MapLevels = {
 
 def test_provisional_zone_levels_from_openmap(tmp_path):
     levels = {1439: (10, 20)}
-    report = build(provisional_oog(), {}, {}, {}, tmp_path / "Data", tmp_path / "report.json",
+    report = build(provisional_oog(), {}, tmp_path / "Data", tmp_path / "report.json",
                    provisional=True, map_levels=levels)
     z = load_data(tmp_path / "Data").zones
     assert (z[1439].minLevel, z[1439].maxLevel) == (10, 20)       # not the 12-20 quest percentiles
@@ -168,7 +168,7 @@ def test_provisional_zone_levels_cli_and_without_openmap(tmp_path):
 def test_provisional_zone_kind_city_battleground(tmp_path):
     oog = {q["id"]: q for q in [oq(i + 1, giver=place(map_id=m)) for i, m in enumerate(
         (1439, 1453, 1454, 1455, 1456, 1457, 1458, 1459, 1460, 1461))]}
-    build(oog, {}, {}, {}, tmp_path / "Data", tmp_path / "report.json", provisional=True)
+    build(oog, {}, tmp_path / "Data", tmp_path / "report.json", provisional=True)
     z = load_data(tmp_path / "Data").zones
     assert z[1439].kind is None
     assert [z[m].kind for m in (1453, 1454, 1455, 1456, 1457, 1458)] == ["city"] * 6
@@ -222,13 +222,13 @@ def test_provisional_without_generated_file_unchanged(tmp_path):
 
 def test_provisional_zone_name_falls_back_to_map_id(tmp_path):
     oog = {5: oq(5, zone_name=None, giver=place(map_id=1234))}
-    build(oog, {}, {}, {}, tmp_path / "Data", tmp_path / "report.json", provisional=True)
+    build(oog, {}, tmp_path / "Data", tmp_path / "report.json", provisional=True)
     assert load_data(tmp_path / "Data").zones[1234].name == "Map 1234"
 
 
 def test_provisional_build_emits_npcs_and_counts_missing_givers(tmp_path):
     oog = {4763: fixture_quest(4763), 6: oq(6, giver=place(ident=555), turn_in=place(ident=556))}
-    report = build(oog, {3649: thundris()}, fixture_questie(), {}, tmp_path / "Data", tmp_path / "report.json",
+    report = build(oog, {3649: thundris()}, tmp_path / "Data", tmp_path / "report.json", questie=fixture_questie(),
                    provisional=True)
     data = load_data(tmp_path / "Data")
     assert data.npcs[3649][1] == "Thundris Windweaver"
@@ -278,8 +278,8 @@ def dungeons_fixture():
 def test_census_build_curated_levels_and_kind_win(tmp_path):
     zones = zones_fixture()
     zones[1439] = {**zones[1439], "min_level": 5, "max_level": 9, "kind": "city"}
-    build({4763: fixture_quest(4763)}, {3649: thundris()}, fixture_questie(), {}, tmp_path / "Data",
-          tmp_path / "report.json", provisional=False, census=census_fixture(), zones=zones,
+    build({4763: fixture_quest(4763)}, {3649: thundris()}, tmp_path / "Data",
+          tmp_path / "report.json", questie=fixture_questie(), provisional=False, census=census_fixture(), zones=zones,
           dungeons=dungeons_fixture(), map_levels={1439: (30, 40)})
     d = load_data(tmp_path / "Data").zones[1439]
     assert (d.minLevel, d.maxLevel, d.kind) == (5, 9, "city")
@@ -289,7 +289,7 @@ def test_census_build_with_fixtures(tmp_path):
     oog = {4763: fixture_quest(4763),
            500: oq(500, giver=place(map_id=1440)),
            501: oq(501, quest_level=24, tags=["Alliance", "Dungeon"])}
-    report = build(oog, {3649: thundris()}, fixture_questie(), {}, tmp_path / "Data", tmp_path / "report.json",
+    report = build(oog, {3649: thundris()}, tmp_path / "Data", tmp_path / "report.json", questie=fixture_questie(),
                    provisional=False, census=census_fixture(), zones=zones_fixture(),
                    dungeons=dungeons_fixture(), built="2026-11-25")
     data = load_data(tmp_path / "Data")
@@ -314,7 +314,7 @@ def test_census_build_with_fixtures(tmp_path):
 def test_zone_level_override_beats_computed_levels(tmp_path):
     def run(zones, sub):
         oog = {4763: fixture_quest(4763), 501: oq(501, quest_level=24, tags=["Alliance", "Dungeon"])}
-        build(oog, {3649: thundris()}, fixture_questie(), {}, tmp_path / sub / "Data", tmp_path / sub / "r.json",
+        build(oog, {3649: thundris()}, tmp_path / sub / "Data", tmp_path / sub / "r.json", questie=fixture_questie(),
               provisional=False, census=census_fixture(), zones=zones, dungeons=dungeons_fixture(),
               built="2026-11-25")
         return load_data(tmp_path / sub / "Data").zones[1439]
@@ -331,7 +331,7 @@ def test_census_build_requires_every_input(tmp_path, missing):
     kw = {"census": census_fixture(), "zones": zones_fixture(), "dungeons": dungeons_fixture()}
     kw[missing] = None
     with pytest.raises(BuildInputError):
-        build({1: oq(1)}, {}, {}, {}, tmp_path / "Data", tmp_path / "report.json", provisional=False, **kw)
+        build({1: oq(1)}, {}, tmp_path / "Data", tmp_path / "report.json", provisional=False, **kw)
     assert not (tmp_path / "Data").exists()
 
 
@@ -435,7 +435,7 @@ def test_staging_dir_is_outside_the_addon(tmp_path, monkeypatch):
     real = b.emit_meta
     monkeypatch.setattr(b, "emit_meta", lambda meta, p: (seen.append(Path(p).parent), real(meta, p)))
     out, report = tmp_path / "addon" / "Data", tmp_path / "build" / "report.json"
-    build(provisional_oog(), {}, {}, {}, out, report, provisional=True)
+    build(provisional_oog(), {}, out, report, provisional=True)
     assert len(seen) == 1
     assert seen[0].parent == report.parent and seen[0].name.startswith(".staging-")
     assert not seen[0].exists()
@@ -446,7 +446,7 @@ def test_staging_dir_is_outside_the_addon(tmp_path, monkeypatch):
 def test_failed_build_leaves_previous_data_and_no_staging(tmp_path, monkeypatch):
     import pipeline.build as b
     out, report = tmp_path / "addon" / "Data", tmp_path / "build" / "report.json"
-    build(provisional_oog(), {}, {}, {}, out, report, provisional=True)
+    build(provisional_oog(), {}, out, report, provisional=True)
     before = {p.name: p.read_bytes() for p in out.iterdir()}
     report.unlink()
 
@@ -455,7 +455,7 @@ def test_failed_build_leaves_previous_data_and_no_staging(tmp_path, monkeypatch)
         raise RuntimeError("emit failed")
     monkeypatch.setattr(b, "emit_quests", boom)
     with pytest.raises(RuntimeError):
-        build(provisional_oog(), {}, {}, {}, out, report, provisional=True, built="2099-01-01")
+        build(provisional_oog(), {}, out, report, provisional=True, built="2099-01-01")
     assert {p.name: p.read_bytes() for p in out.iterdir()} == before
     assert list(report.parent.iterdir()) == []
 
@@ -492,7 +492,8 @@ def test_build_with_questiedb_fixture(tmp_path):
     assert q["spawn_check"]["trusted"] == [1429]
     assert q["giver_fill"]["filled_kept"] == 1
     assert q["npcs_emitted"] == 1 and report["npcs"]["questiedb"] == 1
-    assert list(q["layers"]["Quest"]) == ["legacy", "generated", "traces", "relation-traces", "authored"]
+    assert list(q["layers"]["Quest"]) == ["legacy", "legacy-reputation", "generated", "traces", "relation-traces",
+                                          "authored"]
     # one candidate (NPC 10) whose spawns are all on untrusted 1453: no usable point; the quest is
     # excluded first because three of its fixture corrections were rejected (correction-unclear)
     assert q["giver_fill"]["no_usable"] == 1 and q["giver_fill"]["no_usable_why"] == {"untrusted-map-only": 1}
@@ -548,7 +549,7 @@ def test_curated_levels_openmap_precedence(tmp_path):
                             "rect": None}
     oog = {4763: fixture_quest(4763), 501: oq(501, quest_level=24, tags=["Alliance", "Dungeon"]),
            502: oq(502, quest_level=30, giver=place(map_id=1441))}
-    report = build(oog, {3649: thundris()}, fixture_questie(), {}, tmp_path / "Data", tmp_path / "report.json",
+    report = build(oog, {3649: thundris()}, tmp_path / "Data", tmp_path / "report.json", questie=fixture_questie(),
                    provisional=False, census=census, zones=zones, dungeons=dungeons_fixture(),
                    map_levels={1439: (30, 40), 1441: (31, 36), 1440: (1, 2)}, built="2026-11-25")
     z = load_data(tmp_path / "Data").zones
@@ -557,7 +558,7 @@ def test_curated_levels_openmap_precedence(tmp_path):
     assert (z[1440].minLevel, z[1440].maxLevel) == (1, 2)               # OpenMap even without kept quests
     assert report["zones"]["levels_source"] == {1439: "toml", 1440: "openmap", 1441: "openmap"}
 
-    report = build(oog, {3649: thundris()}, fixture_questie(), {}, tmp_path / "Data2", tmp_path / "r2.json",
+    report = build(oog, {3649: thundris()}, tmp_path / "Data2", tmp_path / "r2.json", questie=fixture_questie(),
                    provisional=False, census=census, zones=zones_fixture(), dungeons=dungeons_fixture(),
                    map_levels=None, built="2026-11-25")
     assert report["zones"]["levels_source"] == {1439: "quests", 1440: "none"}
@@ -568,20 +569,20 @@ def test_census_build_writes_adjacency_gap_report(tmp_path):
     zones = zones_fixture()
     for z in zones.values():
         z["links"] = []                                   # rect-adjacent Darkshore/Ashenvale, no link
-    report = build({4763: fixture_quest(4763)}, {3649: thundris()}, fixture_questie(), {}, tmp_path / "Data",
-                   tmp_path / "out" / "report.json", provisional=False, census=census_fixture(), zones=zones,
+    report = build({4763: fixture_quest(4763)}, {3649: thundris()}, tmp_path / "Data",
+                   tmp_path / "out" / "report.json", questie=fixture_questie(), provisional=False, census=census_fixture(), zones=zones,
                    dungeons=dungeons_fixture(), built="2026-11-25")
     gaps = json.loads((tmp_path / "out" / "adjacency-gaps.json").read_text(encoding="utf-8"))
     assert [(g["a"], g["b"], g["a_to_b"]["label"]) for g in gaps] == [(1439, 1440, "walk south")]
     assert report["zones"]["adjacency_gaps"] == 1
-    build({4763: fixture_quest(4763)}, {3649: thundris()}, fixture_questie(), {}, tmp_path / "Data",
-          tmp_path / "out" / "report.json", provisional=False, census=census_fixture(), zones=zones_fixture(),
+    build({4763: fixture_quest(4763)}, {3649: thundris()}, tmp_path / "Data",
+          tmp_path / "out" / "report.json", questie=fixture_questie(), provisional=False, census=census_fixture(), zones=zones_fixture(),
           dungeons=dungeons_fixture(), built="2026-11-25")
     assert json.loads((tmp_path / "out" / "adjacency-gaps.json").read_text(encoding="utf-8")) == []
 
 
 def test_provisional_build_writes_no_adjacency_report(tmp_path):
-    build(provisional_oog(), {}, {}, {}, tmp_path / "Data", tmp_path / "out" / "report.json", provisional=True)
+    build(provisional_oog(), {}, tmp_path / "Data", tmp_path / "out" / "report.json", provisional=True)
     assert not (tmp_path / "out" / "adjacency-gaps.json").exists()
 
 
@@ -589,7 +590,7 @@ def test_meta_sources_name_openmap_and_census_only_when_used(tmp_path):
     oog = {4763: fixture_quest(4763)}
 
     def sources(name, **kw):
-        build(oog, {3649: thundris()}, fixture_questie(), {}, tmp_path / name, tmp_path / f"{name}.json",
+        build(oog, {3649: thundris()}, tmp_path / name, tmp_path / f"{name}.json", questie=fixture_questie(),
               provisional=False, census=census_fixture(), zones=zones_fixture(), dungeons=dungeons_fixture(),
               built="2026-11-25", **kw)
         return lua_values(load_data(tmp_path / name).meta.sources)
@@ -614,3 +615,22 @@ def test_object_places_get_questiedb_names():
     assert "name" not in quests[2]["giver"]
     assert "name" not in quests[2]["turn_in"]
     assert unnamed == 1
+
+
+def test_build_names_object_places_and_counts_the_unnamed(tmp_path):
+    """End to end: QuestieDB's object name reaches Quests.lua (field 11's sixth element); an object
+    QuestieDB does not know stays unnamed, and the report counts and warns about it."""
+    def obj(ident):
+        p = place(kind="object", ident=ident, map_id=1429, x=40.0, y=60.0)
+        p["name"] = None
+        return p
+    write_oog(tmp_path / "oog", [oq(401, zone_name="Elwynn Forest", giver=obj(5000), turn_in=obj(5001))],
+              qdb_oog_npcs())
+    assert main(["build", "--provisional", *cli_paths(tmp_path, questiedb=QDB_ROOT, blacklist=QDB_BLACKLIST)]) == 0
+    report = json.loads((tmp_path / "report.json").read_text(encoding="utf-8"))
+    assert report["counts"]["object_places_unnamed"] == 1
+    assert "1 object giver/turn-in places have no name" in report["warnings"]
+    quest = load_data(tmp_path / "Data").quests[401]
+    # object 5000 is the fixture's Wanted Poster (its name as the fixture's corrections set it)
+    assert lua_values(quest[11]) == [2, 5000, 1429, 40, 60, "Wanted Poster (both factions)"]
+    assert lua_values(quest[12]) == [2, 5001, 1429, 40, 60]

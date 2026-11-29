@@ -5,8 +5,8 @@ local Style = UI.Style
 local call, method = ns.Util.call, ns.Util.method
 local L, Locale = ns.L, ns.Locale
 
--- Item buttons, the quest items/rewards model and the proficiency check
--- (spec 5.6). Names and quality load asynchronously; the icon is instant.
+-- Item buttons, the quest items/rewards model and the proficiency check.
+-- Names and quality load asynchronously; the icon is instant.
 local PLATE = "Interface\\QuestFrame\\UI-QuestItemNameFrame"
 local NOTE_COLOR = { 1, 0.82, 0 }
 -- The tooltip note of a provided ("given") or required ("needed") item.
@@ -89,8 +89,8 @@ local function copyEntries(list)
   return out
 end
 
--- The name a required item has in the quest log: its item objective's (Contract A
--- field 26), else the item's own name (env.itemName, GetItemInfo).
+-- The name a required item has in the quest log: its item objective's (the quest's
+-- objectives, data field 26), else the item's own name (env.itemName, GetItemInfo).
 local function requiredName(q, id, env)
   for _, o in ipairs(q.objectives or {}) do
     if o.kind == 3 and o.id == id and o.name then return o.name, o end
@@ -118,7 +118,7 @@ function Items.model(db, q, state, env)
     if env.objectives then
       local name, o = requiredName(q, id, env)
       progress = UI.QuestInfo.liveProgress(env.objectives, name, "item", o,
-        type(q.objectives) == "table" and #q.objectives or nil)
+        type(q.objectives) == "table" and q.objectives or nil)
     end
     if progress then count, have = progress.need, progress.have end
     m.required[#m.required + 1] = { itemID = id, count = count, have = have, note = "needed" }
@@ -144,7 +144,8 @@ function Items.model(db, q, state, env)
   if xpLine and not xpZero then m.lines[#m.lines + 1] = xpLine end
   if (money or 0) > 0 then m.lines[#m.lines + 1] = Locale.format("Money: %s", Style.money(money)) end
   for _, rep in ipairs(r.rep or {}) do
-    local name, amount = rep[1], rep[2] or 0
+    -- the faction in the client's language when the data has its ID (rep[3]), else the data's name
+    local name, amount = ns.Util.name("faction", rep[3], rep[1]), rep[2] or 0
     m.lines[#m.lines + 1] = Locale.format("%s reputation %s", tostring(name), (amount >= 0 and "+" or "") .. amount)
   end
   if r.spellID then

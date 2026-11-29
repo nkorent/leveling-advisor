@@ -8,17 +8,22 @@ local _, ns = ...
 --                             absent GetLocale, as in the test runner, is enUS)
 --   ns.L[key]                 translation or key
 --   Locale.format(key, ...)   translated string.format; translations may use
---                             positional placeholders (%1$s, %2$d, %1$.1f), which
---                             WoW's string.format supports and LuaJIT's does not
+--                             positional placeholders (%1$s, %2$d, %1$.1f: s, d, i,
+--                             f, g and x), which WoW's string.format supports and
+--                             LuaJIT's does not. A positional translation that names
+--                             a missing argument or another conversion gives the
+--                             English key, formatted. A plural key gives its "other"
+--                             form (Russian: "many")
 --   Locale.plural(n, key)     key is the English "other" form ("%d quests");
 --                             picks the form by the active code's plural rule and
---                             fills %d with Locale.number(n)
+--                             fills its first %d with Locale.number(n) (a %% shows
+--                             as %; "%%d" is text, not the count)
 --   Locale.plural(n, key, ...)  a key with more than the count
 --                             ('%d quests for "%s"'): picks the form for n and
 --                             formats it with the arguments as Locale.format does
 --                             (positional %N$ too). The caller passes the count in
 --                             its place: Locale.number(n) to group it ("1,234";
---                             a %d prints a string as it is), or n as it is
+--                             a %d or %i prints a string as it is), or n as it is
 --
 -- Context: a key may end in "@@<note>" ("Level %s@@a level range") so that two
 -- texts that read the same in English are two keys. The note is for translators;
@@ -58,10 +63,9 @@ Locale.ENGLISH_PLURALS = {
   ["%d quests before this one"] = { one = "%d quest before this one", other = "%d quests before this one" },
   ["%d earlier quests to do first"] = { one = "%d earlier quest to do first", other = "%d earlier quests to do first" },
   ["%d earlier steps done"] = { one = "%d earlier step done", other = "%d earlier steps done" },
-  ["%d of its quests start on your way"] = {
-    one = "%d of its quests starts on your way", other = "%d of its quests start on your way",
-  },
   ["+%d more"] = { one = "+%d more", other = "+%d more" },
+  ["+%d more steps"] = { one = "+%d more step", other = "+%d more steps" },
+  ["Best at %d — %d quests to do"] = { one = "Best at %d — %d quest to do", other = "Best at %d — %d quests to do" },
   ["Catch up — %d quests you skipped at your level"] = {
     one = "Catch up — %d quest you skipped at your level", other = "Catch up — %d quests you skipped at your level",
   },
@@ -126,10 +130,15 @@ end
 ---------------------------------------------------------------------------
 -- Format with positional placeholders
 ---------------------------------------------------------------------------
+-- The conversions expand fills (string.format's, by letter).
+local CONVERSIONS = { s = true, d = true, i = true, f = true, g = true, x = true }
+
 -- Expands a format by hand, one conversion at a time through string.format:
--- positional %N$ conversions, plain ones in order, and a %d given a string (a
--- count from Locale.number, "1,234") printed as it is.
-local function expand(fmt, args)
+-- positional %N$ conversions, plain ones in order, and a %d or %i given a string (a
+-- count from Locale.number, "1,234") printed as it is. args holds n arguments (a nil
+-- one counts). Returns nil when a conversion is not in CONVERSIONS or names an
+-- argument beyond n (a malformed translation: the caller formats the English text).
+local function expand(fmt, args, n)
   local out, i, len, nextArg = {}, 1, #fmt, 1
   while i <= len do
     local at = fmt:find("%", i, true)
@@ -150,9 +159,9 @@ local function expand(fmt, args)
         spec, conv = fmt:match("^%%([%-%+ #0]*%d*%.?%d*)(%a)", at)
         idx, nextArg = nextArg, nextArg + 1
       end
-      if not conv then error("invalid conversion in format: " .. fmt, 3) end
+      if not (conv and CONVERSIONS[conv]) or idx < 1 or idx > n then return nil end
       local arg = args[idx]
-      if conv == "d" and type(arg) == "string" then conv = "s" end
+      if (conv == "d" or conv == "i") and type(arg) == "string" then conv = "s" end
       out[#out + 1] = string.format("%" .. spec .. conv, arg)
       i = at + 1 + skip + #spec + 1
     end
@@ -161,14 +170,23 @@ local function expand(fmt, args)
 end
 
 -- string.format, or expand when the format has positional conversions (WoW's
--- string.format has them, LuaJIT's does not).
+-- string.format has them, LuaJIT's does not): nil for a malformed positional format.
 local function format(fmt, ...)
   if not fmt:find("%%%d+%$") then return string.format(fmt, ...) end
-  return expand(fmt, { ... })
+  return expand(fmt, { ... }, select("#", ...))
+end
+
+-- The text Locale.format fills for key: its translation (a plural key's "other" form,
+-- else its "many"), or the key without its "@@" context.
+local function formatText(key)
+  local t = translations[key]
+  if type(t) == "table" then t = t.other or t.many end
+  if type(t) == "string" then return t end
+  return bare(key)
 end
 
 function Locale.format(key, ...)
-  return format(ns.L[key], ...)
+  return format(formatText(key), ...) or string.format(bare(key), ...)
 end
 
 ---------------------------------------------------------------------------
@@ -188,8 +206,22 @@ local function rule(code, n)
   return n == 1 and "one" or "other"
 end
 
+-- text with its first %d filled by count. A %% shows as %, so "%%d" stays text.
+local function fillCount(text, count)
+  local filled = false
+  return (text:gsub("%%(.)", function(c)
+    if c == "%" then return "%" end
+    if c == "d" and not filled then
+      filled = true
+      return count
+    end
+  end))
+end
+
 function Locale.plural(n, key, ...)
   n = tonumber(n) or 0
+  local en = Locale.ENGLISH_PLURALS[key]
+  en = en and en[n == 1 and "one" or "other"] or bare(key)
   local forms = translations[key]
   local text
   if type(forms) == "table" then
@@ -198,10 +230,12 @@ function Locale.plural(n, key, ...)
   elseif type(forms) == "string" then
     text = forms
   end
-  if not text then
-    local en = Locale.ENGLISH_PLURALS[key]
-    text = en and en[n == 1 and "one" or "other"] or bare(key)
+  text = text or en
+  local count = select("#", ...)
+  if count > 0 then
+    local args = { ... }
+    return expand(text, args, count) or expand(en, args, count)
+      or error("invalid conversion in plural: " .. tostring(en), 2)
   end
-  if select("#", ...) > 0 then return expand(text, { ... }) end
-  return (text:gsub("%%d", (Locale.number(n):gsub("%%", "%%%%")), 1))
+  return fillCount(text, Locale.number(n))
 end

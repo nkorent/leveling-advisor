@@ -27,7 +27,11 @@ local function printSummary()
     say(Locale.format("Could not compute recommendations: %s", tostring(err)))
     return
   end
-  local lines = A.summaryLines(rec, A.db)
+  -- the book's "Your route" (UI/Model.lua); a route that fails to build costs the section only
+  local Model = ns.UI and ns.UI.Model
+  local route = Model and Model.topRoute
+    and ns.Util.safe(Model.topRoute, rec, A.last and A.last.state, A.db) or nil
+  local lines = A.summaryLines(rec, route)
   if #lines == 0 then
     say(L["No recommendations for this character right now."])
     return
@@ -183,8 +187,12 @@ local function boxCmd(arg)
   local TB = ns.UI and ns.UI.TaskBox
   if arg:lower() ~= "reset" then say(Locale.format("Usage: %s", "/advisor box reset")); return end
   if not (TB and type(TB.resetPosition) == "function") then say(L["The waypoint box is not available."]); return end
-  TB.resetPosition()
-  say(L["Waypoint box moved back above the quest tracker."])
+  -- false: in combat the move waits for the end of the fight
+  if TB.resetPosition() == false then
+    say(L["The waypoint box moves back to its default spot after the fight."])
+  else
+    say(L["Waypoint box moved back to its default spot."])
+  end
 end
 
 -- The commands stay English; what they do is translated.
@@ -203,7 +211,7 @@ local function help()
     { "/advisor tab [dx dy|reset]", L["nudge the quest-log bookmark tab"] },
     { "/advisor minimap", L["show or hide the minimap button"] },
     { "/advisor guide [on|off|resume]", L["a waypoint to your next step"] },
-    { "/advisor box reset", L["put the waypoint box back above the quest tracker"] },
+    { "/advisor box reset", L["put the waypoint box back in its default spot"] },
     { "/advisor debug", L["diagnostics"] },
     { "/advisor help", L["list the commands"] },
   }
@@ -238,8 +246,7 @@ end
 
 SLASH_LEVELINGADVISOR1 = "/advisor"
 SlashCmdList["LEVELINGADVISOR"] = function(msg)
-  local ok, err = pcall(Slash.handle, msg)
-  if not ok then geterrorhandler()(err) end
+  ns.Util.safe(Slash.handle, msg)
 end
 
 ns.Init.onReady(function() ns.Advisor.init() end)

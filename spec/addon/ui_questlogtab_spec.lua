@@ -614,7 +614,7 @@ describe("quest giver ribbon", function()
   end
 
   it("a section row: shown under QuestFrame with the logo, the green line and the section", function()
-    load()
+    load({ chardb = { settings = { guide = false } } }) -- no plan: no "Your route" step to name
     detail(4763)
     local r = ribbon()
     assert.is_true(shown())
@@ -632,12 +632,44 @@ describe("quest giver ribbon", function()
     assert.same({}, env.errors)
   end)
 
-  it("a step of the zone route (the frozen plan) names the step", function()
+  -- 0.6.1 Task 14 fix round 1 (review M2): a pickup in a step the book's "Your route" shows
+  -- names that step, the number on its disc in the book, before any section.
+  it("a pickup in a shown step of Your route names that step, as the book numbers it", function()
     load()
-    ns.Advisor.plan(1439) -- the book or the map planned the zone
-    detail(1000)
+    ns.Advisor.plan(1439) -- the guide (or the book) planned the top zone
+    detail(4763) -- also a Right Here row
     assert.is_true(shown())
-    assert.equal("Zone route step 4 · ~" .. ns.UI.Style.number(xpOf(1000)) .. " XP", ribbon().laReason:GetText())
+    assert.equal("Your route · step 2 · ~1,700 XP", ribbon().laReason:GetText())
+    detail(1000) -- 1000 is step 6: the first 8 steps keep the greedy's weighed order
+    assert.equal("Your route · step 6 · ~" .. ns.UI.Style.number(xpOf(1000)) .. " XP", ribbon().laReason:GetText())
+    -- the book's disc for that step
+    ns.UI.open()
+    local disc
+    for _, r in ipairs(fake.scrollBoxes[1].rows) do
+      if r.element.kind == "step" and r.element.step.quests[1].questID == 1000 then disc = r.frame.laStep.number:GetText() end
+    end
+    assert.equal("6", disc)
+    assert.same({}, env.errors)
+  end)
+
+  it("a pickup the route reaches after the shown steps keeps its section, else the zone route step", function()
+    load()
+    ns.Advisor.plan(1439)
+    ns.Tuning.ROUTE_SHOWN_STEPS = 2 -- shown: 1 Marine Tidehunter, 2 Sentinel Shaya
+    detail(7003) -- step 3, a Right Here row
+    assert.equal("Right Here · ~500 XP", ribbon().laReason:GetText())
+    detail(1000) -- step 6, in no section
+    assert.equal("Zone route step 6 · ~" .. ns.UI.Style.number(xpOf(1000)) .. " XP", ribbon().laReason:GetText())
+    detail(4763)
+    assert.equal("Your route · step 2 · ~1,700 XP", ribbon().laReason:GetText())
+  end)
+
+  it("Your route's step is never planned in the event: without a plan the section names it", function()
+    load({ chardb = { settings = { guide = false } } })
+    local route = ui.spy(ns.Engine, "route")
+    detail(4763)
+    assert.equal(0, route.n)
+    assert.equal("Right Here · ~1,700 XP", ribbon().laReason:GetText())
   end)
 
   it("the route is never planned in the event: without a plan a route-only quest shows nothing", function()
@@ -657,7 +689,7 @@ describe("quest giver ribbon", function()
   end)
 
   it("no XP part when the XP is not known", function()
-    load()
+    load({ chardb = { settings = { guide = false } } }) -- no plan: the section's row names it
     for _, row in ipairs(ns.Advisor.last.rec.sections[2].rows) do row.xp = 0 end
     detail(4763)
     assert.equal("Right Here", ribbon().laReason:GetText())
@@ -783,7 +815,8 @@ describe("quest giver ribbon", function()
     fake.flush()
     assert.equal(1, engine.n)
     assert.is_true(shown())
-    assert.equal("Right Here · ~1,700 XP", ribbon().laReason:GetText())
+    -- the guide planned the top zone on that result: 4763 is step 2 of "Your route" (0.6.1 Task 14)
+    assert.equal("Your route · step 2 · ~1,700 XP", ribbon().laReason:GetText())
     -- the dialog moved on before the compute finished: nothing shows
     ns.Advisor.last = nil
     detail(4763)
@@ -839,6 +872,42 @@ describe("quest giver ribbon", function()
     load({ without = { "GetQuestID" } })
     ns.Events.dispatch("QUEST_DETAIL")
     assert.is_nil(ribbon())
+    assert.same({}, env.errors)
+  end)
+end)
+
+-- 0.6.1: the minimap button and the giver ribbon left UI/QuestLogTab.lua for files of their
+-- own. An update applied with /reload only loads no new file until the client restarts: the
+-- side tab, the compartment and the book work, without the button and the ribbon, and
+-- nothing errors.
+describe("an update loaded without the files new in 0.6.1", function()
+  local NEW_FILES = { ["UI/MinimapButton.lua"] = true, ["UI/GiverRibbon.lua"] = true }
+
+  it("the side tab and the book work, with no minimap button and no ribbon", function()
+    local all, keep = ui.FILES, {}
+    for _, f in ipairs(all) do
+      if not NEW_FILES[f] then keep[#keep + 1] = f end
+    end
+    assert.equal(#all - 2, #keep) -- the TOC lists both
+    ui.FILES = keep
+    local ok, ns, env, fake = pcall(ui.load, { state = "S18", questMap = "tabs", minimap = true,
+      compartment = true, questFrame = true })
+    ui.FILES = all
+    assert.is_true(ok, ns)
+    assert.is_nil(ns.UI.MinimapButton)
+    assert.is_nil(ns.UI.GiverRibbon)
+    assert.is_nil(fake.named("LevelingAdvisorMinimapButton"))
+    local tab = fake.named("LevelingAdvisorQuestLogTab1")
+    assert.is_truthy(tab)
+    assert.equal(1, #fake.compartment)
+    fake.click(tab)
+    assert.is_true(ns.UI.isShown())
+    fake.questID = 4763
+    ns.Events.dispatch("QUEST_DETAIL")
+    env.QuestFrame:Show()
+    assert.is_nil(fake.named("LevelingAdvisorGiverRibbon"))
+    ns.Settings.set("minimap", false)
+    ns.Settings.set("giverRibbon", false)
     assert.same({}, env.errors)
   end)
 end)

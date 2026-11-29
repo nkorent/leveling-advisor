@@ -142,6 +142,16 @@ def test_full_record_positions(tmp_path):
     assert lua_values(q[22]) == [8, 2, 3] and q[23] == "RFC" and q[24] == 30
 
 
+def test_field_16_reputation_carries_the_faction_id_when_known(tmp_path):
+    """0.6.1 spec ruling 4: {factionName, amount, factionID}; without an id the entry stays a pair."""
+    q = emit_one(tmp_path, mq(rewards={"choice": [], "fixed": [], "money": None, "spell_id": None, "rep": [
+        {"faction": "Darnassus", "amount": 75, "faction_id": 69},
+        {"faction": "The Watchers", "amount": 1500, "faction_id": None},
+        {"faction": "Orgrimmar", "amount": -25}]}))
+    assert [lua_values(r) for r in q[16].rep.values()] == [["Darnassus", 75, 69], ["The Watchers", 1500],
+                                                           ["Orgrimmar", -25]]
+
+
 def test_field_24_required_max_level(tmp_path):
     emit_quests({1: mq(1, required_max_level=29), 2: mq(2)}, tmp_path / "Quests.lua")
     quests = load_lua(tmp_path / "Quests.lua").Data.quests

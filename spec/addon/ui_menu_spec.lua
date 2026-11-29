@@ -7,6 +7,9 @@ describe("quest menu, Link to Chat and Ignore", function()
   local function load(opts)
     opts = opts or {}
     opts.state = opts.state or "S18"
+    -- these tests are about the sections' rows: "Your route" (ui_main_route_spec) starts
+    -- collapsed, so every row stays in its section (0.6.1 Task 14)
+    opts.chardb = opts.chardb or { collapsed = { route = true } }
     ns, env, fake = ui.load(opts)
     db, state, Menu = ns.Advisor.db, ns.Advisor.last.state, ns.UI.Menu
   end
@@ -152,7 +155,7 @@ describe("quest menu, Link to Chat and Ignore", function()
     local lines
     for _, box in ipairs(fake.scrollBoxes) do
       for _, r in ipairs(box.rows or {}) do
-        if r.element.kind == "step" and r.element.step.index == 7 then lines = r.frame.laStep.lines end
+        if r.element.kind == "step" and r.element.step.index == 1 then lines = r.frame.laStep.lines end
       end
     end
     local line = lines[2]

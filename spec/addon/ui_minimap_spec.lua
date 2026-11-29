@@ -165,6 +165,91 @@ describe("quest mini map", function()
     assert.same({}, env.errors)
   end)
 
+  -- The whole way, with no spy on Nav: the marker's task reaches the waypoint, and the box
+  -- reads it (0.5.0 follow-up: the turn-in branch).
+  it("a turn-in marker's click sets a waypoint whose task the box shows: whom to turn in to", function()
+    load({ chardb = { settings = { guide = false } },
+      state = ui.with("S18", { completed = { [4762] = true }, log = { [965] = { complete = true } } }) })
+    ns.UI.open()
+    ns.UI.show({ kind = "zone", mapID = 1439, questID = 965 }) -- giver 39.1, 43.6; turn-in 55.0, 24.9
+    local turnin
+    for _, b in ipairs(ns.UI.RouteView.detail.parts.map.markers) do
+      if b:IsShown() and b.point.kind == "turnin" then turnin = b end
+    end
+    fake.click(turnin)
+    assert.same({ uiMapID = 1439, x = 0.55, y = 0.249 }, fake.waypoints[#fake.waypoints])
+    assert.same({ actions = { { 965, "turnin" } } }, ns.MapPins.task())
+    assert.same({ title = "The Tower of Althalaxx", lines = { { text = "Turn in to Gelkak Gyromast",
+      mark = "Gelkak Gyromast", markID = 3965, done = false } } },
+      ui.boxModel(ns))
+    assert.same({}, env.errors)
+  end)
+
+  -- 0.6.1 Task 8 fix: a complete quest whose data has no turn-in place (19 shipped quests):
+  -- its giver marker is the turn-in at the one spot known, and the box says "Go to the waypoint".
+  it("no turn-in place: a complete quest's giver marker gives the turn-in task; the box: Go to the waypoint", function()
+    load({ chardb = { settings = { guide = false } }, patch = function(d) d.quests[4730][12] = nil end })
+    assert.is_true(model(4730).turninUnknown)
+    assert.is_nil(model(4763).turninUnknown) -- has a turn-in place
+    ns.UI.open()
+    ns.UI.show({ kind = "zone", mapID = 1439, questID = 4730 })
+    local g = ns.UI.RouteView.detail.parts.map.markers[1]
+    assert.same({ "giver", 36.0, 45.0 }, { g.point.kind, g.point.x, g.point.y })
+    fake.click(g)
+    assert.same({ uiMapID = 1439, x = 0.36, y = 0.45 }, fake.waypoints[#fake.waypoints])
+    assert.same({ actions = { { 4730, "turnin" } } }, ns.MapPins.task())
+    assert.same({ title = "Beached Sea Creature", lines = { { text = "Go to the waypoint", done = false } },
+      fallback = true }, ui.boxModel(ns))
+    assert.same({}, env.errors)
+  end)
+
+  -- 0.6.1 final review: a turn-in place without coordinates (21 shipped quests) is unknown too.
+  it("a turn-in place without coordinates: a complete quest's giver marker gives the turn-in task", function()
+    load({ chardb = { settings = { guide = false } }, patch = function(d) d.quests[4730][12] = { 1, 3371 } end })
+    assert.is_true(model(4730).turninUnknown)
+    ns.UI.open()
+    ns.UI.show({ kind = "zone", mapID = 1439, questID = 4730 })
+    local g = ns.UI.RouteView.detail.parts.map.markers[1]
+    assert.same({ "giver", 36.0, 45.0 }, { g.point.kind, g.point.x, g.point.y })
+    fake.click(g)
+    assert.same({ uiMapID = 1439, x = 0.36, y = 0.45 }, fake.waypoints[#fake.waypoints])
+    assert.same({ actions = { { 4730, "turnin" } } }, ns.MapPins.task())
+    assert.same({ title = "Beached Sea Creature", lines = { { text = "Turn in to Marine Tidehunter",
+      mark = "Marine Tidehunter", markID = 3371, done = false } } }, ui.boxModel(ns))
+    assert.same({}, env.errors)
+  end)
+
+  -- Deferred from Task 8: an in-progress quest with no objective point and an unknown turn-in
+  -- place gave a pickup at its giver marker (done for a quest in the log): an empty box.
+  it("in progress, no objective point, turn-in place unknown: the giver marker gives the turn-in task", function()
+    load({ chardb = { settings = { guide = false } },
+      state = ui.with("S18", { completed = { [4762] = true }, log = { [965] = { complete = false } } }),
+      patch = function(d) d.quests[965][12] = nil end })
+    assert.same({ false, true }, { model(965).complete, model(965).turninUnknown })
+    assert.is_nil(model(966).turninUnknown) -- in progress, with objective points
+    ns.UI.open()
+    ns.UI.show({ kind = "zone", mapID = 1439, questID = 965 })
+    local g = ns.UI.RouteView.detail.parts.map.markers[1]
+    assert.same({ "giver", 39.1, 43.6 }, { g.point.kind, g.point.x, g.point.y })
+    fake.click(g)
+    assert.same({ actions = { { 965, "turnin" } } }, ns.MapPins.task())
+    assert.same({ title = "The Tower of Althalaxx", lines = { { text = "Go to the waypoint", done = false } },
+      fallback = true }, ui.boxModel(ns))
+    assert.same({}, env.errors)
+  end)
+
+  it("a complete quest without a turn-in place: its giver marker still gives a pin without waypoints", function()
+    load({ without = { "UiMapPoint" }, patch = function(d) d.quests[4730][12] = nil end })
+    ns.Settings.set("pinsAll", false)
+    ns.UI.open()
+    ns.UI.show({ kind = "zone", mapID = 1439, questID = 4730 })
+    fake.click(ns.UI.RouteView.detail.parts.map.markers[1])
+    local pins = ns.MapPins.model(1439)
+    assert.equal(1, #pins)
+    assert.same({ 36.0, 45.0 }, { pins[1].x, pins[1].y })
+    assert.same({}, env.errors)
+  end)
+
   it("caption lists the points on other maps", function()
     load()
     ns.UI.open()
@@ -318,7 +403,7 @@ describe("quest mini map", function()
 
   -- Locale wiring: on a non-English client the live text carries the client's names, which
   -- the English data names never match; only the position fallback (the objective and the
-  -- data's objective count, model.objectiveTotal) finds the count.
+  -- data's objective list, model.objectives) finds the count.
   it("tooltip: on a German client the live count is found by position", function()
     load({ globals = { GetLocale = function() return "deDE" end },
       patch = objectives({ { 1439, 45.2, 35.2, 1 } }, { WOLF }) })
@@ -578,6 +663,92 @@ describe("quest mini map", function()
     fake.enter(g)
     assert.equal(1, #fake.tooltip.lines)
     assert.is_nil(ns.UI.Mark.covering(g))
+    assert.same({}, env.errors)
+  end)
+
+  -- 0.6.1 (spec ruling 7): the merged shield of two different NPCs names both.
+  it("a merged shield of two different NPCs or objects names both in its label and tooltip", function()
+    load({ patch = function(d) d.quests[4763][12] = { 1, 3371, 1439, 37.6, 40.3 } end })
+    local two = model(4763)
+    assert.equal("Quest giver: Sentinel Shaya · Turn in: Marine Tidehunter", two.points[1].label)
+    local mixed = model(4763, function(q)
+      q.giver = { kind = 2, id = 3649, mapID = 1439, x = 37.4, y = 40.1, name = "Old Crate" }
+    end)
+    assert.equal("Quest giver: Old Crate · Turn in: Marine Tidehunter", mixed.points[1].label)
+    -- a name the data does not know keeps the bare word
+    local unnamed = model(4763, function(q)
+      q.turnIn = { kind = 1, id = 999999, mapID = 1439, x = 37.6, y = 40.3 }
+    end)
+    assert.equal("Quest giver: Sentinel Shaya · Turn in", unnamed.points[1].label)
+    -- one NPC for both keeps the one label
+    local same = model(4763, function(q) q.turnIn = q.giver end)
+    assert.equal("Quest giver and turn-in: Sentinel Shaya", same.points[1].label)
+    -- the shield's tooltip is its label (no Shift+click line: it marks no one)
+    ns.UI.open()
+    ns.UI.show({ kind = "zone", mapID = 1439, questID = 4763 })
+    local g = ns.UI.RouteView.detail.parts.map.markers[1]
+    fake.enter(g)
+    assert.same({ "Quest giver: Sentinel Shaya · Turn in: Marine Tidehunter " .. ns.UI.Style.coords(37.4, 40.1) },
+      { fake.tooltip.lines[1][1] })
+    assert.equal(1, #fake.tooltip.lines)
+    assert.same({}, env.errors)
+  end)
+
+  it("combat starting or ending under the mouse redraws the marker's mark line", function()
+    load()
+    ns.UI.open()
+    ns.UI.show({ kind = "zone", mapID = 1439, questID = 4763 })
+    local Mark = ns.UI.Mark
+    local g = ns.UI.RouteView.detail.parts.map.markers[1]
+    fake.enter(g)
+    assert.same(shiftLine("Sentinel Shaya"), lastLine())
+    -- PLAYER_REGEN_DISABLED comes just before the lockdown: InCombatLockdown() is still false
+    ns.Events.dispatch("PLAYER_REGEN_DISABLED")
+    assert.equal(g, fake.tooltip.owner)
+    assert.is_true(fake.tooltip:IsShown())
+    assert.same({ "Shift+click marking is off in combat", GREY_LINE[1], GREY_LINE[2], GREY_LINE[3] }, lastLine())
+    assert.is_nil(Mark.covering(g))
+    fake.combat(true)
+    fake.shift = true
+    ns.Events.dispatch("MODIFIER_STATE_CHANGED", "LSHIFT", 1)
+    assert.is_nil(Mark.covering(g))
+    -- the fight ends with the mouse still on the marker and Shift held: line and cover come back
+    fake.combat(false)
+    ns.Events.dispatch("PLAYER_REGEN_ENABLED")
+    assert.equal(g, fake.tooltip.owner)
+    assert.same(shiftLine("Sentinel Shaya"), lastLine())
+    assert.is_truthy(Mark.covering(g))
+    assert.same({}, fake.blocked)
+    assert.same({}, env.errors)
+  end)
+
+  it("the redraw when combat starts makes no new cover over a marker, even with Shift held", function()
+    load()
+    ns.UI.open()
+    ns.UI.show({ kind = "zone", mapID = 1439, questID = 4763 })
+    local Mark = ns.UI.Mark
+    local g = ns.UI.RouteView.detail.parts.map.markers[1]
+    fake.shift = true
+    fake.enter(g) -- the cover is up, the mouse not yet on it: the marker keeps the tooltip
+    assert.is_truthy(Mark.covering(g))
+    ns.Events.dispatch("PLAYER_REGEN_DISABLED")
+    assert.equal(g, fake.tooltip.owner)
+    assert.same({ "Shift+click marking is off in combat", GREY_LINE[1], GREY_LINE[2], GREY_LINE[3] }, lastLine())
+    assert.is_nil(Mark.covering(g))
+    assert.same({}, env.errors)
+  end)
+
+  it("a hover works out the marker's mark name once", function()
+    load()
+    ns.UI.open()
+    ns.UI.show({ kind = "zone", mapID = 1439, questID = 4763 })
+    local g = ns.UI.RouteView.detail.parts.map.markers[1]
+    local markName = ui.spy(ns.UI.QuestInfo, "markName")
+    fake.shift = true
+    fake.enter(g)
+    assert.equal(1, markName.n)
+    assert.same(shiftLine("Sentinel Shaya"), lastLine())
+    assert.is_truthy(ns.UI.Mark.covering(g))
     assert.same({}, env.errors)
   end)
 

@@ -6,6 +6,9 @@ describe("quest items and rewards", function()
   local function load(opts)
     opts = opts or {}
     opts.state = opts.state or "S18"
+    -- these tests are about the sections' rows: "Your route" (ui_main_route_spec) starts
+    -- collapsed, so every row stays in its section (0.6.1 Task 14)
+    opts.chardb = opts.chardb or { collapsed = { route = true } }
     ns, env, fake = ui.load(opts)
     db, state, Items = ns.Advisor.db, ns.Advisor.last.state, ns.UI.Items
   end
@@ -27,6 +30,27 @@ describe("quest items and rewards", function()
     assert.is_nil(m.fixedLabel)
     assert.same({ "Experience: ~1,700", "Darnassus reputation +150" }, m.lines)
     assert.is_true(m.hasRewards)
+  end)
+
+  it("a reputation line names the faction in the client's language when the data has its ID", function()
+    load({ patch = function(d)
+      patch(d)
+      d.quests[4763][16].rep = { { "Darnassus", 150, 69 }, { "The Watchers", 25 } }
+    end, globals = { GetLocale = function() return "deDE" end } })
+    fake.factionNames[69] = "Darnassus-DE"
+    local m = Items.model(db, db:quest(4763), state, { count = zero })
+    assert.equal("Ruf bei Darnassus-DE: +150", m.lines[2])
+    assert.equal("Ruf bei The Watchers: +25", m.lines[3])
+  end)
+
+  it("on an English client the reputation line keeps the data's name", function()
+    load({ patch = function(d)
+      patch(d)
+      d.quests[4763][16].rep = { { "Darnassus", 150, 69 } }
+    end })
+    fake.factionNames[69] = "Something Else"
+    local m = Items.model(db, db:quest(4763), state, { count = zero })
+    assert.same({ "Experience: ~1,700", "Darnassus reputation +150" }, m.lines)
   end)
 
   it("live log rewards win", function()

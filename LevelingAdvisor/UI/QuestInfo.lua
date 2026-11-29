@@ -36,30 +36,25 @@ local function nameOf(names, kind, id, fallback)
   return (names or gameName)(kind, id, fallback)
 end
 
+-- The resolver of the data's own names (the fallback): the task box model without a
+-- resolver, and the mini map's who for a focus pin.
+QuestInfo.dataName = ns.Util.dataName
+
 -- A place's name, or nil: an NPC's (kind 1; the data's name until the client's is
 -- known), an object's own name from the data (kind 2: objects have no name lookup).
-function QuestInfo.placeName(db, place, names)
-  if type(place) ~= "table" then return nil end
-  if place.kind == 2 then return place.name end
-  if place.kind ~= 1 then return nil end
-  local npc = method(db, "npc", place.id)
-  return nameOf(names, "npc", place.id, type(npc) == "table" and npc[1] or nil)
-end
+-- QuestInfo.placeName(db, place, names): Util.placeName.
+QuestInfo.placeName = ns.Util.placeName
 QuestInfo.npcName = QuestInfo.placeName -- older callers
 
--- A zone's name, or nil for a map that is not a zone of the data.
-function QuestInfo.zoneName(db, mapID)
-  local z = mapID and method(db, "zone", mapID)
-  if type(z) ~= "table" then return nil end
-  return gameName("zone", mapID, z.name)
-end
+-- A zone's name, or nil for a map that is not a zone of the data (Util.zoneName).
+QuestInfo.zoneName = ns.Util.zoneName
 
 -- A quest's title: the client's, else the data's (fallback).
 function QuestInfo.questName(questID, fallback)
   return gameName("quest", questID, fallback)
 end
 
--- What an objective (Contract A field 26) is called: an NPC's or an item's name in the
+-- What an objective (data field 26, Core/DB.lua) is called: an NPC's or an item's name in the
 -- client's language once known; an object's or a free text's as the data has it.
 function QuestInfo.objectiveName(o, names)
   if type(o) ~= "table" then return nil end
@@ -73,6 +68,18 @@ function QuestInfo.className(file)
   if type(file) ~= "string" then return nil end
   local names = type(LOCALIZED_CLASS_NAMES_MALE) == "table" and LOCALIZED_CLASS_NAMES_MALE
   return (names and names[file]) or (file:sub(1, 1):upper() .. file:sub(2):lower())
+end
+
+-- Whether p is a place with a spot: a map and coordinates.
+function QuestInfo.hasPoint(p)
+  return type(p) == "table" and p.mapID ~= nil and type(p.x) == "number" and type(p.y) == "number"
+end
+
+-- The quest's turn-in spot, or nil when its turn-in place is unknown: the data has no turn-in
+-- place, or one without coordinates (40 shipped quests, 21 of them with a turn-in NPC or object).
+-- Show on Map and the mini map then send the player to the giver's spot, the one place known.
+function QuestInfo.turnInSpot(q)
+  return type(q) == "table" and QuestInfo.hasPoint(q.turnIn) and q.turnIn or nil
 end
 
 -- The place a quest row is about: the turn-in when complete, else the giver.
@@ -110,7 +117,7 @@ function QuestInfo.subLine(db, row, state)
   if who then parts[#parts + 1] = who end
   if here and row.yards then parts[#parts + 1] = Locale.format("%d yd", math.floor(row.yards + 0.5)) end
   if (row.xp or 0) > 0 then parts[#parts + 1] = Locale.format("~%s XP", Style.number(row.xp)) end
-  return table.concat(parts, " · ")
+  return table.concat(parts, Style.SEP)
 end
 
 -- "Chain 15/21": a chain position (QuestInfo.chainPosition).
@@ -152,29 +159,37 @@ local function firstMissingPrereq(q, state)
   return (prereq.any or {})[1]
 end
 
--- ns.Unlock[name](db, questID, state), or nil. Fail-soft: a file added in an update is not
--- loaded until the client restarts (/reload is not enough), so Engine/Unlock.lua may be
--- missing. An error inside it is reported, never raised, so the page or row still renders.
-local function fromUnlock(name, db, questID, state)
+-- The Unlock functions whose error was reported this session: each is reported once (every
+-- row and refresh would repeat it).
+local unlockReported = {}
+
+-- ns.Unlock[name](db, questID, state, ...), or nil, and whether it ran without an error.
+-- Fail-soft: a file added in an update is not loaded until the client restarts (/reload is
+-- not enough), so Engine/Unlock.lua may be missing. An error inside it is reported (once per
+-- function and session), never raised, so the page or row still renders.
+local function fromUnlock(name, db, questID, state, ...)
   local Unlock = ns.Unlock
   local f = type(Unlock) == "table" and Unlock[name]
-  if type(f) ~= "function" then return nil end
-  local ok, result = pcall(f, db, questID, state)
-  if ok then return result end
-  local handler = ns.Util.call(geterrorhandler)
-  if handler then pcall(handler, result) end
-  return nil
+  if type(f) ~= "function" then return nil, false end
+  local ok, result = pcall(f, db, questID, state, ...)
+  if ok then return result, true end
+  if not unlockReported[name] then
+    unlockReported[name] = true
+    ns.Util.report(result)
+  end
+  return nil, false
 end
 
 -- A quest's unlock path (Unlock.path), or nil.
 function QuestInfo.unlockPath(db, questID, state)
-  return fromUnlock("path", db, questID, state)
+  return (fromUnlock("path", db, questID, state))
 end
 
 -- A quest's chain position { index, length } (Unlock.position), or nil: every "Chain n/m" and
 -- "step n of m" text comes from here, so it counts the quests the Unlock Path counts.
-function QuestInfo.chainPosition(db, questID, state)
-  return fromUnlock("position", db, questID, state)
+-- `path` (optional): the quest's unlock path walked already (false: none), not walked again.
+function QuestInfo.chainPosition(db, questID, state, path)
+  return (fromUnlock("position", db, questID, state, path))
 end
 
 -- A quest's unlock path (Engine/Unlock.lua) with more than one quest left and a step to
@@ -288,7 +303,8 @@ local function classTag(q, state)
   return found
 end
 
--- A Contract C row for any quest in the DB (nil otherwise).
+-- A row in the shape of the engine's section rows (Sections) for any quest in the DB (nil
+-- otherwise).
 function QuestInfo.row(db, questID, state)
   local q = method(db, "quest", questID)
   if type(q) ~= "table" or type(state) ~= "table" then return nil end
@@ -306,12 +322,7 @@ function QuestInfo.row(db, questID, state)
     yards = ns.Sections.yards(db, state, q, status),
     short = short,
     -- no chain numbers: QuestInfo.tags shows the chain position when it renders the row
-    tags = {
-      class = classTag(q, state),
-      elite = q.elite and true or false,
-      group = (q.groupSize and q.groupSize >= 2) and q.groupSize or nil,
-      unverified = q.unverified and true or false,
-    },
+    tags = ns.Sections.rowTags(q, classTag(q, state)),
   }
 end
 
@@ -378,8 +389,9 @@ local function dungeonName(db, key)
   return type(d) == "table" and d.name or tostring(key)
 end
 
--- The reason this quest is shown; the first rule that applies wins.
-function QuestInfo.why(db, q, state, source)
+-- The reason this quest is shown; the first rule that applies wins. `pos` (optional): the
+-- quest's chain position when the caller has it (false: none).
+function QuestInfo.why(db, q, state, source, pos)
   source = type(source) == "table" and source or {}
   if ns.Eligibility.logState(state, q.id) == "complete" then
     local who = QuestInfo.npcName(db, q.turnIn)
@@ -404,7 +416,7 @@ function QuestInfo.why(db, q, state, source)
     return class and Locale.format("A %s class quest.", class)
       or L["A class class quest.@@the player's class is not known"]
   elseif section == "chains" then
-    local pos = QuestInfo.chainPosition(db, q.id, state)
+    if pos == nil then pos = QuestInfo.chainPosition(db, q.id, state) end
     if not pos then return L["The next step of a chain you have started."] end
     return Locale.format("The next step of a chain you have started (step %d of %d).", pos.index, pos.length)
   elseif section == "next" then
@@ -441,9 +453,9 @@ end
 local function turnInPart(db, q)
   local g, t = q.giver, q.turnIn
   if type(t) ~= "table" then return nil end
-  if type(g) == "table" and g.kind == t.kind and g.id == t.id then return " · " .. L["turn in to the same NPC"] end
+  if type(g) == "table" and g.kind == t.kind and g.id == t.id then return Style.SEP .. L["turn in to the same NPC"] end
   local name = QuestInfo.npcName(db, t)
-  return name and (" · " .. Locale.format("turn in to %s", name)) or nil
+  return name and (Style.SEP .. Locale.format("turn in to %s", name)) or nil
 end
 
 -- `startText`: the whole status of a quest locked behind its unlock path (pathTexts).
@@ -456,7 +468,7 @@ local function giverBox(db, q, state, status, short, startText)
     if status == "soon" then word = Locale.format("Unlocks at level %d", q.requiredLevel) end
     status_text = word or short
     local d = dist(db, state, place)
-    if d then status_text = status_text .. " · " .. Locale.format("%d yd", math.floor(d + 0.5)) end
+    if d then status_text = status_text .. Style.SEP .. Locale.format("%d yd", math.floor(d + 0.5)) end
     if status ~= "complete" and status ~= "done" then
       status_text = status_text .. (turnInPart(db, q) or "")
     end
@@ -469,26 +481,30 @@ local function giverBox(db, q, state, status, short, startText)
   }
 end
 
--- The model of the quest detail page (nil when the quest is not in the DB).
+-- The model of the quest detail page (nil when the quest is not in the DB). The quest's
+-- unlock path is walked once: the Unlock Path, the status, the chain position and "Why Now"
+-- all read that walk (a walk that failed is not reused).
 function QuestInfo.detail(db, questID, state, source)
   local q = method(db, "quest", questID)
   local row = QuestInfo.row(db, questID, state)
   if type(q) ~= "table" or not row then return nil end
-  local unlock = QuestInfo.unlockPath(db, questID, state)
+  local unlock, walked = fromUnlock("path", db, questID, state)
   local status, _, short, reason = QuestInfo.availability(db, q, state, unlock)
   local startText = reason == "prereq" and (pathTexts(unlock)) or nil
+  -- the chain position counts the quests the Unlock Path counts, with or without a path
+  local walkedPath -- nil: walk again (no walk, or it failed); false: the quest has none
+  if walked then walkedPath = unlock or false end
+  local pos = QuestInfo.chainPosition(db, questID, state, walkedPath)
   local d = {
     questID = q.id, title = QuestInfo.questName(q.id, q.name), level = q.level, color = row.color, state = status,
     requiredText = q.requiredLevel and Locale.format("Requires level %d", q.requiredLevel) or nil,
     giver = giverBox(db, q, state, status, short, startText),
-    why = QuestInfo.why(db, q, state, source),
+    why = QuestInfo.why(db, q, state, source, pos or false),
     objective = q.objectiveText,
     unlock = unlock,
   }
-  -- the chain position counts the quests the Unlock Path counts, with or without a path
-  local pos = QuestInfo.chainPosition(db, questID, state)
   if pos then
-    d.chainText = QuestInfo.chainText(pos) .. (pos.index == pos.length and (" · " .. L["last step"]) or "")
+    d.chainText = QuestInfo.chainText(pos) .. (pos.index == pos.length and (Style.SEP .. L["last step"]) or "")
   end
   -- the chain has its own text; the chips (no db and state: no chain chip) are the other tags
   d.tags = QuestInfo.tags(row, q)
@@ -501,14 +517,10 @@ function QuestInfo.detail(db, questID, state, source)
 end
 
 ---------------------------------------------------------------------------
--- Mini map model (spec 5.6): the quest's giver, turn-in and objectives on the
+-- Mini map model: the quest's giver, turn-in and objectives on the
 -- map that holds most of them.
 ---------------------------------------------------------------------------
 local MERGE_DISTANCE = 0.5 -- map units (0-100)
-
-local function hasXY(p)
-  return type(p) == "table" and p.mapID ~= nil and type(p.x) == "number" and type(p.y) == "number"
-end
 
 -- "Quest giver: Name", or the bare word without a name.
 local function labelFor(db, kind, place)
@@ -521,20 +533,30 @@ local function labelFor(db, kind, place)
   return who and Locale.format("Turn in: %s", who) or L["Turn in"]
 end
 
+-- The same NPC or object at both places.
+local function samePlace(a, b)
+  return type(a) == "table" and type(b) == "table" and a.kind == b.kind and a.id == b.id
+end
+
 -- Pure. Returns { mapID, mapName (nil for a zone not in the data), points, others, complete,
--- questID, objectiveText }
--- or nil when no point of the quest has coordinates. A giver or turn-in point carries
+-- turninUnknown, questID, objectiveText, objectives (the quest's field 26 list, for the
+-- tooltip's live counts) } or nil when no point of the quest has coordinates. complete: the
+-- quest is complete in the log; turninUnknown: it is in the log, due for its turn-in (complete,
+-- or in progress with no objective point: Nav.placeFor's rule) and its turn-in place is unknown
+-- (QuestInfo.turnInSpot), so its giver marker is the turn-in (else nil). A giver or turn-in point carries
 -- its place (the one its label names); a giver and turn-in close together share one
 -- point of kind "giver" with merged = true, which also carries the giver's place
--- (giverPlace). An objective point carries its objective (Contract A field 26,
--- DB-decoded) and is labelled with its name. No player position (no player dot).
+-- (giverPlace). Such a point is labelled "Quest giver and turn-in: Name" when one NPC
+-- or object is both, else "Quest giver: A · Turn in: B". An
+-- objective point carries its objective (data field 26, DB-decoded) and is
+-- labelled with its name. No player position (no player dot).
 function QuestInfo.miniMap(db, q, state)
   if type(q) ~= "table" then return nil end
   local cand = {}
-  if hasXY(q.giver) then cand[#cand + 1] = { kind = "giver", place = q.giver } end
-  if hasXY(q.turnIn) then cand[#cand + 1] = { kind = "turnin", place = q.turnIn } end
+  if QuestInfo.hasPoint(q.giver) then cand[#cand + 1] = { kind = "giver", place = q.giver } end
+  if QuestInfo.hasPoint(q.turnIn) then cand[#cand + 1] = { kind = "turnin", place = q.turnIn } end
   for _, p in ipairs(q.points or {}) do
-    if hasXY(p) then cand[#cand + 1] = { kind = "objective", place = p } end
+    if QuestInfo.hasPoint(p) then cand[#cand + 1] = { kind = "objective", place = p } end
   end
   if #cand == 0 then return nil end
 
@@ -561,8 +583,10 @@ function QuestInfo.miniMap(db, q, state)
   end
   if giver and turnin and math.abs(giver.x - turnin.x) <= MERGE_DISTANCE
     and math.abs(giver.y - turnin.y) <= MERGE_DISTANCE then
+    local label = samePlace(giver, turnin) and labelFor(db, "both", turnin)
+      or (labelFor(db, "giver", giver) .. Style.SEP .. labelFor(db, "turnin", turnin))
     points[#points + 1] = { kind = "giver", merged = true, x = giver.x, y = giver.y, place = turnin,
-      giverPlace = giver, label = labelFor(db, "both", turnin) }
+      giverPlace = giver, label = label }
   else
     if giver then points[#points + 1] = { kind = "giver", x = giver.x, y = giver.y, place = giver,
       label = labelFor(db, "giver", giver) } end
@@ -604,9 +628,13 @@ function QuestInfo.miniMap(db, q, state)
 
   local mm = { mapID = mapID, mapName = QuestInfo.zoneName(db, mapID), points = points, others = others,
     questID = q.id, objectiveText = q.objectiveText,
-    objectiveTotal = type(q.objectives) == "table" and #q.objectives or nil }
-  local _, complete = QuestInfo.place(db, q, state)
-  mm.complete = complete and true or false
+    objectives = type(q.objectives) == "table" and q.objectives or nil }
+  local entry = type(state) == "table" and type(state.log) == "table" and state.log[q.id]
+  entry = type(entry) == "table" and entry or nil
+  mm.complete = entry ~= nil and entry.complete and true or false
+  if entry and (entry.complete or not (q.points and q.points[1])) and not QuestInfo.turnInSpot(q) then
+    mm.turninUnknown = true
+  end
   return mm
 end
 
@@ -622,7 +650,7 @@ local function npcMark(name, id)
 end
 
 -- Pure but for the names (the client's, or the `names` resolver's). The NPC a
--- Shift+click on a mini map point marks (design 2026-11-28, Calls settled 8): its
+-- Shift+click on a mini map point marks: its
 -- name and NPC ID, or nil. A giver or turn-in point at an NPC gives that NPC; a kill or
 -- talk-to objective (kind 1) its NPC; an item objective (kind 3) its drop source when
 -- that is exactly one NPC, whose ID is the data's fromIds[1] (without it, no ID: Mark.markable
@@ -634,10 +662,7 @@ function QuestInfo.markName(db, point, names)
   if point.kind == "giver" or point.kind == "turnin" then
     local place = point.place
     if type(place) ~= "table" or place.kind ~= 1 then return nil end
-    if point.merged then
-      local giver = point.giverPlace
-      if not (type(giver) == "table" and giver.kind == place.kind and giver.id == place.id) then return nil end
-    end
+    if point.merged and not samePlace(point.giverPlace, place) then return nil end
     return npcMark(QuestInfo.placeName(db, place, names), place.id)
   end
   local o = point.kind == "objective" and point.objective or nil
@@ -651,7 +676,7 @@ function QuestInfo.markName(db, point, names)
 end
 
 ---------------------------------------------------------------------------
--- Objectives (Contract A field 26): live progress and the mini map tooltip.
+-- Objectives (data field 26): live progress and the mini map tooltip.
 ---------------------------------------------------------------------------
 local LIGHT = { 0.8, 0.8, 0.8 }
 local GREY = { 0.62, 0.62, 0.62 }
@@ -713,18 +738,11 @@ local function findByName(list, keys, wantType)
   return exact or (#partial == 1 and partial[1]) or nil
 end
 
--- The live entry of the objective called `name` (its text holds the name; "Name: 3/8",
--- "3/8 Name", "Name slain: 3/8"), with type `wantType` when given. An exact label wins;
--- several partial matches are ambiguous (nil). Returns { have, need, done } or nil.
--- `objective` (field-26 entry) adds the client's name of its NPC or item to the names
--- tried, and a fallback by position (objective.index in the live list) when the live
--- list and the data's objectives are the same length (`total`, or objective.total) and the
--- live type fits the kind (not on an English client, where names always match); kind 4 is never matched by position.
-function QuestInfo.liveProgress(list, name, wantType, objective, total)
-  if type(list) ~= "table" then return nil end
+-- The folded names an objective is found by in the live list: `name` (the data's), and
+-- for an NPC or item objective (field-26 entry o) the client's name once it is known.
+local function keysOf(name, o)
   local keys = {}
   if type(name) == "string" and name ~= "" then keys[1] = fold(name) end
-  local o = type(objective) == "table" and objective or nil
   if o and (o.kind == 1 or o.kind == 3) and o.id then
     local kind = o.kind == 1 and "npc" or "item"
     local local_ = ns.Util.name(kind, o.id, nil)
@@ -732,17 +750,70 @@ function QuestInfo.liveProgress(list, name, wantType, objective, total)
       keys[#keys + 1] = fold(local_)
     end
   end
-  if #keys == 0 and not o then return nil end
-  local e = #keys > 0 and findByName(list, keys, wantType) or nil
-  if not e and o and LIVE_TYPE[o.kind] and Locale.code ~= "enUS" then
-    total = tonumber(total or o.total)
-    local at = list[tonumber(o.index)]
-    if total and total == #list and type(at) == "table" and at.type == LIVE_TYPE[o.kind]
-      and (not wantType or at.type == wantType) then
-      e = at
+  return keys
+end
+
+-- True when an objective of the list other than o finds `entry` by its own names (and
+-- its kind's live type).
+local function claimedByOther(list, entry, o, objectives)
+  for _, other in ipairs(objectives) do
+    if type(other) == "table" and other ~= o and other.index ~= o.index then
+      local keys = keysOf(other.name, other)
+      if #keys > 0 and findByName(list, keys, LIVE_TYPE[other.kind]) == entry then return true end
     end
   end
-  return e and progressOf(e) or nil
+  return false
+end
+
+-- The live entry of the objective called `name` (its text holds the name; "Name: 3/8",
+-- "3/8 Name", "Name slain: 3/8"), with type `wantType` when given. An exact label wins;
+-- several partial matches are ambiguous (nil). Returns { have, need, done } (nil for an
+-- entry without counts) and the live entry itself, or nil.
+-- `objective` (field-26 entry) adds the client's name of its NPC or item to the names
+-- tried, and a fallback by position (objective.index in the live list) when the live
+-- list and the data's objectives are the same length and the live type fits the kind
+-- (not on an English client, where names always match); kind 4 is never matched by
+-- position. `objectives` is the quest's field-26 list (or only its length; else
+-- objective.total): an entry another objective of the list finds by name is not taken
+-- by position.
+local function liveMatch(list, name, wantType, objective, objectives)
+  if type(list) ~= "table" then return nil end
+  local o = type(objective) == "table" and objective or nil
+  local keys = keysOf(name, o)
+  if #keys == 0 and not o then return nil end
+  local e = #keys > 0 and findByName(list, keys, wantType) or nil
+  if e then return e, "name" end
+  if o and LIVE_TYPE[o.kind] and Locale.code ~= "enUS" then
+    local others = type(objectives) == "table" and objectives or nil
+    local total = others and #others or tonumber(objectives or o.total)
+    local at = list[tonumber(o.index)]
+    if total and total == #list and type(at) == "table" and at.type == LIVE_TYPE[o.kind]
+      and (not wantType or at.type == wantType)
+      and not (others and claimedByOther(list, at, o, others)) then
+      return at, "position"
+    end
+  end
+  return nil
+end
+
+function QuestInfo.liveProgress(list, name, wantType, objective, objectives)
+  local e = liveMatch(list, name, wantType, objective, objectives)
+  if not e then return nil end
+  return progressOf(e), e
+end
+
+-- Like liveProgress, for decisions (which objectives the route still visits, Core/Adapter.lua):
+-- a match by position counts only when no other live entry has its type, so two kill
+-- objectives in another order than the data's never swap.
+function QuestInfo.liveProgressStrict(list, name, wantType, objective, objectives)
+  local e, how = liveMatch(list, name, wantType, objective, objectives)
+  if not e then return nil end
+  if how == "position" then
+    for _, other in ipairs(list) do
+      if other ~= e and type(other) == "table" and other.type == e.type then return nil end
+    end
+  end
+  return progressOf(e), e
 end
 
 local function says(text, ...)
@@ -763,7 +834,7 @@ end
 function QuestInfo.objectiveKind(o, need, objectiveText)
   if QuestInfo.isTalkTo(o, objectiveText) then return L["Talk to"] end
   local text = KIND_WORDS[o.kind] or L["Objective"]
-  if need then text = text .. " · " .. Locale.format("%d needed", need) end
+  if need then text = text .. Style.SEP .. Locale.format("%d needed", need) end
   return text
 end
 
@@ -785,13 +856,13 @@ function QuestInfo.objectiveSources(o, names)
 end
 
 -- Tooltip lines { {text, r, g, b}, ... } of an objective dot. `point` is a mini map
--- model point, `model` the mini map model (its objectiveText), `live` the quest's
+-- model point, `model` the mini map model (its objectiveText and objectives), `live` the quest's
 -- live objectives (QuestInfo.liveObjectives) or nil. Live counts win over the data.
 function QuestInfo.objectiveTooltip(point, model, live)
   local o = type(point.objective) == "table" and point.objective or nil
   local lines = { { QuestInfo.objectiveName(o) or L["Objective"], 1, 1, 1 } }
   if o then
-    local progress = QuestInfo.liveProgress(live, o.name, nil, o, model and model.objectiveTotal)
+    local progress = QuestInfo.liveProgress(live, o.name, nil, o, model and model.objectives)
     lines[#lines + 1] = { QuestInfo.objectiveKind(o, (progress and progress.need) or o.count,
       model and model.objectiveText), LIGHT[1], LIGHT[2], LIGHT[3] }
     local sources = QuestInfo.objectiveSources(o)
@@ -802,6 +873,6 @@ function QuestInfo.objectiveTooltip(point, model, live)
     end
   end
   lines[#lines + 1] = { string.format("%.1f, %.1f", tonumber(point.x) or 0, tonumber(point.y) or 0)
-    .. " · " .. L["Click: set waypoint"], GREY[1], GREY[2], GREY[3] }
+    .. Style.SEP .. L["Click: set waypoint"], GREY[1], GREY[2], GREY[3] }
   return lines
 end

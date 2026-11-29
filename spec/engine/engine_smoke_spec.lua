@@ -117,14 +117,15 @@ end
       assert.is_true(z.quests >= 1, out)
       assert.equals(z.mapID == r.state.mapID, z.here, out)
     end
-    -- the dungeon line: none, or one in its level window
+    -- the dungeon line: none, or one whose level range holds the player's level (0.6.1 owner's
+    -- rule: level fit and quests left; a dungeon with none left is shown, all done)
     assert.is_not_nil(r.dungeon, out)
     if r.dungeon then
       local d = D.dungeons[r.dungeon.key]
       assert.is_truthy(d, out)
       assert.same({ d.minLevel, d.maxLevel }, { r.dungeon.minLevel, r.dungeon.maxLevel })
-      assert.is_true(r.state.level >= d.minLevel - 2 and r.state.level <= d.maxLevel, out)
-      assert.is_true(r.dungeon.quests >= 2, out)
+      assert.is_true(r.state.level >= d.minLevel and r.state.level <= d.maxLevel, out)
+      assert.is_true(r.dungeon.quests >= 0, out)
     end
     -- sections: known keys, each listed once, its first rows printed, every row a real quest
     assert.is_true(r.sectionCount >= 1, out)

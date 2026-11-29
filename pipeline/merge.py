@@ -154,6 +154,17 @@ removed with it. The pairs are listed in ``report["breadcrumb_dropped_required"]
 When A is only in B's ``prereq["any"]`` the flag stays (B can finish through another member, so
 A's "unavailable once B is done" rule still matters); those pairs are counted in
 ``report["counts"]["breadcrumb_kept_any"]``.
+
+Prerequisite rulings (0.6.1 spec ruling 2, ``_prereq_rulings``; before the breadcrumb post-pass, so a
+member of a list made "one of" keeps its breadcrumb flag): a quest of one faction drops the other
+faction's prerequisites (never emptying a list), and a prereq.all of two or more quests that exclude
+each other pairwise becomes prereq.any. Listed in ``report["prereq_rulings"]``, counted in
+``report["counts"]["prereq_rulings"]``.
+
+Reputation faction ids (0.6.1 spec ruling 4, ``faction_ids``): each reputation reward
+(``rewards["rep"]`` entry) gets ``faction_id``, the id QuestieDB's reputation rewards pair with its
+outof.games faction name, or None; ``report["rep_faction_ids"]`` holds the mapping and the names left
+without one, ``report["counts"]["rep_faction_ids"]`` the counts over the kept quests.
 """
 from __future__ import annotations
 
@@ -655,6 +666,7 @@ def _merge_one(qid: int, o: dict, z: dict | None, rec: dict | None,
 
     # QuestieDB availability gates (see the module docstring): never dropped, only narrowing
     start = zq.get("available_starting_with")
+    info["gate"] = abs(start) if start else None      # never made optional or dropped (_prereq_rulings)
     if start and abs(start) not in prereq["all"]:
         prereq["all"].append(abs(start))
         prov["prereq_gate"] = "questie"
@@ -846,6 +858,124 @@ def _prereq_ids(q: dict) -> list[int]:
     return [*(pre.get("all") or []), *(pre.get("any") or [])]
 
 
+OTHER_FACTION = {"Alliance": "Horde", "Horde": "Alliance"}
+
+
+def _prereq_rulings(quests: dict, records: dict, questie: dict, gates: dict) -> dict:
+    """0.6.1 spec ruling 2, on the kept quests' prerequisites (in place); returns the report lists.
+
+    records: the merged record of every outof.games quest, kept or excluded (for a prerequisite's
+    faction and exclusiveTo; a prerequisite without one falls back to QuestieDB's exclusiveTo and has
+    no faction). gates: {quest id: its availableStartingWith id}; a gate is never dropped or made
+    optional (C1: a gate only narrows).
+
+    1. Other faction: a quest of one faction (Alliance or Horde) drops from prereq.all and prereq.any
+       the prerequisites whose merged faction is the other one (a character who can take the quest
+       can never take those: 92847, 99195, the mirrored 5237 / 5238). A list is never emptied: when
+       every member is of the other faction the list stays and the quest stays locked
+       (``other_faction_kept``, "would-empty"), since dropping would make it look available from
+       scratch.
+    2. Exclusive lists: a prereq.all of two or more quests that exclude each other pairwise
+       (QuestieDB exclusiveTo, each member listing every other) is emitted as prereq.any: no
+       character can finish all of them (1530 Call of Water, the Taming the Beast first steps). It
+       stays when the quest already has an any-list (one any-list cannot hold two choices;
+       ``exclusive_kept``, "any-list") or the list holds the gate. A list of one, or one where some
+       member does not exclude every other (3791, 6101 Taming the Beast: its 6063 excludes a quest
+       outside the list), is a real ``all`` and is unchanged.
+
+    Runs before the breadcrumb post-pass, so members of a converted list keep their breadcrumb flag
+    (the any-list rule there).
+    """
+    out = {"other_faction_dropped": [], "other_faction_kept": [], "any_from_exclusive": [], "exclusive_kept": []}
+
+    def excludes(a):
+        rec = records.get(a)
+        return set((rec if rec is not None else questie.get(a) or {}).get("exclusive_to") or ())
+
+    for qid in sorted(quests):
+        q = quests[qid]
+        pre, gate, prov = q["prereq"], gates.get(qid), q["provenance"]
+        other = OTHER_FACTION.get(q["faction"])
+        for kind in ("all", "any") if other else ():
+            ids = pre[kind]
+            drop = [p for p in ids if p != gate and (records.get(p) or {}).get("faction") == other]
+            if not drop:
+                continue
+            if len(drop) == len(ids):
+                out["other_faction_kept"].append({"quest": qid, "list": kind, "ids": drop, "why": "would-empty"})
+                continue
+            pre[kind] = [p for p in ids if p not in drop]
+            prov["prereq_rule"] = "other-faction-dropped"
+            out["other_faction_dropped"].append({"quest": qid, "list": kind, "ids": drop})
+        ids = pre["all"]
+        if len(ids) < 2 or not all(b in excludes(a) for a in ids for b in ids if a != b):
+            continue
+        why = "gate" if gate in ids else "any-list" if pre["any"] else None
+        if why:
+            out["exclusive_kept"].append({"quest": qid, "ids": list(ids), "why": why})
+            continue
+        pre["all"], pre["any"] = [], list(ids)
+        prov["prereq_rule"] = "exclusive-any"
+        out["any_from_exclusive"].append({"quest": qid, "ids": list(ids)})
+    return out
+
+
+def faction_ids(oog: dict, questie: dict) -> tuple[dict, dict]:
+    """{outof.games reputation faction name: faction id} from QuestieDB's reputation rewards
+    (``rep_rewards``, [[faction id, value], ...]), and a report; 0.6.1 spec ruling 4 (the addon asks the
+    game for the faction's name by id).
+
+    outof.games names a reward's faction, QuestieDB gives its id, both per quest. Evidence for a name
+    comes from quests whose lists line up: after taking out the names already mapped (their ids must
+    be in the quest's QuestieDB list, else the quest is skipped) and every mapped id, the one name left
+    and the one id left pair; else, per sign of the amount (a reward and a penalty), the one of each
+    left of that sign pair (the Desolace centaurs: Magram +, Gelkis -). A name gets an id when all its
+    evidence names one id that no other name's evidence names; rounds repeat until no name is added.
+    A name contradicted in any round (its evidence names two ids, or an id another name's evidence
+    names) gets no id, also not in a later round (``ambiguous`` with every id its evidence named; the
+    English name stays); ``unmatched`` names had no evidence at all.
+    """
+    mapping: dict[str, int] = {}
+    ambiguous: dict[str, list] = {}
+    names_seen: set = set()
+    while True:
+        evidence: dict[str, set] = defaultdict(set)
+        for qid in sorted(oog):
+            lines = [(r.get("faction"), r.get("amount")) for r in ((oog[qid].get("rewards") or {}).get("rep") or [])]
+            names_seen.update(n for n, _ in lines if n)
+            pairs = [tuple(p) for p in (questie.get(qid) or {}).get("rep_rewards") or []]
+            names, ids = [n for n, _ in lines], [i for i, _ in pairs]
+            if not lines or not pairs or None in names or len(set(names)) != len(names) or len(set(ids)) != len(ids):
+                continue
+            if any(mapping[n] not in ids for n in names if n in mapping):
+                continue
+            taken = set(mapping.values())
+            rest_lines = [(n, a) for n, a in lines if n not in mapping]
+            rest_pairs = [(i, v) for i, v in pairs if i not in taken]
+            if len(rest_lines) == 1 and len(rest_pairs) == 1:
+                evidence[rest_lines[0][0]].add(rest_pairs[0][0])
+                continue
+            for positive in (True, False):
+                ln = [n for n, a in rest_lines if isinstance(a, int) and a and (a > 0) == positive]
+                ps = [i for i, v in rest_pairs if isinstance(v, int) and v and (v > 0) == positive]
+                if len(ln) == 1 and len(ps) == 1:
+                    evidence[ln[0]].add(ps[0])
+        claims = Counter(i for ids in evidence.values() for i in ids)
+        added = False
+        for name in sorted(evidence):
+            ids = evidence[name]
+            if name not in ambiguous and len(ids) == 1 and claims[next(iter(ids))] == 1:
+                mapping[name] = next(iter(ids))
+                added = True
+            else:
+                ambiguous[name] = sorted(set(ambiguous.get(name, ())) | ids)
+        if not added:
+            break
+    report = {"names": len(mapping), "ambiguous": dict(sorted(ambiguous.items())),
+              "unmatched": sorted(names_seen - set(mapping) - set(ambiguous))}
+    return dict(sorted(mapping.items())), report
+
+
 def _objective_counts(quests: dict) -> dict:
     """Over the kept quests: quests with objectives, objectives, objectives with a count, objective
     points, points with an objective index, required items and required items with a count."""
@@ -914,6 +1044,7 @@ def merge(oog: dict[int, dict], questie: dict[int, dict], live_maps: set[int] | 
 
     quests, conflicts, excluded = {}, {}, {}
     excluded_merged: dict[int, dict] = {}
+    gates: dict[int, int] = {}
     by_reason: Counter = Counter()
     unknown_names = {"race": Counter(), "class": Counter()}
     unknown_tags, unknown_requirements = Counter(), Counter()
@@ -933,6 +1064,8 @@ def merge(oog: dict[int, dict], questie: dict[int, dict], live_maps: set[int] | 
                 faction_fixes_applied += m["faction"] == faction
             else:
                 info["faction_fix_unclear"] = True
+        if info.get("gate"):
+            gates[qid] = info["gate"]
         fill_status[info["giver_fill"]] += 1
         if info["giver_fill_why"]:
             (ambiguous_why if info["giver_fill"] == "ambiguous" else no_usable_why)[info["giver_fill_why"]] += 1
@@ -969,6 +1102,15 @@ def merge(oog: dict[int, dict], questie: dict[int, dict], live_maps: set[int] | 
     for q in quests.values():
         if q["chain"]:
             q["chain"]["length"] = lengths[q["chain"]["chain_id"]]
+
+    # 0.6.1 spec ruling 2: the other faction's prerequisites, and exclusive lists as "one of"
+    rulings = _prereq_rulings(quests, {**excluded_merged, **quests}, questie, gates)
+
+    # 0.6.1 spec ruling 4: every reputation reward gets its faction id when known (else None)
+    rep_ids, rep_report = faction_ids(oog, questie)
+    rep_lines = [r for q in quests.values() for r in q["rewards"]["rep"]]
+    for r in rep_lines:
+        r["faction_id"] = rep_ids.get(r["faction"])
 
     # a breadcrumb whose target requires it (prereq.all) is a real prerequisite, not a lead-in
     breadcrumb_dropped, kept_any = [], 0
@@ -1016,6 +1158,9 @@ def merge(oog: dict[int, dict], questie: dict[int, dict], live_maps: set[int] | 
         **{k: totals[k] for k in _FLAG_KEYS},
         "among_kept": {k: kept[k] for k in _FLAG_KEYS},
         "objectives": _objective_counts(quests),
+        "prereq_rulings": {k: len(v) for k, v in rulings.items()},
+        "rep_faction_ids": {"names": len(rep_ids), "lines": len(rep_lines),
+                            "lines_with_id": sum(1 for r in rep_lines if r["faction_id"] is not None)},
     }
     report = {
         "conflicts": conflicts,
@@ -1023,6 +1168,8 @@ def merge(oog: dict[int, dict], questie: dict[int, dict], live_maps: set[int] | 
         "counts": counts,
         "breadcrumb_dropped_required": breadcrumb_dropped,
         "next_quest_in_chain": next_report,
+        "prereq_rulings": rulings,
+        "rep_faction_ids": {**rep_report, "ids": rep_ids},
         "live_filter": "off" if live_maps is None else "on",
         "unknown_names": {k: dict(v) for k, v in unknown_names.items()},
         "unknown_tags": dict(unknown_tags.most_common()),

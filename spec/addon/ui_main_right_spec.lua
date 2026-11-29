@@ -6,6 +6,9 @@ describe("main page, right side", function()
   local function open(opts)
     opts = opts or {}
     opts.state = opts.state or "S18"
+    -- these tests are about the sections' rows: "Your route" (ui_main_route_spec) starts
+    -- collapsed, so every row stays in its section (0.6.1 Task 14)
+    opts.chardb = opts.chardb or { collapsed = { route = true } }
     ns, env, fake = ui.load(opts)
     db, state = ns.Advisor.db, ns.Advisor.last.state
     ns.UI.open()
@@ -136,16 +139,18 @@ describe("main page, right side", function()
 
   it("renders headers and rows in a ScrollBox", function()
     local box = open()
-    assert.equal(12, #box.rows) -- 6 headers (Later last, collapsed) and 6 rows
-    assert.equal("Ready to Turn In", box.rows[1].frame.laHeader.title:GetText())
-    assert.equal("1", box.rows[1].frame.laHeader.count:GetText())
-    local r = box.rows[2].frame.laQuest
+    -- the collapsed route's header, then 6 headers (Later last, collapsed) and 6 rows
+    assert.equal(13, #box.rows)
+    assert.equal("Your route · Darkshore", box.rows[1].frame.laHeader.title:GetText())
+    assert.equal("Ready to Turn In", box.rows[2].frame.laHeader.title:GetText())
+    assert.equal("1", box.rows[2].frame.laHeader.count:GetText())
+    local r = box.rows[3].frame.laQuest
     assert.equal("QuestTurnin", r.marker:GetAtlas())
     assert.equal("17", r.level:GetText())
     assert.same({ 1.0, 0.82, 0.0 }, { r.level.textColor[1], r.level.textColor[2], r.level.textColor[3] })
     assert.equal("Beached Sea Creature", r.title:GetText())
-    assert.equal(44, box.rows[2].extent)
-    assert.equal(26, box.rows[1].extent)
+    assert.equal(44, box.rows[3].extent)
+    assert.equal(26, box.rows[2].extent)
     assert.equal("Turn in: Marine Tidehunter · 134 yd · ~880 XP", r.sub:GetText())
     assert.equal("Recommended Quests", fake.text("Recommended Quests"):GetText())
   end)
@@ -176,6 +181,26 @@ describe("main page, right side", function()
     assert.near(50.9, v.source.yards, 0.1)
   end)
 
+  -- No closure per render: every quest row has the same click handler, a frame's pin handler
+  -- is made once (it stays the same across a refresh), and a pooled frame that shows another
+  -- quest after a refresh opens that quest.
+  it("rows share their click handlers; a pooled frame's click follows its new row", function()
+    open()
+    local before = fake.rowFrame(4763)
+    local onClick, onPin = before:GetScript("OnClick"), before.laQuest.pin:GetScript("OnClick")
+    assert.equal(onClick, fake.rowFrame(4730):GetScript("OnClick"))
+    ns.UI.refresh() -- the fake pool hands the frames back in reversed order
+    local after = fake.rowFrame(4763)
+    assert.are_not.equal(before, after)
+    assert.equal(onClick, after:GetScript("OnClick"))
+    assert.equal(onPin, before.laQuest.pin:GetScript("OnClick"))
+    local show = ui.spy(ns.UI, "show", function() end)
+    local nav = ui.spy(ns.UI.Nav, "showQuest", function() return true end)
+    fake.click(after)
+    fake.click(after.laQuest.pin)
+    assert.same({ 4763, 4763 }, { show.calls[1][1].questID, nav.calls[1][1] })
+  end)
+
   it("openQuest uses the turn-in map for a complete log quest and ignores unknown quests", function()
     open()
     local spy = ui.spy(ns.UI, "show", function() end)
@@ -200,21 +225,21 @@ describe("main page, right side", function()
     local box = open()
     fake.click(fake.text("Right Here").parent.parent)
     assert.is_true(ns.chardb.collapsed.here)
-    assert.equal(10, #box.rows)
-    fake.click(box.rows[3].frame)
+    assert.equal(11, #box.rows)
+    fake.click(box.rows[4].frame) -- the route's header, Ready to Turn In and its row, Right Here
     assert.is_nil(ns.chardb.collapsed.here)
-    assert.equal(12, #box.rows)
+    assert.equal(13, #box.rows)
   end)
 
   it("the Later header shows its count, starts collapsed, expands on click and persists", function()
     local box = open()
     local header = fake.text("Later — too high for now").parent.parent
     assert.equal("1", header.laHeader.count:GetText())
-    assert.equal(12, #box.rows) -- 991 is not listed
+    assert.equal(13, #box.rows) -- 991 is not listed
     assert.is_nil(fake.rowFrame(991))
     fake.click(header)
     assert.is_true(ns.chardb.ui.laterOpen)
-    assert.equal(13, #box.rows)
+    assert.equal(14, #box.rows)
     assert.is_truthy(fake.rowFrame(991))
     -- a new session of the same character finds it open
     open({ chardb = { ignored = {}, collapsed = {}, ui = { laterOpen = true } } })
@@ -259,9 +284,19 @@ describe("main page, right side", function()
 
   it("an empty rec shows the text element", function()
     local box = open()
+    -- no sections and no recommended zone, so no route either
     ns.Advisor.last.rec.sections = {}
+    ns.Advisor.last.rec.zones = {}
     ns.UI.refresh()
     assert.equal("Nothing to do right here. Pick one of the recommended zones.", box.rows[1].frame.laText.text:GetText())
+  end)
+
+  it("with no section but a route, the route is what to do: no such line (0.6.1 Task 14)", function()
+    local box = open()
+    ns.Advisor.last.rec.sections = {}
+    ns.UI.refresh()
+    assert.equal(1, #box.rows)
+    assert.equal("route", box.rows[1].element.key)
   end)
 
   it("a recompute keeps the scroll position", function()

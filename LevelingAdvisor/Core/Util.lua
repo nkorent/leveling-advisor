@@ -3,9 +3,12 @@ local _, ns = ...
 local Util = {}
 ns.Util = Util
 
--- Core/Locale.lua is first in the TOC. A partial load without it (some specs,
--- tools/make-export-fixture.lua) gets English: keys without their "@@" context,
--- string.format, and a plural key's own ("other") form for every count.
+-- Core/Locale.lua is first in the TOC. A load without it (an update from 0.5 without a
+-- client restart, some specs, tools/make-export-fixture.lua) gets this English fallback,
+-- the only one: the engine, which loads before this file, reads ns.L and ns.Locale when
+-- it makes text. Keys without their "@@" context, string.format, and a plural key's own
+-- ("other") form for every count: the English singulars (Locale.ENGLISH_PLURALS) are in
+-- the file that is missing.
 if type(ns.Locale) ~= "table" then
   local function bare(k) return (type(k) == "string" and k:match("^(.-)@@")) or k end
   ns.L = ns.L or setmetatable({}, { __index = function(_, k) return bare(k) end })
@@ -35,6 +38,27 @@ function Util.call(fn, ...)
   return unwrap(pcall(fn, ...))
 end
 
+-- Sends err to the client's error handler (BugSack and the like show it). Fail-soft:
+-- nothing without a handler, and an error inside the handler goes no further.
+function Util.report(err)
+  local handler = Util.call(geterrorhandler)
+  if handler then pcall(handler, err) end
+end
+
+local function settle(ok, ...)
+  if ok then return ... end
+  Util.report((...))
+  return nil
+end
+
+-- Runs fn(...) under pcall: fn's results, or nil after an error, which goes to
+-- Util.report. A nil fn (an optional handler that is not there) does nothing; any other
+-- value that is not a function is reported like the error calling it raises.
+function Util.safe(fn, ...)
+  if fn == nil then return nil end
+  return settle(pcall(fn, ...))
+end
+
 -- Game names in the client's language (UI/Names.lua), looked up when used and fail-soft:
 -- a file added in an update is not loaded until the client restarts, and some specs load
 -- only a few files. Without it every name is the data name, and the data name counts as
@@ -44,7 +68,7 @@ local function names()
   return type(N) == "table" and N or nil
 end
 
--- kind "npc" | "quest" | "zone" | "item": the client's name, else fallback (the data name).
+-- kind "npc" | "quest" | "zone" | "item" | "faction": the client's name, else fallback (the data name).
 function Util.name(kind, id, fallback)
   local N = names()
   local v = N and Util.call(N[kind], id, fallback)
@@ -63,6 +87,38 @@ end
 function Util.prefetchName(kind, id)
   local N = names()
   if N then Util.call(N.prefetch, kind, id) end
+end
+
+-- A names resolver of Util.name's shape that keeps the data's names: the fallback.
+function Util.dataName(_, _, fallback) return fallback end
+
+-- A place's name, or nil: an NPC's (kind 1) through `resolve` (optional, a resolver of
+-- Util.name's shape, default Util.name: the client's name once known, else the data's), or
+-- an object's own name from the data (kind 2: objects have no name lookup).
+function Util.placeName(db, place, resolve)
+  if type(place) ~= "table" then return nil end
+  if place.kind == 2 then return place.name end
+  if place.kind ~= 1 then return nil end
+  local npc = Util.method(db, "npc", place.id)
+  return (resolve or Util.name)("npc", place.id, type(npc) == "table" and npc[1] or nil)
+end
+
+-- A zone's name (the client's, else the data's), or nil for a map that is not a zone of
+-- the data.
+function Util.zoneName(db, mapID)
+  local z = mapID and Util.method(db, "zone", mapID)
+  if type(z) ~= "table" then return nil end
+  return Util.name("zone", mapID, z.name)
+end
+
+-- Any map's name: the zone's (Util.zoneName), else the client's map name
+-- (C_Map.GetMapInfo), else fallback. Without db only the client's name is asked for.
+function Util.mapName(db, mapID, fallback)
+  local name = Util.zoneName(db, mapID)
+  if name then return name end
+  local info = mapID ~= nil and type(C_Map) == "table" and Util.call(C_Map.GetMapInfo, mapID)
+  if type(info) == "table" and info.name then return info.name end
+  return fallback
 end
 
 -- Two-byte UTF-8 capitals -> small letters: Latin-1 À–Þ (not ×) -> à–þ (C3 80–9E ->
@@ -96,12 +152,22 @@ end
 
 Util.COMBAT_MSG = L["Not in combat: try again after the fight."]
 
+-- obj[name]; under pcall in Util.method (an index can raise), with no closure per call.
+local function field(obj, name) return obj[name] end
+
 -- Calls obj:name(...) fail-soft.
 function Util.method(obj, name, ...)
   if type(obj) ~= "table" then return nil end
-  local ok, fn = pcall(function() return obj[name] end)
+  local ok, fn = pcall(field, obj, name)
   if not ok or type(fn) ~= "function" then return nil end
   return unwrap(pcall(fn, obj, ...))
+end
+
+-- obj:name(...) (Util.method) when it gives a number, else nil: a frame's size, place or level.
+function Util.methodNumber(obj, name, ...)
+  local v = Util.method(obj, name, ...)
+  if type(v) == "number" then return v end
+  return nil
 end
 
 -- NPC id is the 6th "-" separated field of Creature-/Vehicle- GUIDs.

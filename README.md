@@ -8,11 +8,12 @@ Status: working addon with a full in-game book. It has a bookmark tab on the Map
 
 ## Features
 
-- **The book.** A two-page window with the recommended zones and your dungeon on the left and the quests on the right. Open it with `/advisor`, the key binding, or the Leveling Advisor bookmark on the Map & Quest Log.
-- **Zone routes.** Pick a zone to see a step-by-step route. Each step lists the quests to pick up, do and turn in there, and the XP it is worth.
-- **Dungeon pages.** A "Before You Go" list of the quests to pick up on your way, the dungeon entrance and its level range.
+- **The book.** A two-page window with the recommended zones and your dungeon on the left and the quests on the right. Open it with `/advisor`, the key binding, or the Leveling Advisor bookmark on the Map & Quest Log. Make it bigger or smaller with the grip at its corner or in the settings; text size and map icon size are settings too.
+- **Your route.** The quest list starts with the next steps of your top zone's route, in the order the guide takes you, with the guide's current step first. The lists below it (Ready to Turn In, Right Here, Class Quests, …) leave out the quests already in those steps.
+- **Zone routes.** Pick a zone to see a step-by-step route. Each step lists the quests to pick up, do and turn in there, and the XP it is worth. The next stop weighs how much you can do there against how far it is, and the route is planned again from where you stand as you finish objectives.
+- **Dungeons.** The dungeon that fits your level, chosen by its level range and the dungeon quests you have left (chains that end in the dungeon included), never by distance: "Best at 19 — 4 quests to do", or "Best at 19 — All quests done". Its page has a "Before You Go" list of the quests to pick up, the dungeon entrance and its level range.
 - **Level fit.** Only yellow and green quests are recommended, and the zones and routes are the ones that fit your level. Quests that are too high wait in a collapsed "Later — too high for now" list, each with the level at which it gets good. A zone with many green quests you skipped says "Catch up".
-- **The guide.** A waypoint to the next step of your top zone's route, set automatically and moved as you go, even with the book closed. Show on Map, a map pin click, a waypoint of your own or tracking a quest with the game's quest arrow pauses it (it never overrides yours), and "Resume guide" continues it. Turn it on or off and resume from the minimap button's right-click menu, the book's main page, or `/advisor guide`.
+- **The guide.** A waypoint to the next step of your top zone's route, set automatically and moved as you go (each finished objective counts), even with the book closed. Show on Map, a map pin click, a waypoint of your own or tracking a quest with the game's quest arrow pauses it (it never overrides yours), and "Resume guide" continues it. Turn it on or off and resume from the minimap button's right-click menu, the book's main page, or `/advisor guide`.
 - **Quest details.** Why the quest is recommended, its chain and XP, the items it provides, requires and rewards (with item tooltips), and a mini map of the zone. The mini map marks the giver, the turn-in and the objectives. Hover a marker for its name; an objective dot also says the item or creature, how many you need, where items drop and your progress. Click a marker to set a waypoint.
 - **Quest chains.** A quest's details show its Unlock Path: the quests that unlock it, in order, with what is done and where to start. On a dungeon's quest list a chain-link badge marks quests that need earlier quests; a grey badge means the chain cannot be finished.
 - **Search.** Type part of a quest name to find it, with its zone and whether it is available to you.
@@ -20,11 +21,11 @@ Status: working addon with a full in-game book. It has a bookmark tab on the Map
 - **At the quest giver.** When a quest giver offers a quest the advisor recommends, a small "Recommended — take it" ribbon under the quest page says why (its list, zone route step or dungeon) and roughly how much XP it gives.
 - **Map pins.** Small gold-rimmed shields with ! (pick up) or ? (turn in) mark recommended quests on the world map; hover for details, click for a waypoint.
 - **Shift+click marker.** Shift+click a quest giver, turn-in or enemy marker on the map (or the book's mini map) to put a raid marker on that NPC (X by default, changeable in the settings). It also sets the waypoint, works only when the NPC is close enough for the game to see it, and not in combat.
-- **Waypoint box.** A small box above the quest tracker shows what to do at your waypoint or for the quest you show on the map ("Talk to …", "Kill … 3/10", "Look for …"). Click ✖ to mark the NPC when you are near. Drag it to move it; `/advisor box reset` puts it back.
+- **Waypoint box.** A small box near the quest tracker (its default spot keeps clear of the minimap) shows what to do at your waypoint or for the quest you show on the map ("Talk to …", "Kill … 3/10", "Look for …"). Click ✖ to mark the NPC when you are near. Drag it to move it; `/advisor box reset` puts it back in its default spot.
 
 ## Languages
 
-The addon follows the language of your game (the launcher's choice): English, German, French, Spanish (Europe and Latin America), Brazilian Portuguese, Russian, Korean and Chinese (Traditional and Simplified). Quest, NPC and zone names come from the game in your language; object names, dungeon names and reputation faction names stay English. Shift+click on a non-English client works once the game knows the NPC, usually when you are near it. The translations are machine-made with Blizzard's own terms; corrections are welcome on the project's issue tracker.
+The addon follows the language of your game (the launcher's choice): English, German, French, Spanish (Europe and Latin America), Brazilian Portuguese, Russian, Korean and Chinese (Traditional and Simplified). Quest, NPC, zone and reputation faction names come from the game in your language; object names and dungeon names stay English. Shift+click on a non-English client works once the game knows the NPC, usually when you are near it. The translations are machine-made with Blizzard's own terms; corrections are welcome on the project's issue tracker.
 
 ## Install
 
@@ -46,7 +47,8 @@ Release zips (`dist/LevelingAdvisor-<version>.zip`) already contain the `Levelin
 | `/advisor export` | Export recorder data |
 | `/advisor about` | Version and data sources |
 | `/advisor pins` | Count the map pins on the current map |
-| `/advisor guide on\|off\|continue` | The guide: a waypoint to your next step (on by default, per character). It pauses when you remove or replace its waypoint or use Show on Map; `continue` resumes it; `off` removes its waypoint |
+| `/advisor guide on\|off\|resume` | The guide: a waypoint to your next step (on by default, per character). It pauses when you remove or replace its waypoint or use Show on Map; `resume` (or `continue`) resumes it; `off` removes its waypoint |
+| `/advisor box reset` | Put the waypoint box back in its default spot |
 | `/advisor debug` | Diagnostics |
 | `/advisor help` | List the commands |
 
@@ -61,6 +63,9 @@ The book also has a key binding (Options > Key Bindings > AddOns > Leveling Advi
 - Show minimap button
 - Mark recommended quests at quest givers
 - Guide: set a waypoint to the next step automatically (per character)
+- Show what to do at the waypoint (the waypoint box)
+- The Shift+click marker icon
+- Map icon size, text size and window size (sliders; the book's corner grip sets the window size too)
 
 ## Recorder and export
 
@@ -100,4 +105,4 @@ GPL-3.0. See `LICENSE`.
 - Syntax check: `tools/check-lua-syntax.sh LevelingAdvisor`.
 - Install into the game folder: `tools/deploy.sh LevelingAdvisor`.
 - Release build: `tools/build.sh` runs the syntax check and tests, requires the generated `Data/` files, and writes `dist/LevelingAdvisor-<version>.zip`. A build whose `Data/Meta.lua` says `provisional = true` is named `-provisional` and prints a warning. Use `--allow-missing-data` to build without data; that zip is named `-nodata` and is for testing only.
-- `pipeline/` is the data pipeline: it imports the QuestieDB Forever database, crawls outof.games (cached in `data/`), places OpenMap's dungeon entrances and boat and zeppelin docks on the census zone maps, and writes `LevelingAdvisor/Data/*.lua`. Its tests run with `pytest pipeline/tests`.
+- `pipeline/` is the data pipeline: it imports the QuestieDB Forever database, crawls outof.games (cached in `data/`), places OpenMap's dungeon entrances and boat and zeppelin docks on the census zone maps, and writes `LevelingAdvisor/Data/*.lua`. Its tests run with `pytest pipeline/tests`; before a release, `tools/release-check.sh` runs them on a machine with the local data and fails when any test was skipped.

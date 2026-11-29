@@ -8,17 +8,17 @@ local _, ns = ...
 local Sections = {}
 ns.Sections = Sections
 
--- Core/Locale.lua loads first; without it (an engine-only load) the text is English.
-local L = ns.L or setmetatable({}, { __index = function(_, k) return k end })
-
-local TITLES = {
-  turnin = L["Ready to Turn In"],
-  here = L["Right Here"],
-  class = L["Class Quests"],
-  chains = L["Continue Your Chains"],
-  next = L["For Your Next Zone"],
-  later = L["Later — too high for now"],
-}
+-- A section's title: ns.L, read when the sections are built (Core/Locale.lua; on a load
+-- without it, Core/Util.lua's English fallback, which loads after the engine).
+local function titleOf(key)
+  if key == "turnin" then return ns.L["Ready to Turn In"] end
+  if key == "here" then return ns.L["Right Here"] end
+  if key == "class" then return ns.L["Class Quests"] end
+  if key == "chains" then return ns.L["Continue Your Chains"] end
+  if key == "next" then return ns.L["For Your Next Zone"] end
+  if key == "later" then return ns.L["Later — too high for now"] end
+  return nil
+end
 local DISPLAY_ORDER = { "turnin", "here", "class", "chains", "next", "later" }
 
 -- The status a row describes: a later candidate keeps what it was before the
@@ -31,9 +31,10 @@ local function playerPoint(state)
   return { state.mapID, state.x, state.y }
 end
 
+-- The state itself is the player's point (Geo.distance reads its mapID, x and y): no table.
 local function dist(db, state, point)
   if not (state.mapID and state.x and state.y and point) then return nil end
-  return (ns.Geo.distance(db, playerPoint(state), point))
+  return (ns.Geo.distance(db, state, point))
 end
 
 local function minDist(db, state, points)
@@ -62,6 +63,18 @@ local function rowYards(db, state, c)
   return Sections.yards(db, state, c.quest, baseOf(c))
 end
 
+-- A row's tags for quest q: class (the class file given, or nil), elite, group (a group
+-- size of 2 or more) and unverified. No chain numbers: the UI shows the chain position
+-- (Unlock.position) when it renders a row. QuestInfo.row builds its rows' tags here too.
+function Sections.rowTags(q, class)
+  return {
+    class = class,
+    elite = q.elite and true or false,
+    group = (q.groupSize and q.groupSize >= 2) and q.groupSize or nil,
+    unverified = q.unverified and true or false,
+  }
+end
+
 local function makeRow(db, state, c)
   local q = c.quest
   local g = q.giver or {}
@@ -79,16 +92,10 @@ local function makeRow(db, state, c)
     later = later or nil,
     goodAt = later and ns.Difficulty.goodAt(q) or nil,
     xp = c.xp,
-    -- name: an object's own name (Contract A place field 6); NPC names are looked up by id
+    -- name: an object's own name (data place field 6); NPC names are looked up by id
     giver = { mapID = g.mapID, x = g.x, y = g.y, kind = g.kind, id = g.id, name = g.name },
     yards = rowYards(db, state, c),
-    -- no chain numbers: the UI shows the chain position (Unlock.position) when it renders a row
-    tags = {
-      class = q.classQuest and state.classFile or nil,
-      elite = q.elite and true or false,
-      group = (q.groupSize and q.groupSize >= 2) and q.groupSize or nil,
-      unverified = q.unverified and true or false,
-    },
+    tags = Sections.rowTags(q, q.classQuest and state.classFile or nil),
   }
 end
 
@@ -122,6 +129,57 @@ end
 local function limited(rows, n)
   local out = {}
   for i = 1, math.min(n, #rows) do out[i] = rows[i] end
+  return out
+end
+
+local NO_POINTS = {}
+
+-- Whether a candidate is a Right Here quest: a quest to take or one in the log that the engine
+-- recommends and that is no dungeon quest. Its places: the giver of a quest to take; the
+-- objective points and the turn-in of one in the log (read in place, no list of them).
+local function isHere(c)
+  local status = c.status
+  return (status == "eligible" or status == "progress") and not c.quest.dungeonQuest
+    and ns.Candidates.recommendable(c)
+end
+
+-- Yards to the nearest place of a Right Here quest, or nil.
+local function hereYards(db, state, c)
+  local q = c.quest
+  if c.status == "eligible" then return dist(db, state, q.giver) end
+  local best = minDist(db, state, q.points or NO_POINTS)
+  local d = dist(db, state, q.turnIn)
+  if d and (not best or d < best) then best = d end
+  return best
+end
+
+local function addHubPoint(points, p, state, questID)
+  if p and p.mapID == state.mapID and p.x and p.y then
+    points[#points + 1] = { p.mapID, p.x, p.y, questID }
+  end
+end
+
+-- The quests of the player's current hub: the Right Here places on the player's map,
+-- clustered like the route's hubs (Hubs.cluster, HUB_RADIUS_YD, candidate order); the hub is
+-- the one the player would join (Hubs.containing). -> { [questID] = true }
+local function hubQuests(db, state, candidates)
+  local out = {}
+  if not (state.mapID and state.x and state.y) then return out end
+  local points = {}
+  for _, c in ipairs(candidates) do
+    if isHere(c) then
+      local q = c.quest
+      if c.status == "eligible" then
+        addHubPoint(points, q.giver, state, q.id)
+      else
+        for _, p in ipairs(q.points or NO_POINTS) do addHubPoint(points, p, state, q.id) end
+        addHubPoint(points, q.turnIn, state, q.id)
+      end
+    end
+  end
+  local radius = ns.Tuning.HUB_RADIUS_YD
+  local hub = ns.Hubs.containing(db, ns.Hubs.cluster(db, points, radius), playerPoint(state), radius)
+  for _, id in ipairs(hub and hub.members or {}) do out[id] = true end
   return out
 end
 
@@ -165,18 +223,10 @@ function Sections.build(db, state, candidates, zones)
     return takeable(c) and c.quest.classQuest
   end, byYardsThenLevel)
 
+  -- within RIGHT_HERE_YD of the player, or in the player's current hub
+  local inHub = hubQuests(db, state, candidates)
   result.here = take(function(c)
-    local q = c.quest
-    if q.dungeonQuest or not recommendable(c) then return false end
-    if c.status == "eligible" then
-      return near(dist(db, state, q.giver))
-    elseif c.status == "progress" then
-      local pts = {}
-      for _, p in ipairs(q.points or {}) do pts[#pts + 1] = p end
-      if q.turnIn then pts[#pts + 1] = q.turnIn end
-      return near(minDist(db, state, pts))
-    end
-    return false
+    return isHere(c) and (inHub[c.quest.id] or near(hereYards(db, state, c)))
   end, byYards, T.SECTION_LIMITS.here)
 
   result.chains = take(function(c)
@@ -198,7 +248,7 @@ function Sections.build(db, state, candidates, zones)
   local out = {}
   for _, key in ipairs(DISPLAY_ORDER) do
     if #result[key] > 0 then
-      out[#out + 1] = { key = key, title = TITLES[key], rows = result[key] }
+      out[#out + 1] = { key = key, title = titleOf(key), rows = result[key] }
     end
   end
   return out

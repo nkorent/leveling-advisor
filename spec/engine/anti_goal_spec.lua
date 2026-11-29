@@ -12,16 +12,6 @@ describe("Quests the player cannot get", function()
     db = ns.DB.new(H.data())
   end)
 
-  local function dbWith(edit)
-    local data = H.data()
-    edit(data.quests)
-    return ns.DB.new(data)
-  end
-  local function copyRec(r)
-    local out = {}
-    for k, v in pairs(r) do out[k] = v end
-    return out
-  end
   local function route(d, state)
     return ns.Route.forZone(d, state, 1439, ns.Candidates.build(d, state), {})
   end
@@ -72,43 +62,46 @@ describe("Quests the player cannot get", function()
     end)
 
     it("leaves out a follow-up that is one level too high ('soon')", function()
-      local d = dbWith(function(q) q[4763][5] = 19 end) -- requiredLevel 19 at level 18
+      local d = H.dbWith(ns, function(data) data.quests[4763][5] = 19 end) -- requiredLevel 19 at level 18
       local steps = route(d, s)
       assert.is_not_nil(stepOf(steps, 4762, "pickup"))
       assert.is_nil(stepOf(steps, 4763, "pickup"))
     end)
 
     it("leaves out a follow-up that is more than two levels too high", function()
-      local d = dbWith(function(q) q[4763][5] = 21 end)
+      local d = H.dbWith(ns, function(data) data.quests[4763][5] = 21 end)
       assert.is_nil(stepOf(route(d, s), 4763, "pickup"))
     end)
 
     it("leaves out an elite follow-up when elite quests are off", function()
-      local d = dbWith(function(q) q[4763][9] = 1 end) -- elite flag
+      local d = H.dbWith(ns, function(data) data.quests[4763][9] = 1 end) -- elite flag
       local off = with(s, { settings = { elite = false, dungeons = true } })
       assert.is_nil(stepOf(route(d, off), 4763, "pickup"))
     end)
 
     it("keeps the same elite follow-up when elite quests are on", function()
-      local d = dbWith(function(q) q[4763][9] = 1 end)
+      local d = H.dbWith(ns, function(data) data.quests[4763][9] = 1 end)
       assert.is_not_nil(stepOf(route(d, s), 4763, "pickup"))
     end)
   end)
 
   describe("a quest that is 'soon' (level 19 requirement at level 18)", function()
-    -- 8100: plain quest next to the player; 8101: druid class quest
+    -- 8100: plain quest next to the player; 8101: druid class quest; 8102: a rich quest in the
+    -- next zone; 8103: a chain follow-up (966's copy, chain step 2)
     local function soonDb()
-      return dbWith(function(q)
+      return H.dbWith(ns, function(data)
+        local q = data.quests
         -- 8100 has an objective on the zone map; 8102 is a rich quest in the next zone
-        q[8100] = copyRec(q[7001]); q[8100][3] = nil; q[8100][5] = 19; q[8100][13] = { { 1439, 41.0, 41.0 } }
-        q[8101] = copyRec(q[5061]); q[8101][5] = 19
-        q[8102] = copyRec(q[1010]); q[8102][5] = 19; q[8102][17] = 9999
+        q[8100] = H.copyRec(q[7001]); q[8100][3] = nil; q[8100][5] = 19; q[8100][13] = { { 1439, 41.0, 41.0 } }
+        q[8101] = H.copyRec(q[5061]); q[8101][5] = 19
+        q[8102] = H.copyRec(q[1010]); q[8102][5] = 19; q[8102][17] = 9999
+        q[8103] = H.copyRec(q[966]); q[8103][5] = 19
       end)
     end
 
     it("is a 'later' candidate that was 'soon'", function()
       local c = ns.Candidates.build(soonDb(), S18)
-      for _, id in ipairs({ 8100, 8101, 8102 }) do
+      for _, id in ipairs({ 8100, 8101, 8102, 8103 }) do
         local cand = H.candidateFor(c, id)
         assert.same({ "later", "soon" }, { cand.status, cand.baseStatus }, "quest " .. id)
       end
@@ -129,19 +122,26 @@ describe("Quests the player cannot get", function()
       assert.equals(7030, z[1].xp)
     end)
 
-    it("does not appear in Right Here, chains or the next-zone section", function()
+    local function sections()
       local d = soonDb()
       local c = ns.Candidates.build(d, S18)
-      local secs = ns.Sections.build(d, S18, c, ns.ZoneScore.rank(d, S18, c))
-      assert.same({ 4763, 7003 }, ids(find(secs, "here")))
-      assert.is_nil(find(secs, "chains"))
-      assert.same({ 1010, 1007, 1100 }, ids(find(secs, "next")))
+      return ns.Sections.build(d, S18, c, ns.ZoneScore.rank(d, S18, c))
+    end
+
+    it("does not appear in Right Here", function()
+      assert.same({ 4763, 7003 }, ids(find(sections(), "here")))
+    end)
+
+    it("does not start a chains section", function()
+      assert.is_nil(find(sections(), "chains"))
+    end)
+
+    it("does not appear in the next zone's section", function()
+      assert.same({ 1010, 1007, 1100 }, ids(find(sections(), "next")))
     end)
 
     it("shows a soon class quest only as a marked row in Later, not in Class Quests", function()
-      local d = soonDb()
-      local c = ns.Candidates.build(d, S18)
-      local secs = ns.Sections.build(d, S18, c, ns.ZoneScore.rank(d, S18, c))
+      local secs = sections()
       local class = find(secs, "class")
       assert.same({ 5061 }, ids(class))
       assert.is_false(class.rows[1].soon)

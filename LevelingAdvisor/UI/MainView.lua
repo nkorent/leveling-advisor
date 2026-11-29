@@ -5,7 +5,7 @@ local Style, Model, ZoneArt, List, QuestRow = UI.Style, UI.Model, UI.ZoneArt, UI
 local call, method = ns.Util.call, ns.Util.method
 local L = ns.L
 
--- The main page (spec 5.5). Left: character line, XP bar, three recommended
+-- The main page. Left: character line, XP bar, three recommended
 -- zone cards and the dungeon card. Right: the recommended quests in sections.
 local W, CARD_H, GAP = Style.CONTENT_W, 88, 8
 local BORDER, BORDER_HERE, BORDER_HOVER = { 0.16, 0.11, 0.05 }, Style.GOLD, { 0.66, 0.57, 0.36 }
@@ -75,7 +75,7 @@ function MainView.card(parent)
   function card:set(m, kind)
     self.model, self.kind = m, kind
     self.nameText:SetText(m.name or "")
-    self.levelsText:SetText(m.group and (m.levels .. " · " .. m.group) or m.levels or "")
+    self.levelsText:SetText(m.group and (m.levels .. Style.SEP .. m.group) or m.levels or "")
     -- a long name is cut with an ellipsis before it reaches the levels text
     local room = W - 20 - 8 - (self.levelsText:GetStringWidth() or 0)
     self.nameText:SetWidth(math.max(40, math.min(self.nameText:GetStringWidth() or 0, room)))
@@ -111,12 +111,20 @@ end
 
 local view = {}
 
+-- "Your route": the top recommended zone's plan, the one the guide follows
+-- and the zone page shows (Model.topRoute). nil without one.
+local function yourRoute(ctx)
+  return Model.topRoute(ctx.rec, ctx.state, ctx.db)
+end
+
 local function setQuestList()
   if not view.list then return end
   local ctx = UI.context()
   local collapsed = ns.chardb and ns.chardb.collapsed or {}
   local ui = ns.chardb and ns.chardb.ui
-  view.list:set(Model.questList(ctx.rec, collapsed, ui and ui.laterOpen))
+  -- a route that fails to build costs the section, never the list
+  local route = ns.Util.safe(yourRoute, ctx)
+  view.list:set(Model.questList(ctx.rec, collapsed, ui and ui.laterOpen, route))
 end
 
 local function buildHeader(frame)
@@ -158,15 +166,54 @@ local function toggle(key)
   setQuestList()
 end
 
--- Fills a pooled row frame for one list element (header, quest or text).
+-- "+M more steps": a line that opens the zone page.
+local function buildMore(frame)
+  local root = CreateFrame("Frame", nil, frame)
+  root:SetAllPoints(frame)
+  local p = { root = root }
+  p.text = Style.text(root, "QuestFont", Style.INK_SOFT)
+  p.text:SetPoint("LEFT", root, "LEFT", 34, 0)
+  p.text:SetWidth(W - 34)
+  return p
+end
+
+-- A step of "Your route", drawn as on the zone page: its quest opens that quest on the zone
+-- page (the element's mapID), its pin shows the place on the map.
+local ROUTE_STEP = {
+  onQuest = function(id, e) UI.show({ kind = "zone", mapID = e.mapID, questID = id }) end,
+  onPin = function(step) UI.RouteView.showStep(step) end,
+}
+
+local function stepRow(frame, e)
+  UI.RouteView.stepElement(frame, e.step, ROUTE_STEP, e)
+end
+
+-- The clicks of the header and "+M more steps" rows, one function each for every row: the
+-- section key and the zone are the frame's part's, from its last render.
+local function onHeaderClick(frame) toggle(frame.laHeader.key) end
+
+local function onMoreClick(frame, button)
+  if button and button ~= "LeftButton" then return end
+  UI.show({ kind = "zone", mapID = frame.laMore.mapID })
+end
+
+-- Fills a pooled row frame for one list element (header, quest, step, more or text).
 function MainView.initRow(frame, e)
-  if e.kind == "header" then
+  if e.kind == "step" then
+    stepRow(frame, e)
+  elseif e.kind == "more" then
+    local p = List.part(frame, "more", buildMore)
+    p.mapID = e.mapID
+    p.text:SetText(e.text or "")
+    frame:SetScript("OnClick", onMoreClick)
+  elseif e.kind == "header" then
     local p = List.part(frame, "header", buildHeader)
+    p.key = e.key
     Style.setTexture(p.sign, nil, e.collapsed and "Interface\\Buttons\\UI-PlusButton-Up"
       or "Interface\\Buttons\\UI-MinusButton-Up")
     p.title:SetText(e.title or "")
     p.count:SetText(tostring(e.count or 0))
-    frame:SetScript("OnClick", function() toggle(e.key) end)
+    frame:SetScript("OnClick", onHeaderClick)
   elseif e.kind == "quest" then
     local cur = UI.current()
     QuestRow.render(frame, e.row, { sectionKey = e.sectionKey,

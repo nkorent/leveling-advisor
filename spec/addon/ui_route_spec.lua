@@ -34,6 +34,99 @@ describe("zone route page", function()
       assert.is_true(D(965, "turnin", ui.with("S18")))
     end)
 
+    -- 0.6.1 Task 13: an objective action with its index is done once that objective is
+    -- finished; without the index only with its quest.
+    it("actionDone per objective", function()
+      load()
+      local D = ns.Advisor.actionDone
+      local s = ui.with("S18", { log = { [966] = { complete = false, objectives = {
+        [1] = { have = 10, need = 10, finished = true }, [2] = { have = 0, need = 4, finished = false } } } } })
+      assert.is_true(D(966, "objective", s, 1))
+      assert.is_false(D(966, "objective", s, 2))
+      assert.is_false(D(966, "objective", s))
+      assert.is_false(D(966, "turnin", s, 1))
+      assert.is_true(D(966, "objective", ui.with("S18", { log = { [966] = { complete = true } } }), 2))
+    end)
+
+    it("liveActionDone per objective, fail-soft without the objectives API", function()
+      load({ patch = function(data)
+        data.quests[966][13] = { { 1439, 56.0, 26.0, 1 }, { 1439, 58.0, 28.0, 2 } }
+        data.quests[966][26] = { { 1, 601, "Thistle Boar", 8 }, { 1, 602, "Grell", 6 } }
+      end })
+      fake.setLog(966, { complete = false, objectives = {
+        { text = "Thistle Boar slain: 8/8", type = "monster", finished = true, numFulfilled = 8, numRequired = 8 },
+        { text = "Grell slain: 1/6", type = "monster", finished = false, numFulfilled = 1, numRequired = 6 } } })
+      local L = ns.Advisor.liveActionDone
+      local strict = ui.spy(ns.UI.QuestInfo, "liveProgressStrict")
+      assert.is_true(L(966, "objective", 1))
+      assert.equal(1, strict.n) -- 0.6.1 final review: that objective is matched, not the whole quest
+      assert.is_false(L(966, "objective", 2))
+      assert.is_false(L(966, "objective"))
+      env.C_QuestLog.GetQuestObjectives = nil
+      assert.is_false(L(966, "objective", 1))
+      env.C_QuestLog.IsComplete = function() return true end
+      assert.is_true(L(966, "objective", 2))
+      assert.same({}, env.errors)
+    end)
+
+    it("a step whose objective is finished is done, the quest still open", function()
+      load()
+      local plan = { mapID = 1439, steps = {
+        { mapID = 1439, x = 56, y = 26, actions = { { 966, "objective", 1 } }, counts = { objective = 1 }, xp = 0 },
+        { mapID = 1439, x = 58, y = 28, actions = { { 966, "objective", 2 } }, counts = { objective = 1 }, xp = 0 },
+        { mapID = 1439, x = 55, y = 25, actions = { { 966, "turnin" } }, counts = { turnin = 1 }, xp = 0 } } }
+      local s = ui.with("S18", { log = { [966] = { complete = false, objectives = {
+        [1] = { have = 10, need = 10, finished = true }, [2] = { have = 2, need = 6, finished = false } } } } })
+      local r = ns.UI.Model.route(plan, s, db)
+      assert.is_true(r.steps[1].done); assert.is_false(r.steps[2].done)
+      assert.equal(2, r.current)
+      assert.equal("Your route · step 2 of 3", r.progress)
+      assert.same({ 966, "objective", 2 }, r.steps[2].actions[1])
+    end)
+
+    -- 0.6.1 Task 13: the guide marks progress; the next result re-plans the top zone (from
+    -- the state's position), once, and later results keep the new plan.
+    -- Minor 3: the plan's staleness check counts an objective done per objective too.
+    it("a plan whose objectives are all finished, the quest still open, is replanned", function()
+      load()
+      local calls = ui.spy(ns.Engine, "route", function()
+        return { { mapID = 1439, x = 56, y = 26, actions = { { 966, "objective", 1 } },
+          counts = { pickup = 0, objective = 1, turnin = 0 }, xp = 0 } }
+      end)
+      ns.Advisor.plan(1439)
+      fake.setState(ui.with("S18", { log = { [966] = { complete = false, objectives = {
+        [1] = { have = 10, need = 10, finished = true }, [2] = { have = 0, need = 3, finished = false } } } } }))
+      ns.Advisor.plan(1439)
+      assert.equal(2, calls.n)
+    end)
+
+    it("a progress-driven result re-plans the top zone once", function()
+      load()
+      local calls = ui.spy(ns.Engine, "route")
+      local p = ns.Advisor.plan(1439)
+      assert.equal(1439, ns.Advisor.last.rec.zones[1].mapID)
+      ns.Advisor.progressed()
+      ns.Advisor.compute()
+      local q = ns.Advisor.plan(1439)
+      assert.are_not.equal(p, q)
+      assert.equal(2, calls.n)
+      ns.Advisor.compute()
+      assert.equal(q, ns.Advisor.plan(1439))
+      assert.equal(2, calls.n)
+    end)
+
+    it("a re-plan wanted in combat waits for the next result after it", function()
+      load()
+      local p = ns.Advisor.plan(1439)
+      ns.Advisor.progressed()
+      ns.Advisor.compute()
+      fake.combat(true)
+      assert.equal(p, ns.Advisor.plan(1439)) -- no route in combat: the old plan stays
+      fake.combat(false)
+      ns.Advisor.compute()
+      assert.are_not.equal(p, ns.Advisor.plan(1439))
+    end)
+
     it("plan is cached per zone and replanned on a key change", function()
       load()
       local calls = ui.spy(ns.Engine, "route")
@@ -115,10 +208,10 @@ describe("zone route page", function()
       fake.setState(took1010())
       assert.equal(p, ns.Advisor.plan(1439))
       local r = ns.UI.Model.route(p, ns.Advisor.last.state, db)
-      local line = r.steps[4].quests[1]
+      local line = r.steps[6].quests[1]
       assert.equal(1000, line.questID)
       assert.same({ "unavailable", true, true, "no longer available" }, { line.state, line.dropped, line.done, line.what })
-      assert.is_true(r.steps[4].done)
+      assert.is_true(r.steps[6].done)
       assert.equal("Darkshore · 10–20 · 6 quests left", r.header)
       -- a step chain blocked only by the ruled-out quest lets the route finish
       local all = { completed = {}, log = { [1010] = { complete = false } } }
@@ -147,22 +240,26 @@ describe("zone route page", function()
   end)
 
   describe("model", function()
+    -- S18's plan (0.6.1 Task 13 weighs the next stop): 4730's turn-in and 5061 at Marine
+    -- Tidehunter first, then 4763's pickup at the player's feet, 7003, 4763's objectives,
+    -- 966 / 967, 1000 and 4763's turn-in. The first 8 steps are the greedy's weighed order
+    -- (0.6.1 Task 14): 966's five actions at 365 yd before 1000's three at 702 yd.
     it("route model for S18", function()
       load()
       local st = ns.Advisor.last.state
       local r = ns.UI.Model.route(ns.Advisor.plan(1439), st, db)
       assert.equal("Darkshore · 10–20 · 7 quests left", r.header); assert.equal("Your route · step 1 of 7", r.progress)
       assert.equal(1, r.current)
-      assert.same({ "Sentinel Shaya", "Darkshore (40.0, 40.0)", "Objectives near (52.5, 33.4)" },
-        { r.steps[1].title, r.steps[2].title, r.steps[3].title })
+      assert.same({ "Marine Tidehunter", "Sentinel Shaya", "Darkshore (40.0, 40.0)", "Objectives near (52.5, 33.4)" },
+        { r.steps[1].title, r.steps[2].title, r.steps[3].title, r.steps[4].title })
       assert.equal("Pick up 1 · Objectives 2 · Turn in 2 · ~2,350 XP", r.steps[5].sub)
       assert.same({ "The Tower of Althalaxx", "pick up, objectives, turn in" },
         { r.steps[5].quests[2].name, r.steps[5].quests[2].what })
-      assert.same({ mapID = 1439, x = 37.4, y = 40.1 }, r.steps[1].place)
+      assert.same({ mapID = 1439, x = 37.4, y = 40.1 }, r.steps[2].place)
       assert.is_true(r.steps[1].current); assert.is_false(r.steps[2].current)
       assert.equal("progress", r.steps[5].quests[1].state)
-      assert.equal("complete", r.steps[7].quests[1].state)
-      assert.equal("available", r.steps[1].quests[1].state)
+      assert.equal("complete", r.steps[1].quests[1].state)
+      assert.equal("available", r.steps[2].quests[1].state)
     end)
 
     -- C1 (final review): The Tower of Althalaxx part 3 (967) needs part 2
@@ -200,7 +297,7 @@ describe("zone route page", function()
     it("selected flag and nil plan", function()
       load()
       local r = ns.UI.Model.route(ns.Advisor.plan(1439), ns.Advisor.last.state, db, 5061)
-      assert.is_true(r.steps[7].quests[2].selected); assert.is_false(r.steps[7].quests[1].selected)
+      assert.is_true(r.steps[1].quests[2].selected); assert.is_false(r.steps[1].quests[1].selected)
       assert.is_nil(ns.UI.Model.route(nil, {}, db))
     end)
 
@@ -219,11 +316,13 @@ describe("zone route page", function()
     it("a picked-up quest checks its step and advances the progress", function()
       load()
       local p = ns.Advisor.plan(1439)
-      fake.setState(ui.with("S18", { log = { [966] = { complete = false }, [4730] = { complete = true },
-        [4763] = { complete = false } } }))
+      -- step 1 done (4730 turned in, 5061 done) and 4763 picked up: step 2 done too
+      fake.setState(ui.with("S18", { log = { [966] = { complete = false }, [4763] = { complete = false } },
+        completed = { [4762] = true, [965] = true, [4730] = true, [5061] = true } }))
       assert.equal(p, ns.Advisor.plan(1439))   -- same key: the plan is kept, not rebuilt
       local r = ns.UI.Model.route(p, ns.Advisor.last.state, db)
-      assert.is_true(r.steps[1].done); assert.equal("Your route · step 2 of 7", r.progress)
+      assert.is_true(r.steps[1].done); assert.is_true(r.steps[2].done)
+      assert.equal("Your route · step 3 of 7", r.progress)
     end)
 
     it("map pins and the zone page agree", function()
@@ -257,20 +356,20 @@ describe("zone route page", function()
   describe("page", function()
     it("renders steps; a line click selects; the step pin shows its place", function()
       load()
-      ns.UI.show({ kind = "zone", mapID = 1439 })   -- default selection 4763
-      assert.truthy(fake.visible(fake.text("The Blackwood Corrupted")))
+      ns.UI.show({ kind = "zone", mapID = 1439 })   -- default selection 4730 (step 1)
+      assert.truthy(fake.visible(fake.text("Beached Sea Creature")))
       local rows = stepRows()
       assert.equal(7, #rows)
-      assert.equal(30 + 18 * 1 + 18, rows[1].element.height)
-      assert.equal(30 + 18 * 2 + 18, rows[7].element.height)
+      assert.equal(30 + 18 * 2 + 18, rows[1].element.height)
+      assert.equal(30 + 18 * 1 + 18, rows[2].element.height)
       assert.is_true(rows[1].frame.laStep.step.current)
-      local line = rows[7].frame.laStep.lines[2]
+      local line = rows[1].frame.laStep.lines[2]
       assert.equal("Aquatic Form — pick up, turn in", line.text.text)
       fake.click(line)
       assert.equal(5061, ns.UI.current().questID)
       assert.same({}, env.errors)
       local spy = ui.spy(ns.UI.Nav, "showPlace", function() return true end)
-      fake.click(stepRows()[1].frame.laStep.pin)
+      fake.click(stepRows()[2].frame.laStep.pin)
       assert.same({ { mapID = 1439, x = 37.4, y = 40.1 }, "Sentinel Shaya", "pickup" },
         { spy.calls[1][1], spy.calls[1][2], spy.calls[1][3] })
     end)
@@ -283,7 +382,7 @@ describe("zone route page", function()
       fake.click(row.frame.laStep.pin)
       assert.same({ actions = row.element.step.actions }, spy.calls[1][4])
       assert.is_true(#spy.calls[1][4].actions > 0)
-      assert.same({ 4763, "pickup" }, spy.calls[1][4].actions[1])
+      assert.same({ 4730, "turnin" }, spy.calls[1][4].actions[1])
     end)
 
     it("the selected line is highlighted and the detail names its step", function()
@@ -291,9 +390,9 @@ describe("zone route page", function()
       ns.UI.show({ kind = "zone", mapID = 1439 })
       assert.is_true(stepRows()[1].frame.laStep.lines[1].bg:IsShown())
       ns.UI.select(5061)
-      assert.is_true(stepRows()[7].frame.laStep.lines[2].bg:IsShown())
+      assert.is_true(stepRows()[1].frame.laStep.lines[2].bg:IsShown())
       assert.is_false(stepRows()[1].frame.laStep.lines[1].bg:IsShown())
-      assert.truthy(fake.visible(fake.text("Step 7 of your Darkshore route. Done together with 1 other quest there.")))
+      assert.truthy(fake.visible(fake.text("Step 1 of your Darkshore route. Done together with 1 other quest there.")))
     end)
 
     it("a source that was passed in is kept for the opened quest", function()

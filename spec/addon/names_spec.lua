@@ -24,7 +24,11 @@ describe("UI.Names", function()
       assert.equal("Title", Names.quest(7, "Title"))
       assert.equal("Area", Names.zone(9, "Area"))
       assert.equal("Wand", Names.item(1, "Wand"))
-      for _, k in ipairs({ "npc", "quest", "zone", "item" }) do
+      fake.factionNames[69] = "Darnassus (de)"
+      local rep = ui.spy(env.C_Reputation, "GetFactionDataByID")
+      assert.equal("Darnassus", Names.faction(69, "Darnassus"))
+      assert.equal(0, rep.n)
+      for _, k in ipairs({ "npc", "quest", "zone", "item", "faction" }) do
         assert.is_true(Names.known(k, 5))
         Names.prefetch(k, 5)
       end
@@ -149,6 +153,107 @@ describe("UI.Names", function()
       assert.equal(0, changed)
     end)
 
+    it("a title that arrives for a quest it showed, without its request, fires onChange", function()
+      local Names, ns, fake = load("deDE")
+      local changed = 0
+      Names.onChange(function() changed = changed + 1 end)
+      assert.equal("Fallback", Names.quest(7, "Fallback"))
+      -- the answer to our request: not loaded
+      ns.Events.dispatch("QUEST_DATA_LOAD_RESULT", 7, false)
+      fake.flush()
+      assert.equal(0, changed)
+      -- later the game loads it for someone else (the quest log, another addon)
+      fake.questTitles[7] = "Der Titel"
+      ns.Events.dispatch("QUEST_DATA_LOAD_RESULT", 7, true)
+      fake.flush()
+      assert.equal(1, changed)
+      assert.equal("Der Titel", Names.quest(7, "Fallback"))
+      assert.same({ 7 }, fake.questRequests) -- still asked for once
+      -- the same for an item it showed
+      assert.equal("Wand", Names.item(15204, "Wand"))
+      ns.Events.dispatch("GET_ITEM_INFO_RECEIVED", 15204, false)
+      fake.flush()
+      fake.itemNames[15204] = "Mondsteinstab"
+      ns.Events.dispatch("GET_ITEM_INFO_RECEIVED", 15204, true)
+      fake.flush()
+      assert.equal(2, changed)
+      assert.equal("Mondsteinstab", Names.item(15204, "Wand"))
+      assert.same({ 15204 }, fake.itemRequests)
+    end)
+
+    -- Fix round 1: on the client, GetItemInfo of an item it has not cached asks the server
+    -- again, and the answer fires GET_ITEM_INFO_RECEIVED again. Reading on a failed load
+    -- would loop for an item that never loads.
+    it("load events never loop: a failed load is not read, a success is read once", function()
+      local Names, ns, fake, env = load("deDE")
+      -- the client as the review describes it: a lookup of an uncached item or quest asks
+      -- the server, whose answer fires the load event at once
+      local answer = false
+      local function asking(get, event)
+        local calls = 0
+        return function(id, ...)
+          calls = calls + 1
+          if calls > 50 then error("load loop") end
+          local v = get(id, ...)
+          if v == nil then ns.Events.dispatch(event, id, answer) end
+          return v
+        end, function() return calls end
+      end
+      local itemCalls, questCalls
+      env.C_Item.GetItemInfo, itemCalls = asking(env.C_Item.GetItemInfo, "GET_ITEM_INFO_RECEIVED")
+      env.C_QuestLog.GetTitleForQuestID, questCalls = asking(env.C_QuestLog.GetTitleForQuestID, "QUEST_DATA_LOAD_RESULT")
+      assert.equal("Wand", Names.item(5, "Wand"))
+      assert.equal("Q", Names.quest(7, "Q"))
+      -- the answers to our requests: not loaded; and some more failed loads later
+      for _ = 1, 3 do
+        ns.Events.dispatch("GET_ITEM_INFO_RECEIVED", 5, false)
+        ns.Events.dispatch("QUEST_DATA_LOAD_RESULT", 7, false)
+      end
+      fake.flush()
+      assert.equal(1, itemCalls()) -- only the first lookup
+      assert.equal(1, questCalls())
+      -- a success that still reads nothing (the server answers "loaded" each time): one read
+      answer = true
+      for _ = 1, 3 do
+        ns.Events.dispatch("GET_ITEM_INFO_RECEIVED", 5, true)
+        ns.Events.dispatch("QUEST_DATA_LOAD_RESULT", 7, true)
+      end
+      assert.is_true(itemCalls() <= 3)
+      assert.is_true(questCalls() <= 3)
+      assert.same({ 5 }, fake.itemRequests)
+      assert.same({ 7 }, fake.questRequests)
+      assert.same({}, env.errors)
+    end)
+
+    -- Fix round 1: the book's page asks ahead for at most 20 NPC names per render.
+    it("fetchAhead watches the first 20 unknown NPC names a render asks for", function()
+      local Names, ns, fake = load("deDE")
+      local w = Names.watcher
+      local function tick() fake.advance(1); w:GetScript("OnUpdate")(w, 1) end
+      local function render()
+        return Names.fetchAhead(function(a, b)
+          for id = 1, 30 do Names.npc(id, "n" .. id) end
+          Names.npc(1, "n1") -- asked twice: counts once
+          return a + b
+        end, 2, 3)
+      end
+      assert.same({ true, 5 }, { render() })
+      assert.equal(30, fake.npcAsks) -- each asked once by the render
+      tick()
+      assert.equal(50, fake.npcAsks) -- the watcher asks again for the first 20 only
+      -- 1..20 arrive: the next render watches the next unknown ones, 21..30
+      for id = 1, 20 do fake.npcNames[id] = "Name " .. id end
+      tick()
+      render()
+      local asks = fake.npcAsks
+      tick()
+      assert.equal(asks + 10, fake.npcAsks)
+      -- an error in the render is returned, and the next render still counts from 0
+      local ok, err = Names.fetchAhead(function() error("boom") end)
+      assert.is_false(ok)
+      assert.truthy(tostring(err):find("boom", 1, true))
+    end)
+
     it("ignores load events for ids it did not request", function()
       local Names, ns, fake = load("deDE")
       local changed = 0
@@ -184,6 +289,28 @@ describe("UI.Names", function()
       fake.zoneNames[37] = "Elwynnwald"
       assert.equal("Elwynnwald", Names.zone(37, "Elwynn"))
       assert.is_true(Names.known("zone", 37))
+    end)
+
+    it("reads reputation faction names by faction ID (C_Reputation, else GetFactionInfoByID)", function()
+      local Names, ns, fake, env = load("deDE")
+      assert.equal("Gnomeregan Exiles", Names.faction(54, "Gnomeregan Exiles"))
+      assert.is_false(Names.known("faction", 54))
+      fake.factionNames[54] = "Gnomeregangnome"
+      assert.equal("Gnomeregangnome", Names.faction(54, "Gnomeregan Exiles"))
+      assert.is_true(Names.known("faction", 54))
+      -- no faction ID in the data: the English name, no lookup
+      local rep = ui.spy(env.C_Reputation, "GetFactionDataByID")
+      assert.equal("The Watchers", Names.faction(nil, "The Watchers"))
+      assert.equal(0, rep.n)
+      -- a secret name is never read
+      fake.factionNames[69] = fake.SECRET
+      assert.equal("Darnassus", Names.faction(69, "Darnassus"))
+      -- the older global, when C_Reputation is absent
+      env.C_Reputation = nil
+      env.GetFactionInfoByID = function(id) if id == 72 then return "Sturmwind", "desc" end end
+      assert.equal("Sturmwind", Names.faction(72, "Stormwind"))
+      assert.equal("Orgrimmar", Names.faction(76, "Orgrimmar"))
+      assert.same({}, env.errors)
     end)
 
     it("loads item names through the item request path", function()
@@ -245,12 +372,14 @@ describe("UI.Names", function()
     it("is fail-soft without the APIs", function()
       local ns, env, fake
       ns, env, fake = ui.load({ state = "S18", globals = { GetLocale = function() return "deDE" end },
-        without = { "C_TooltipInfo", "C_QuestLog", "C_Map", "C_Item", "GetTime" } })
+        without = { "C_TooltipInfo", "C_QuestLog", "C_Map", "C_Item", "GetTime", "C_Reputation" } })
       local Names = ns.UI.Names
       assert.equal("a", Names.npc(1, "a"))
       assert.equal("b", Names.quest(1, "b"))
       assert.equal("c", Names.zone(1, "c"))
       assert.equal("d", Names.item(1, "d"))
+      assert.equal("e", Names.faction(1, "e"))
+      assert.is_false(Names.known("faction", 1))
       assert.is_false(Names.known("npc", 1))
       assert.same({}, env.errors)
     end)
@@ -297,10 +426,14 @@ describe("game names at the display sites", function()
     return false
   end
 
-  local function shiftLines(fake)
+  -- The tooltip's mark lines: those that start like the active language's
+  -- "Shift+click: mark %s %s" (its text before the NPC's name).
+  local function shiftLines(ns, fake)
+    local prefix = ns.Locale.format("Shift+click: mark %s %s", "\1", "\2"):match("^(.-)[\1\2]")
+    assert(prefix and prefix ~= "", "the mark line has no text before its first argument")
     local found = {}
     for _, l in ipairs(fake.tooltip.lines) do
-      if tostring(l[1]):find("Shift+click", 1, true) or tostring(l[1]):find("Umschalt+Klick", 1, true) then found[#found + 1] = l[1] end
+      if tostring(l[1]):sub(1, #prefix) == prefix then found[#found + 1] = l[1] end
     end
     return found
   end
@@ -336,7 +469,8 @@ describe("game names at the display sites", function()
   end)
 
   it("the book's quest row and detail title show the German quest title once it is known", function()
-    local ns, env, fake = load()
+    -- "Your route" collapsed: 4763 stays a row of its section (0.6.1 Task 14)
+    local ns, env, fake = load({ chardb = { settings = { guide = false }, collapsed = { route = true } } })
     ns.UI.open()
     assert.equal(BLACKWOOD, fake.rowFrame(4763).laQuest.title:GetText())
     assert.is_true(has(fake.questRequests, 4763))
@@ -398,7 +532,7 @@ describe("game names at the display sites", function()
       for _, c in ipairs(m.zones) do if c.mapID == 1440 then card = c end end
       assert.same({ case[2], want }, { card.name, card.reason })
       local found = false
-      for _, l in ipairs(ns.Advisor.summaryLines(rec, db)) do
+      for _, l in ipairs(ns.Advisor.summaryLines(rec)) do
         if l:find(want, 1, true) and l:find(case[2] .. " (", 1, true) then found = true end
       end
       assert.is_true(found)
@@ -423,14 +557,14 @@ describe("game names at the display sites", function()
     -- before the client has the NPC: the data name, no Shift+click line, no cover
     assert.truthy(tipText(fake):find(BLACKWOOD_DE, 1, true))
     assert.truthy(tipText(fake):find(SHAYA, 1, true))
-    assert.same({}, shiftLines(fake))
+    assert.same({}, shiftLines(ns, fake))
     assert.is_nil(Mark.covering(pin))
     -- the name arrives while the mouse is still on the pin: line and cover come without a reload
     npcArrives(ns, fake, 3649, SHAYA_DE)
     assert.equal(pin, fake.tooltip:GetOwner())
     assert.is_true(fake.tooltip:IsShown())
     assert.truthy(tipText(fake):find(SHAYA_DE, 1, true))
-    assert.same({ ns.Locale.format("Shift+click: mark %s %s", SHAYA_DE, Mark.iconText(7)) }, shiftLines(fake))
+    assert.same({ ns.Locale.format("Shift+click: mark %s %s", SHAYA_DE, Mark.iconText(7)) }, shiftLines(ns, fake))
     local cover = Mark.covering(pin)
     assert.is_truthy(cover)
     assert.equal(Mark.macro(SHAYA_DE), cover:GetAttribute("*macrotext1"))
@@ -463,6 +597,55 @@ describe("game names at the display sites", function()
     -- the quest's title follows when it loads
     titleArrives(ns, fake, 4763, BLACKWOOD_DE)
     assert.equal(BLACKWOOD_DE, box.title:GetText())
+    assert.same({}, env.errors)
+  end)
+
+  it("the task box asks for no names while its setting is off", function()
+    local ns, env, fake = load()
+    ns.Settings.set("taskBox", false)
+    fake.flush()
+    local asks = fake.npcAsks
+    assert.is_true(ns.MapPins.setWaypoint({ mapID = 1439, x = 37.4, y = 40.1, quests = {},
+      task = { actions = { { 4763, "pickup" } } } }, { quiet = true }))
+    fake.flush()
+    assert.equal(asks, fake.npcAsks)
+    assert.is_false(has(fake.questRequests, 4763))
+    assert.is_false(ns.UI.Names.watcher:IsShown())
+    assert.is_false(ns.UI.TaskBox.frame:IsShown())
+    -- turned on: the box asks for its names and shows
+    ns.Settings.set("taskBox", true)
+    assert.is_true(fake.npcAsks > asks)
+    assert.is_true(ns.UI.Names.watcher:IsShown())
+    fake.flush()
+    assert.is_true(ns.UI.TaskBox.frame:IsShown())
+    assert.same({}, env.errors)
+  end)
+
+  -- 0.6.1: the open book page asks ahead for the NPC names it shows (a hover is not needed).
+  it("the open book page watches the NPC names it shows; they arrive without a hover", function()
+    local ns, env, fake = load()
+    local w = ns.UI.Names.watcher
+    -- names read outside the book's render are not watched
+    local db = ns.Advisor.db
+    ns.UI.QuestInfo.placeName(db, db:quest(4763).giver)
+    assert.is_false(w:IsShown())
+    ns.UI.open()
+    ns.UI.openQuest(4763) -- the detail page names Sentinel Shaya (NPC 3649)
+    assert.is_true(w:IsShown())
+    local d = ns.UI.RouteView.detail
+    assert.truthy(d.parts.giver.title:GetText():find(SHAYA, 1, true))
+    -- the game caches the NPC: the watcher asks again, and the open page follows
+    npcArrives(ns, fake, 3649, SHAYA_DE)
+    assert.truthy(d.parts.giver.title:GetText():find(SHAYA_DE, 1, true))
+    assert.same({}, env.errors)
+  end)
+
+  it("on an English client the book watches nothing", function()
+    local ns, env, fake = load({ globals = false })
+    ns.UI.open()
+    ns.UI.openQuest(4763)
+    assert.is_false(ns.UI.Names.watcher:IsShown())
+    assert.equal(0, fake.npcAsks)
     assert.same({}, env.errors)
   end)
 
@@ -510,7 +693,7 @@ describe("game names at the display sites", function()
       return ns.UI.RouteView.detail.parts.map.markers[1]
     end
     fake.enter(giverMarker())
-    assert.same({}, shiftLines(fake))
+    assert.same({}, shiftLines(ns, fake))
     fake.shift = true
     ns.Events.dispatch("MODIFIER_STATE_CHANGED", "LSHIFT", 1)
     assert.is_nil(Mark.covering(giverMarker()))
@@ -519,7 +702,7 @@ describe("game names at the display sites", function()
     fake.enter(giverMarker())
     assert.equal(ns.Locale.format("Quest giver and turn-in: %s", SHAYA_DE) .. " " .. ns.UI.Style.coords(37.4, 40.1),
       fake.tooltip.lines[1][1])
-    assert.same({ ns.Locale.format("Shift+click: mark %s %s", SHAYA_DE, Mark.iconText(7)) }, shiftLines(fake))
+    assert.same({ ns.Locale.format("Shift+click: mark %s %s", SHAYA_DE, Mark.iconText(7)) }, shiftLines(ns, fake))
     local cover = Mark.covering(giverMarker())
     assert.is_truthy(cover)
     assert.equal(Mark.macro(SHAYA_DE), cover:GetAttribute("*macrotext1"))
@@ -536,7 +719,7 @@ describe("game names at the display sites", function()
     local g = ns.UI.RouteView.detail.parts.map.markers[1]
     fake.shift = true
     fake.enter(g)
-    assert.same({}, shiftLines(fake))
+    assert.same({}, shiftLines(ns, fake))
     assert.is_nil(Mark.covering(g))
     npcArrives(ns, fake, 3649, SHAYA_DE) -- no fake.enter after this
     assert.equal(g, fake.tooltip:GetOwner())
@@ -544,7 +727,7 @@ describe("game names at the display sites", function()
     assert.is_true(g:IsShown())
     assert.equal(ns.Locale.format("Quest giver and turn-in: %s", SHAYA_DE) .. " " .. ns.UI.Style.coords(37.4, 40.1),
       fake.tooltip.lines[1][1])
-    assert.same({ ns.Locale.format("Shift+click: mark %s %s", SHAYA_DE, Mark.iconText(7)) }, shiftLines(fake))
+    assert.same({ ns.Locale.format("Shift+click: mark %s %s", SHAYA_DE, Mark.iconText(7)) }, shiftLines(ns, fake))
     local cover = Mark.covering(g)
     assert.is_truthy(cover)
     assert.equal(Mark.macro(SHAYA_DE), cover:GetAttribute("*macrotext1"))
@@ -693,7 +876,7 @@ describe("game names at the display sites", function()
     ns.UI.Menu.unignore(4763)
     ns.UI.Nav.showQuest(4763)
     assert.is_true(said(ns.Locale.format("Waypoint set: %s (%s %.1f, %.1f)", BLACKWOOD_DE, "Dunkelküste", 37.4, 40.1)))
-    local summary = table.concat(ns.Advisor.summaryLines(ns.Advisor.last.rec, ns.Advisor.db), "\n")
+    local summary = table.concat(ns.Advisor.summaryLines(ns.Advisor.last.rec), "\n")
     assert.truthy(summary:find("] " .. BLACKWOOD_DE, 1, true))
     assert.truthy(summary:find("Dunkelküste", 1, true))
     assert.same({}, env.errors)

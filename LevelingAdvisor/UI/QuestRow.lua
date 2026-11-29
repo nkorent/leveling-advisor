@@ -5,10 +5,15 @@ local Style, List, QuestInfo = UI.Style, UI.List, UI.QuestInfo
 local method = ns.Util.method
 local L, Locale = ns.L, ns.Locale
 
--- One quest row of the book's lists (44 px): marker, level, title, tags, sub line
--- and the Show on Map button.
-QuestRow.HEIGHT = 44
+-- One quest row of the book's lists (Model.ROW_H px at text size 1: QuestRow.height()): marker,
+-- level, title, tags, sub line and the Show on Map button.
 QuestRow.ICONS_W = 78 -- the reward icons: up to three 22 px buttons
+local SUB_Y = 25 -- the sub line's offset from the row's top at text size 1
+
+-- The row's height at the text size.
+function QuestRow.height()
+  return Style.fit(UI.Model.ROW_H)
+end
 
 local W = Style.CONTENT_W
 local PIN = 26
@@ -100,9 +105,9 @@ local function build(frame)
   end
   p.chain = QuestRow.buildBadge(root)
   p.sub = Style.text(root, "GameFontNormalSmall", Style.INK_SOFT)
-  p.sub:SetPoint("TOPLEFT", root, "TOPLEFT", TITLE_X, -25)
+  p.sub:SetPoint("TOPLEFT", root, "TOPLEFT", TITLE_X, -SUB_Y)
   p.sub:SetWordWrap(false)
-  p.pin = Style.pinButton(root, nil)
+  p.pin = Style.pinButton(root, function() UI.Nav.showQuest(p.row.questID) end)
   p.pin:SetPoint("RIGHT", root, "RIGHT", -4, 0)
   p.minis = {}
   for i = 1, MAX_ICONS do
@@ -166,13 +171,13 @@ local function chainSub(db, path, row)
     local step = path.steps[path.first]
     local zone = step and step.giver and QuestInfo.zoneName(db, step.giver.mapID)
     local name = step and step.name and QuestInfo.questName(step.questID, step.name)
-    return (name and Locale.format("Start: %s", name) or L["Start: Unknown quest"]) .. (zone and (" · " .. zone) or "")
+    return (name and Locale.format("Start: %s", name) or L["Start: Unknown quest"]) .. (zone and (Style.SEP .. zone) or "")
   end
   for _, s in ipairs(path.steps) do
     if s.status ~= "done" then
       if s.status == "unknown" and (s.reason == "stub" or s.reason == "missing") then
         return (s.name and Locale.format("First: %s", QuestInfo.questName(s.questID, s.name)) or L["First: Unknown quest"])
-          .. " · " .. L["not in the advisor's data"]
+          .. Style.SEP .. L["not in the advisor's data"]
       end
       break
     end
@@ -233,6 +238,25 @@ local function layoutIcons(p, q)
   end
 end
 
+-- A quest row's click, one function for every row: the quest menu (right button), else
+-- the row's onClick, else the quest's page. The row and options are those of the frame's
+-- last render (QuestRow.render keeps them on the frame's quest part).
+local function onRowClick(frame, button)
+  local p = frame.laQuest
+  local row, opts = p.row, p.opts
+  if UI.Menu.handleClick(frame, row.questID, button) then return end
+  if button and button ~= "LeftButton" then return end
+  if opts.onClick then
+    opts.onClick(row)
+  elseif UI.openQuest then
+    UI.openQuest(row.questID, { section = opts.sectionKey, yards = row.yards })
+  end
+end
+
+-- An opts.onClick that selects the row's quest in the current view (the dungeon page,
+-- search): one function for all their rows.
+function QuestRow.selectRow(row) UI.select(row.questID) end
+
 -- opts = { onClick = fn(row) | nil, sectionKey, selected, sub, chain }
 -- A row on a chain shows its "Chain n/m" tag (the chain position). opts.chain: a row with an
 -- unlock path shows the chain badge (and its Start sub line) instead of the tag; a row
@@ -240,10 +264,11 @@ end
 function QuestRow.render(frame, row, opts)
   opts = opts or {}
   local p = List.part(frame, "quest", build)
+  p.row, p.opts = row, opts
   local m = QuestInfo.marker((row.soon or (row.later and row.state == "available")) and "unavailable"
     or row.state)
   Style.setTexture(p.marker, m.atlas, m.atlas and QuestInfo.MARKER_FILES[m.atlas] or m.file, m.desaturated)
-  local c = Style.DIFFICULTY[row.color] or Style.DIFFICULTY.yellow
+  local c = Style.difficulty(row.color)
   p.level:SetText(tostring(row.level or ""))
   Style.setTextColor(p.level, c[1], c[2], c[3])
   p.title:SetText(QuestInfo.questName(row.questID, row.name) or "")
@@ -259,6 +284,7 @@ function QuestRow.render(frame, row, opts)
   end
   layoutTitle(p, tags, layoutBadge(p, path))
   layoutIcons(p, q)
+  p.sub:SetPoint("TOPLEFT", p.root, "TOPLEFT", TITLE_X, -Style.fit(SUB_Y)) -- under a taller title
   p.sub:SetWidth(W - TITLE_X - PIN - 8 - QuestRow.ICONS_W)
   local sub = opts.sub
   if sub == nil and A and A.db then
@@ -272,15 +298,6 @@ function QuestRow.render(frame, row, opts)
   local hl = method(frame, "GetHighlightTexture")
   if type(hl) == "table" then method(hl, "SetVertexColor", 1, 1, 1, 0.08) end
   frame:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-  frame:SetScript("OnClick", function(_, button)
-    if UI.Menu.handleClick(frame, row.questID, button) then return end
-    if button and button ~= "LeftButton" then return end
-    if opts.onClick then
-      opts.onClick(row)
-    elseif UI.openQuest then
-      UI.openQuest(row.questID, { section = opts.sectionKey, yards = row.yards })
-    end
-  end)
-  p.pin:SetScript("OnClick", function() UI.Nav.showQuest(row.questID) end)
+  frame:SetScript("OnClick", onRowClick)
   return p
 end

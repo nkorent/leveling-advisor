@@ -1,6 +1,7 @@
 -- A side tab on the Map & Quest Log's right edge that opens the book, plus the
 -- addon compartment entry. Fail-soft: a missing host or compartment is
--- skipped silently.
+-- skipped silently. The minimap button (UI/MinimapButton.lua) and the quest giver
+-- ribbon (UI/GiverRibbon.lua) were part of this file until 0.6.1.
 --
 -- Look, the first that works, always on our own plain button (the side-tab
 -- template is never instantiated): the frame textures and size copied from a
@@ -13,7 +14,7 @@
 -- else next to the map's close button. /advisor tab <dx> <dy> nudges it.
 local addonName, ns = ...; ns.UI = ns.UI or {}; ns.UI.QuestLogTab = ns.UI.QuestLogTab or {}
 local QuestLogTab = ns.UI.QuestLogTab
-local L, Locale = ns.L, ns.Locale
+local L = ns.L
 
 -- QuestMapFrame is the quest log on this client; QuestLogFrame is only a
 -- fallback for a client without it (never both).
@@ -65,10 +66,7 @@ end
 
 local function method(f, name, ...) return ns.Util.method(f, name, ...) end
 
-local function num(frame, name)
-  local v = method(frame, name)
-  if type(v) == "number" then return v end
-end
+local num = ns.Util.methodNumber
 
 local function r(v) return v and math.floor(v + 0.5) or "n/a" end
 
@@ -272,8 +270,7 @@ local function applyAnchor(tab, host)
 end
 
 local function anchor(tab, host)
-  local ok, err = pcall(applyAnchor, tab, host)
-  if not ok then geterrorhandler()(err) end
+  ns.Util.safe(applyAnchor, tab, host)
 end
 
 function QuestLogTab.reanchor()
@@ -585,11 +582,8 @@ function QuestLogTab.attach()
   local host = findHost()
   if not host then return 0 end
   if not tabs[host] then
-    local ok, tab = pcall(build, host, 1)
-    if not ok then
-      geterrorhandler()(tab)
-      return 0
-    end
+    local tab = ns.Util.safe(build, host, 1)
+    if not tab then return 0 end
     tabs[host] = tab
   end
   return 1
@@ -654,351 +648,8 @@ function QuestLogTab.registerCompartment()
   return ok
 end
 
----------------------------------------------------------------------------
--- Minimap button (ns.UI.MinimapButton): a LibDBIcon-style round button on the
--- minimap edge, written by us (no library). Left-click toggles the book,
--- right-click opens the guide menu (Guide on/off, Continue, Settings), drag moves it around the edge.
--- State: the angle (degrees) lives in LevelingAdvisorDB.window.minimap.angle;
--- visibility has ONE source of truth, the "minimap" setting (Settings.get).
----------------------------------------------------------------------------
-ns.UI.MinimapButton = ns.UI.MinimapButton or {}
-local MB = ns.UI.MinimapButton
-MB.DEFAULT_ANGLE = 200
-MB.MARGIN = 10 -- button centre sits this far outside the minimap's edge
-local MM = "Interface\\Minimap\\"
-MB.MASK = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
-local mmButton
-
-local function minimap()
-  local m = _G.Minimap
-  if type(m) == "table" then return m end
-end
-
-function MB.getAngle()
-  local w = type(ns.db) == "table" and ns.db.window
-  local m = type(w) == "table" and w.minimap
-  local a = type(m) == "table" and tonumber(m.angle)
-  return a or MB.DEFAULT_ANGLE
-end
-
-local function setAngle(a)
-  if type(ns.db) ~= "table" then return end
-  if type(ns.db.window) ~= "table" then ns.db.window = {} end
-  if type(ns.db.window.minimap) ~= "table" then ns.db.window.minimap = {} end
-  ns.db.window.minimap.angle = a
-end
-
-local function isSquare()
-  local ok, shape = pcall(function() return _G.GetMinimapShape and _G.GetMinimapShape() end)
-  return ok and shape == "SQUARE"
-end
-
--- Offset from the minimap centre for an angle: on a circle of radius
--- width/2 + MARGIN, or clamped to the square edge for square minimaps.
-function MB.position(angle)
-  local mm = minimap()
-  local w = (mm and num(mm, "GetWidth")) or 140
-  local r = w / 2 + MB.MARGIN
-  local c, s = math.cos(math.rad(angle)), math.sin(math.rad(angle))
-  if isSquare() then
-    local d = r * math.sqrt(2)
-    return math.max(-r, math.min(r, c * d)), math.max(-r, math.min(r, s * d))
-  end
-  return c * r, s * r
-end
-
-function MB.reposition()
-  local mm = minimap()
-  if not (mmButton and mm) then return end
-  local x, y = MB.position(MB.getAngle())
-  mmButton:ClearAllPoints()
-  mmButton:SetPoint("CENTER", mm, "CENTER", x, y)
-end
-
-function MB.refresh()
-  if not mmButton then return end
-  local on = true
-  if ns.Settings and ns.Settings.get then on = ns.Settings.get("minimap") ~= false end
-  mmButton:SetShown(on)
-end
-
-local function dragUpdate()
-  local mm = minimap()
-  if not mm then return end
-  local ok, a = pcall(function()
-    local cx, cy = _G.GetCursorPosition()
-    local scale = mm:GetEffectiveScale()
-    local mx, my = mm:GetCenter()
-    return math.deg(math.atan2(cy / scale - my, cx / scale - mx)) % 360
-  end)
-  if not (ok and type(a) == "number") then return end
-  setAngle(a)
-  MB.reposition()
-end
-
-local function mmTooltip(self)
-  GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-  GameTooltip:SetText("Leveling Advisor")
-  GameTooltip:AddLine(L["Click: open the book"], 0.7, 0.7, 0.7)
-  GameTooltip:AddLine(L["Right-click: guide and settings"], 0.7, 0.7, 0.7)
-  GameTooltip:AddLine(L["Drag: move"], 0.7, 0.7, 0.7)
-  GameTooltip:Show()
-end
-
--- Always builds a new button; attach() is the idempotent entry point.
-function MB.build()
-  local mm = minimap()
-  if not mm then return nil end
-  local btn = CreateFrame("Button", "LevelingAdvisorMinimapButton", mm)
-  btn:SetSize(31, 31)
-  btn:SetFrameStrata("MEDIUM")
-  btn:SetFrameLevel((num(mm, "GetFrameLevel") or 0) + 8)
-  btn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-  btn:RegisterForDrag("LeftButton")
-
-  local bg = btn:CreateTexture(nil, "BACKGROUND")
-  bg:SetSize(20, 20)
-  bg:SetPoint("CENTER", btn, "CENTER", 0, 0)
-  bg:SetTexture(MM .. "UI-Minimap-Background")
-  local icon = btn:CreateTexture(nil, "ARTWORK")
-  icon:SetSize(18, 18)
-  icon:SetPoint("CENTER", btn, "CENTER", 1, -1)
-  icon:SetTexture(QuestLogTab.ICON)
-  -- Circular mask when the client supports it; otherwise the plain square icon.
-  pcall(icon.SetMask, icon, MB.MASK)
-  btn.laIcon = icon
-  local border = btn:CreateTexture(nil, "OVERLAY")
-  border:SetSize(50, 50)
-  border:SetPoint("TOPLEFT", btn, "TOPLEFT", 0, 0)
-  border:SetTexture(MM .. "MiniMap-TrackingBorder")
-  local hl = btn:CreateTexture(nil, "HIGHLIGHT")
-  hl:SetAllPoints()
-  hl:SetTexture(MM .. "UI-Minimap-ZoomButton-Highlight")
-  hl:SetBlendMode("ADD")
-
-  btn:SetScript("OnMouseDown", function() icon:SetPoint("CENTER", btn, "CENTER", 2, -2) end)
-  btn:SetScript("OnMouseUp", function() icon:SetPoint("CENTER", btn, "CENTER", 1, -1) end)
-  btn:SetScript("OnEnter", mmTooltip)
-  btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
-  btn:SetScript("OnClick", function(_, button)
-    if button == "RightButton" then
-      ns.UI.Menu.openGuide(btn)
-    else
-      ns.UI.toggle()
-      QuestLogTab.update()
-    end
-  end)
-  btn:SetScript("OnDragStart", function(self) self:SetScript("OnUpdate", dragUpdate) end)
-  btn:SetScript("OnDragStop", function(self) self:SetScript("OnUpdate", nil) end)
-
-  mmButton = btn
-  MB.reposition()
-  MB.refresh()
-  return btn
-end
-
--- Idempotent; nil without a Minimap. A build error goes to the error handler.
-function MB.attach()
-  if mmButton then return mmButton end
-  if not minimap() then return nil end
-  local ok, btn = pcall(MB.build)
-  if not ok then geterrorhandler()(btn); return nil end
-  return btn
-end
-
----------------------------------------------------------------------------
--- Quest giver ribbon (ns.UI.GiverRibbon): "Recommended — take it" under
--- the quest giver's quest page (QuestFrame) when the quest is in the last
--- recommendation: an eligible section row (not soon, not a turn-in), a pickup
--- of the current zone's frozen route plan, or a pickup for the recommended
--- dungeon. Reads the last
--- result only and never computes in the event: with no usable result it asks
--- the scheduler for one and shows the ribbon when it arrives. Says nothing for
--- other quests. Setting: "giverRibbon". Fail-soft without QuestFrame or
--- GetQuestID.
----------------------------------------------------------------------------
-ns.UI.GiverRibbon = ns.UI.GiverRibbon or {}
-local Ribbon = ns.UI.GiverRibbon
-Ribbon.W, Ribbon.H = 260, 36
-Ribbon.TITLE = L["Recommended — take it"]
-Ribbon.GREEN = { 0.25, 0.75, 0.25 }
-local PARCHMENT_ATLAS, PARCHMENT_FILE = "QuestBG-Parchment", "Interface\\QuestFrame\\QuestBG"
-local ribbonFrame
-local waitingFor -- questID whose dialog waits for a result
-
-local function ribbonOn()
-  return not (ns.Settings and ns.Settings.get and ns.Settings.get("giverRibbon") == false)
-end
-
-local function questFrame()
-  local f = _G.QuestFrame
-  if type(f) == "table" then return f end
-end
-
-local function shownQuestID()
-  local id = ns.Util.call(_G.GetQuestID)
-  if type(id) == "number" and id > 0 then return id end
-end
-
-local function withXP(text, xp)
-  if type(xp) == "number" and xp > 0 then
-    return text .. " · " .. Locale.format("~%s XP", ns.UI.Style.number(xp))
-  end
-  return text
-end
-
-local function estimate(db, questID, state)
-  local q = ns.Util.method(db, "quest", questID)
-  if type(q) ~= "table" or not (ns.XP and ns.XP.estimate) then return nil end
-  local ok, xp = pcall(ns.XP.estimate, q, state.level, state.recordedXP)
-  return ok and xp or nil
-end
-
--- The last result, or nil when it is missing or stale for questID: the quest is
--- in its log or done there, or the player's level is not its level.
-local function usableLast(questID)
-  local A = ns.Advisor
-  local last = A and A.last
-  local state = last and last.state
-  if not (last and last.rec and type(state) == "table") then return nil end
-  if type(state.log) == "table" and state.log[questID] then return nil end
-  if type(state.completed) == "table" and state.completed[questID] then return nil end
-  local level = ns.Util.call(_G.UnitLevel, "player")
-  if type(level) == "number" and level ~= state.level then return nil end
-  return last
-end
-
--- A row the player can pick up now: the engine's "eligible" status, which a
--- Contract C row carries as state "available" without `soon` (turn-ins are
--- "complete"). A Later row (too high for now) is never one.
-local function eligibleRow(row)
-  return row.state == "available" and not row.soon and not row.later
-end
-
--- The Later section lists quests too high for now: not recommendations.
-local LATER_SECTION = "later"
-
--- The ribbon's second line for questID in `last`, or nil when not recommended:
--- an eligible row of a recommended section, a pickup of the zone's frozen
--- route, or a pickup for the recommended dungeon.
-function Ribbon.reason(last, questID)
-  local rec, state = last.rec, last.state
-  for _, section in ipairs(rec.sections or {}) do
-    if section.key ~= LATER_SECTION then
-      for _, row in ipairs(section.rows or {}) do
-        if row.questID == questID and eligibleRow(row) then return withXP(tostring(section.title), row.xp) end
-      end
-    end
-  end
-  local A, db = ns.Advisor, ns.Advisor.db
-  local plan = type(A.cachedPlan) == "function" and A.cachedPlan(state.mapID) or nil
-  for i, step in ipairs(plan and plan.steps or {}) do
-    for _, a in ipairs(step.actions or {}) do
-      if a[1] == questID and a[2] == "pickup" then
-        return withXP(Locale.format("Zone route step %d", i), estimate(db, questID, state))
-      end
-    end
-  end
-  local d = rec.dungeon
-  for _, p in ipairs(type(d) == "table" and d.pickups or {}) do
-    if p.questID == questID then
-      return withXP(Locale.format("%s: pick up before you go", tostring(d.name)), estimate(db, questID, state))
-    end
-  end
-  return nil
-end
-
-local function buildRibbon(host)
-  local f = CreateFrame("Frame", "LevelingAdvisorGiverRibbon", host)
-  f:SetSize(Ribbon.W, Ribbon.H)
-  f:SetPoint("TOP", host, "BOTTOM", 0, -2)
-  local Style = ns.UI.Style
-  local border = f:CreateTexture(nil, "BACKGROUND", nil, -8)
-  border:SetAllPoints(f)
-  border:SetColorTexture(Style.LEATHER[1], Style.LEATHER[2], Style.LEATHER[3], 1)
-  local page = Style.texture(f, "BACKGROUND", PARCHMENT_ATLAS, PARCHMENT_FILE)
-  page:SetPoint("TOPLEFT", f, "TOPLEFT", 2, -2)
-  page:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -2, 2)
-  local logo = f:CreateTexture(nil, "ARTWORK")
-  logo:SetSize(20, 20)
-  logo:SetPoint("LEFT", f, "LEFT", 8, 0)
-  logo:SetTexture(QuestLogTab.ICON)
-  local title = Style.text(f, "GameFontNormal")
-  Style.setTextColor(title, Ribbon.GREEN[1], Ribbon.GREEN[2], Ribbon.GREEN[3])
-  title:SetPoint("TOPLEFT", f, "TOPLEFT", 34, -4)
-  title:SetText(Ribbon.TITLE)
-  local reason = Style.text(f, "GameFontNormalSmall", Style.INK_SOFT)
-  reason:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -2)
-  reason:SetWidth(Ribbon.W - 34 - 8)
-  reason:SetWordWrap(false)
-  f.laLogo, f.laTitle, f.laReason = logo, title, reason
-  f:Hide()
-  host:HookScript("OnHide", function() Ribbon.hide() end)
-  return f
-end
-
--- The ribbon frame on QuestFrame, built once; nil without QuestFrame.
-local function ensureRibbon()
-  if ribbonFrame then return ribbonFrame end
-  local host = questFrame()
-  if not host then return nil end
-  local ok, f = pcall(buildRibbon, host)
-  if not ok then geterrorhandler()(f); return nil end
-  ribbonFrame = f
-  return f
-end
-
-function Ribbon.hide()
-  waitingFor = nil
-  if ribbonFrame then ribbonFrame:Hide() end
-end
-
--- Shows the ribbon for the quest on the dialog's page, or hides it.
-function Ribbon.update()
-  waitingFor = nil
-  local id = shownQuestID()
-  if not (id and ribbonOn() and questFrame()) then Ribbon.hide(); return end
-  local last = usableLast(id)
-  if not last then
-    Ribbon.hide()
-    waitingFor = id
-    local s = ns.Advisor and ns.Advisor.scheduler
-    if s then pcall(s.request, s, "open") end -- a compute later, never here
-    return
-  end
-  local text = Ribbon.reason(last, id)
-  if not text then Ribbon.hide(); return end
-  local f = ensureRibbon()
-  if not f then return end
-  f.laReason:SetText(text)
-  f:Show()
-end
-
--- A new result while a dialog waits: show the ribbon if that quest is still up.
-local function onResult()
-  local id = waitingFor
-  if not id then return end
-  local host = questFrame()
-  if not (host and ns.Util.method(host, "IsShown") and shownQuestID() == id) then
-    waitingFor = nil
-    return
-  end
-  if usableLast(id) then Ribbon.update() else waitingFor = nil end
-end
-
-ns.Events.on("QUEST_DETAIL", Ribbon.update)
-for _, e in ipairs({ "QUEST_FINISHED", "QUEST_PROGRESS", "QUEST_COMPLETE", "QUEST_GREETING" }) do
-  ns.Events.on(e, Ribbon.hide)
-end
-if ns.Advisor and type(ns.Advisor.onUpdate) == "function" then ns.Advisor.onUpdate(onResult) end
-
 ns.Init.onReady(function()
   QuestLogTab.attach()
-  MB.attach()
-  ns.Settings.onChange(function(key)
-    if key == "minimap" then MB.refresh() end
-    if key == "giverRibbon" and not ribbonOn() then Ribbon.hide() end
-  end)
   QuestLogTab.registerCompartment()
 end)
 

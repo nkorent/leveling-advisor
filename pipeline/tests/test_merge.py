@@ -17,7 +17,7 @@ _QUESTIE_FIELDS = (
     "objective_item_ids", "required_skill", "required_min_rep", "required_max_rep",
     "required_max_level", "required_specialization", "parent_quest", "required_spell",
     "available_until_completed", "available_starting_with", "disabled_by_quest", "required_ranks",
-    "next_quest_in_chain", "race_mask_origin")
+    "next_quest_in_chain", "race_mask_origin", "rep_rewards")
 
 
 def place(kind="npc", ident=1, map_id=1439, x=40.0, y=50.0):
@@ -621,7 +621,7 @@ def test_fixture_4763_merged_with_questie():
     assert q["rewards"]["choice"] == [{"item_id": 15204, "count": 1}, {"item_id": 15202, "count": 1},
                                       {"item_id": 15203, "count": 1}]
     assert q["rewards"]["money"] == 2000
-    assert q["rewards"]["rep"] == [{"faction": "Darnassus", "amount": 150}]
+    assert q["rewards"]["rep"] == [{"faction": "Darnassus", "amount": 150, "faction_id": None}]   # no QuestieDB rep
     assert q["items"] == {"provided": [12346], "required": [{"item_id": 12355, "count": None}]}
     # no QuestieDB names here: the item objective has no name, so its point stays unattributed
     assert q["objective_points"] == [{"map_id": 1439, "x": 52.5, "y": 33.4, "objective": None}]
@@ -869,7 +869,7 @@ def test_other_rewards_merged_into_fixed_and_counted():
     r = quests[100]["rewards"]
     assert r == {"choice": [{"item_id": 1, "count": 1}],
                  "fixed": [{"item_id": 2, "count": 3}, {"item_id": 4, "count": 1}, {"item_id": 5, "count": 2}],
-                 "money": 250, "rep": [{"faction": "Darnassus", "amount": 50}], "spell_id": None}
+                 "money": 250, "rep": [{"faction": "Darnassus", "amount": 50, "faction_id": None}], "spell_id": None}
     assert report["counts"]["rewards_other"] == 2
 
 
@@ -1475,3 +1475,214 @@ def test_no_objectives_without_questie_rows_or_points():
     quests, report = run([oq()], [qq()])
     assert quests[100]["objectives"] == [] and "objectives" not in quests[100]["provenance"]
     assert report["counts"]["objectives"]["quests"] == 0
+
+
+# ---------------------------------------------------------------- 0.6.1 spec ruling 2: conflicting prerequisites
+
+def _exclusive(*ids):
+    """Questie quests that exclude each other pairwise (each lists every other one)."""
+    return [qq(i, exclusive_to=[o for o in ids if o != i]) for i in ids]
+
+
+def test_pairwise_exclusive_prereq_all_becomes_any():
+    """1530 Call of Water lists four variants that exclude each other in prereq.all: no player can
+    finish all four, so the list is one of them."""
+    ids = (1528, 1529, 2985, 2986)
+    quests, report = run([oq(1530, prereq_ids=list(ids)), *[oq(i) for i in ids]], _exclusive(*ids))
+    assert quests[1530]["prereq"] == {"all": [], "any": [1528, 1529, 2985, 2986]}
+    assert quests[1530]["provenance"]["prereq_rule"] == "exclusive-any"
+    assert report["prereq_rulings"]["any_from_exclusive"] == [{"quest": 1530, "ids": [1528, 1529, 2985, 2986]}]
+    assert report["counts"]["prereq_rulings"]["any_from_exclusive"] == 1
+
+
+def test_exclusive_test_reads_excluded_prerequisites_too():
+    """6063 Taming the Beast: one of its five Hunter's Path quests (6072) is excluded (a stub); its
+    exclusiveTo still counts."""
+    ids = (6071, 6072, 6073)
+    zs = _exclusive(*ids)
+    zs[1]["hidden"] = True
+    quests, report = run([oq(6063, prereq_ids=list(ids)), *[oq(i) for i in ids]], zs)
+    assert report["excluded"] == {6072: "questie-hidden"}
+    assert quests[6063]["prereq"] == {"all": [], "any": [6071, 6072, 6073]}
+
+
+def test_partially_exclusive_prereq_all_is_unchanged():
+    """3791 The Mystery of Morrowgrain: 3787 and 3788 exclude each other, 3781 excludes neither."""
+    quests, report = run([oq(3791, prereq_ids=[3781, 3787, 3788]), oq(3781), oq(3787), oq(3788)],
+                         [qq(3781), *_exclusive(3787, 3788)])
+    assert quests[3791]["prereq"] == {"all": [3781, 3787, 3788], "any": []}
+    assert "prereq_rule" not in quests[3791]["provenance"]
+    assert report["prereq_rulings"]["any_from_exclusive"] == []
+
+
+def test_one_way_exclusive_prereq_all_is_unchanged():
+    quests, _ = run([oq(5, prereq_ids=[1, 2]), oq(1), oq(2)], [qq(1, exclusive_to=[2]), qq(2)])
+    assert quests[5]["prereq"] == {"all": [1, 2], "any": []}
+
+
+def test_taming_the_beast_keeps_its_real_prerequisite():
+    """The pin (review focus 3): 6101 Taming the Beast needs 6063, which excludes the Skyborne 94013
+    (a quest outside the list). A single prerequisite exclusive to something else is a real `all`:
+    the rule needs two or more members that exclude each other."""
+    quests, report = run([oq(6101, prereq_ids=[6063]), oq(6063), oq(94013)],
+                         [qq(6063, exclusive_to=[94013]), qq(94013, exclusive_to=[6063])])
+    assert quests[6101]["prereq"] == {"all": [6063], "any": []}
+    assert report["prereq_rulings"]["any_from_exclusive"] == []
+
+
+def test_exclusive_prereq_all_is_unchanged_next_to_an_any_list():
+    """One any-list cannot hold two choices: a quest that already has one keeps both lists."""
+    quests, report = run([oq(5, prereq_ids=[1, 2], prereq_any_ids=[3, 4]), oq(1), oq(2), oq(3), oq(4)],
+                         _exclusive(1, 2))
+    assert quests[5]["prereq"] == {"all": [1, 2], "any": [3, 4]}
+    assert report["prereq_rulings"]["exclusive_kept"] == [{"quest": 5, "ids": [1, 2], "why": "any-list"}]
+
+
+def test_an_availability_gate_is_never_made_optional():
+    """An availableStartingWith gate only narrows (C1): it stays in prereq.all."""
+    quests, _ = run([oq(5, prereq_ids=[1]), oq(1), oq(2)],
+                    [*_exclusive(1, 2), qq(5, available_starting_with=2)])
+    assert quests[5]["prereq"] == {"all": [1, 2], "any": []}
+
+
+def test_members_of_a_converted_list_keep_their_breadcrumb_flag():
+    """The Hunter's Path quests are breadcrumbs to Taming the Beast: in its any-list they keep the flag
+    (the breadcrumb rule for any-lists), where prereq.all used to clear it."""
+    ids = (6065, 6066, 6067)
+    zs = [{**z, "breadcrumb_of": 6061} for z in _exclusive(*ids)]
+    quests, report = run([oq(6061, prereq_ids=list(ids)), *[oq(i) for i in ids]], zs)
+    assert quests[6061]["prereq"] == {"all": [], "any": [6065, 6066, 6067]}
+    assert [quests[i]["breadcrumb_of"] for i in ids] == [6061, 6061, 6061]
+    assert report["breadcrumb_dropped_required"] == []
+    assert report["counts"]["breadcrumb_kept_any"] == 3
+
+
+def _faction_quest(qid, faction, **kw):
+    tags = {"Alliance": ["Alliance"], "Horde": ["Horde"], "Both": ["Alliance and Horde"]}[faction]
+    req = {"Level": "10"} if faction == "Both" else {"Level": "10", "Faction": faction}
+    return oq(qid, faction=faction, tags=tags, requirements=req, **kw)
+
+
+def test_single_faction_quest_drops_the_other_faction_s_prerequisites():
+    """5237 Mission Accomplished! (Alliance) lists 5226 (Alliance) and 5236 (Horde): an Alliance
+    character can never take 5236."""
+    quests, report = run([_faction_quest(5237, "Alliance", prereq_ids=[5226, 5236]),
+                          _faction_quest(5226, "Alliance"), _faction_quest(5236, "Horde")], [])
+    assert quests[5237]["prereq"] == {"all": [5226], "any": []}
+    assert quests[5237]["provenance"]["prereq_rule"] == "other-faction-dropped"
+    assert report["prereq_rulings"]["other_faction_dropped"] == [{"quest": 5237, "list": "all", "ids": [5236]}]
+    assert report["counts"]["prereq_rulings"]["other_faction_dropped"] == 1
+
+
+def test_other_faction_prerequisite_may_be_an_excluded_quest():
+    """99195 Additional Runecloth (Alliance) lists 99199, the Horde quest: excluded (faction-conflict:
+    QuestieDB's race mask says Alliance) but outof.games says Horde."""
+    o = [_faction_quest(99195, "Alliance", prereq_ids=[99194, 99199]), _faction_quest(99194, "Alliance"),
+         _faction_quest(99199, "Horde")]
+    quests, report = run(o, [qq(99199, race_mask=77)])
+    assert report["excluded"][99199] == "faction-conflict"
+    assert quests[99195]["prereq"] == {"all": [99194], "any": []}
+    assert 99199 not in report["stubs"]           # nothing kept needs it any more
+
+
+def test_any_list_drops_the_other_faction_s_options():
+    quests, _ = run([_faction_quest(5, "Horde", prereq_any_ids=[1, 2]), _faction_quest(1, "Horde"),
+                     _faction_quest(2, "Alliance")], [])
+    assert quests[5]["prereq"] == {"all": [], "any": [1]}
+
+
+def test_other_faction_drop_never_drops_the_availability_gate():
+    """0.6.1 final review: a gate only narrows (C1), so the faction drop keeps an other-faction gate
+    and drops only the other prerequisite of that faction."""
+    o = [_faction_quest(5, "Alliance", prereq_ids=[1, 3]), _faction_quest(1, "Alliance"),
+         _faction_quest(2, "Horde"), _faction_quest(3, "Horde")]
+    quests, report = run(o, [qq(5, available_starting_with=2)])
+    assert sorted(quests[5]["prereq"]["all"]) == [1, 2]
+    assert report["prereq_rulings"]["other_faction_dropped"] == [{"quest": 5, "list": "all", "ids": [3]}]
+
+
+def test_other_faction_drop_never_empties_a_list():
+    """92844 Mountain of Bones (Horde) lists only 92841 (Alliance): dropping it would make the quest
+    look available from scratch, so the list stays (the quest stays locked)."""
+    quests, report = run([_faction_quest(92844, "Horde", prereq_ids=[92841]), _faction_quest(92841, "Alliance")], [])
+    assert quests[92844]["prereq"] == {"all": [92841], "any": []}
+    assert report["prereq_rulings"]["other_faction_kept"] == [
+        {"quest": 92844, "list": "all", "ids": [92841], "why": "would-empty"}]
+
+
+def test_both_faction_quest_and_both_or_unknown_prerequisites_are_unchanged():
+    o = [_faction_quest(5, "Both", prereq_ids=[1, 2]), _faction_quest(6, "Alliance", prereq_ids=[1, 3, 4]),
+         _faction_quest(1, "Alliance"), _faction_quest(2, "Horde"), _faction_quest(3, "Both")]
+    quests, _ = run(o, [], npcs={1: "Both"})
+    assert quests[5]["prereq"] == {"all": [1, 2], "any": []}          # the quest is of both factions
+    assert quests[6]["prereq"] == {"all": [1, 3, 4], "any": []}       # Both, and 4 has no record
+
+
+# ---------------------------------------------------------------- reputation faction ids (0.6.1 spec ruling 4)
+
+def _rep(*lines):
+    return {"choice": [], "fixed": [], "rep": [{"faction": n, "amount": a} for n, a in lines], "other": []}
+
+
+def test_faction_ids_from_quests_with_one_reputation_reward():
+    from pipeline.merge import faction_ids
+    oog = {1: oq(1, rewards=_rep(("Darnassus", 75))), 2: oq(2, rewards=_rep(("Darnassus", 150))),
+           3: oq(3, rewards=_rep(("Stormwind", 10)))}
+    questie = {1: qq(1, rep_rewards=[(69, 75)]), 2: qq(2, rep_rewards=[(69, 250)]), 3: qq(3, rep_rewards=[(72, 25)])}
+    ids, report = faction_ids(oog, questie)
+    assert ids == {"Darnassus": 69, "Stormwind": 72}
+    assert report["names"] == 2 and report["ambiguous"] == {}
+
+
+def test_faction_ids_by_elimination_and_by_sign():
+    """A quest with two rewards names the second once the first is known; the Desolace centaur quests
+    (Magram +, Gelkis -) pair by the sign of the amount."""
+    from pipeline.merge import faction_ids
+    oog = {1: oq(1, rewards=_rep(("Booty Bay", 50))),
+           2: oq(2, rewards=_rep(("Booty Bay", -25), ("Bloodsail Buccaneers", 100))),
+           3: oq(3, rewards=_rep(("Magram Clan Centaur", 250), ("Gelkis Clan Centaur", -1250)))}
+    questie = {1: qq(1, rep_rewards=[(21, 50)]), 2: qq(2, rep_rewards=[(87, 50), (21, -25)]),
+               3: qq(3, rep_rewards=[(92, -500), (93, 100)])}
+    ids, _ = faction_ids(oog, questie)
+    assert ids == {"Booty Bay": 21, "Bloodsail Buccaneers": 87, "Magram Clan Centaur": 93, "Gelkis Clan Centaur": 92}
+
+
+def test_faction_ids_never_guess_a_contradicted_name():
+    """Two ids for one name, or one id for two names: no id (the English name stays)."""
+    from pipeline.merge import faction_ids
+    oog = {1: oq(1, rewards=_rep(("Kirin Tor", 10))), 2: oq(2, rewards=_rep(("Kirin Tor", 10))),
+           3: oq(3, rewards=_rep(("Alpha", 1))), 4: oq(4, rewards=_rep(("Beta", 1))),
+           5: oq(5, rewards=_rep(("Gamma", 1)))}
+    questie = {1: qq(1, rep_rewards=[(1090, 10)]), 2: qq(2, rep_rewards=[(2740, 10)]),
+               3: qq(3, rep_rewards=[(7, 1)]), 4: qq(4, rep_rewards=[(7, 1)]), 5: qq(5)}
+    ids, report = faction_ids(oog, questie)
+    assert ids == {}
+    assert report["ambiguous"] == {"Alpha": [7], "Beta": [7], "Kirin Tor": [1090, 2740]}
+    assert report["unmatched"] == ["Gamma"]
+
+
+def test_faction_ids_keep_a_contradicted_name_without_an_id_in_later_rounds():
+    """0.6.1 final review: B's evidence names 5 and 7 while A's names 5. Neither gets an id, also not
+    once a later round could pair B with 7 alone: a contradiction is reported, never resolved silently."""
+    from pipeline.merge import faction_ids
+    oog = {1: oq(1, rewards=_rep(("Alpha", 1))), 2: oq(2, rewards=_rep(("Beta", 1))),
+           3: oq(3, rewards=_rep(("Beta", 1)))}
+    questie = {1: qq(1, rep_rewards=[(5, 1)]), 2: qq(2, rep_rewards=[(5, 1)]), 3: qq(3, rep_rewards=[(7, 1)])}
+    ids, report = faction_ids(oog, questie)
+    assert ids == {}
+    assert report["ambiguous"] == {"Alpha": [5], "Beta": [5, 7]}
+
+
+def test_merge_attaches_faction_ids_to_reputation_rewards():
+    o = [oq(1, rewards=_rep(("Darnassus", 75))), oq(2, rewards=_rep(("Darnassus", 10), ("Shen'dralar", 5)))]
+    quests, report = run(o, [qq(1, rep_rewards=[(69, 75)]), qq(2)])
+    assert quests[1]["rewards"]["rep"] == [{"faction": "Darnassus", "amount": 75, "faction_id": 69}]
+    assert quests[2]["rewards"]["rep"] == [{"faction": "Darnassus", "amount": 10, "faction_id": 69},
+                                           {"faction": "Shen'dralar", "amount": 5, "faction_id": None}]
+    assert report["counts"]["rep_faction_ids"] == {"names": 1, "lines": 3, "lines_with_id": 2}
+
+
+def test_no_faction_ids_without_questie():
+    quests, report = run([oq(1, rewards=_rep(("Darnassus", 75)))], [qq(1, rep_rewards=[(69, 75)])],
+                         without={"questie"})
+    assert quests[1]["rewards"]["rep"] == [{"faction": "Darnassus", "amount": 75, "faction_id": None}]

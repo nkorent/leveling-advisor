@@ -83,6 +83,14 @@ describe("Candidates and ZoneScore", function()
     assert.is_truthy(table.concat(ranked, ","):find("1411", 1, true), table.concat(ranked, ","))
   end)
 
+  -- 0.6.1 #43: the zone-level guard (ZoneScore's usableZone), apart from the candidate filter
+  it("never lists a zone that is not live, even with quests the player can take there", function()
+    local closed = H.dbWith(ns, function(data) data.zones[1440].live = false end)
+    local c = Candidates.build(closed, S18)
+    assert.equals("eligible", H.candidateFor(c, 1010).status) -- Ashenvale's quests stay candidates
+    assert.same({ 1439, 1432 }, mapIDs(ZoneScore.rank(closed, S18, c)))
+  end)
+
   it("elite setting off drops elite quests from candidates", function()
     local s = with(S18, { settings = { elite = false, dungeons = true } })
     assert.is_nil(H.candidateFor(Candidates.build(db, s), 1000))
@@ -116,11 +124,10 @@ describe("Candidates and ZoneScore", function()
     for k, v in pairs(extra or {}) do q[k] = v end
     return { quest = q, status = "eligible", fit = "yellow", xp = xp }
   end
-  -- The player stands in Darkshore (1439), so that zone has no travel cost.
+  -- The player stands in Darkshore (1439), so that zone has no travel cost; every list given
+  -- here is Darkshore's alone.
   local function homeScore(list)
-    local z = ZoneScore.rank(db, S18, list)
-    assert.equals(1439, z[1].mapID)
-    return z[1].score
+    return ZoneScore.rank(db, S18, list)[1].score
   end
 
   describe("score formula", function()
@@ -150,6 +157,15 @@ describe("Candidates and ZoneScore", function()
         cand(2, 1439, 50, 50, 1000, { elite = true }),
         cand(3, 1439, 90, 90, 1000, { groupSize = 2 }),
       }), 1e-6) -- 1000 + 500 + 500
+    end)
+
+    -- 0.6.1 #45: a zone's chain count names each chain once
+    it("counts a chain once, however many of its quests the zone has", function()
+      local z = ZoneScore.rank(db, S18, {
+        cand(1, 1439, 10, 10, 100, { chain = { id = 50 } }), cand(2, 1439, 50, 50, 100, { chain = { id = 50 } }),
+        cand(3, 1439, 90, 90, 100, { chain = { id = 60 } }), cand(4, 1439, 30, 30, 100),
+      })
+      assert.same({ 1439, 2 }, { z[1].mapID, z[1].chains })
     end)
 
     it("subtracts travel for a zone the player is not in", function()
@@ -261,18 +277,6 @@ describe("ZoneScore level fit", function()
     Candidates, ZoneScore = ns.Candidates, ns.ZoneScore
   end)
 
-  local function copyRec(r)
-    local out = {}
-    for k, v in pairs(r) do out[k] = v end
-    return out
-  end
-
-  local function dbWith(edit)
-    local data = H.data()
-    edit(data.quests, data)
-    return ns.DB.new(data)
-  end
-
   local function rank(d, s)
     return ZoneScore.rank(d, s, Candidates.build(d, s))
   end
@@ -286,9 +290,10 @@ describe("ZoneScore level fit", function()
 
   it("does not score a zone whose 3 quests are all orange", function()
     -- Loch Modan: 1081 and two copies, all level 21 (orange at 18)
-    local d = dbWith(function(q)
+    local d = H.dbWith(ns, function(data)
+      local q = data.quests
       q[1081][6] = 21
-      q[8201] = copyRec(q[1081]); q[8202] = copyRec(q[1081])
+      q[8201] = H.copyRec(q[1081]); q[8202] = H.copyRec(q[1081])
     end)
     local c = Candidates.build(d, S18)
     for _, id in ipairs({ 1081, 8201, 8202 }) do assert.equals("later", H.candidateFor(c, id).status) end
@@ -305,9 +310,10 @@ describe("ZoneScore level fit", function()
                     [7003] = true, [966] = true, [4730] = true },
       log = {},
     })
-    local d = dbWith(function(q)
+    local d = H.dbWith(ns, function(data)
+      local q = data.quests
       for i, id in ipairs({ 8301, 8302 }) do
-        q[id] = copyRec(q[967]); q[id][19] = nil; q[id][6] = 21; q[id][17] = 5000 + i
+        q[id] = H.copyRec(q[967]); q[id][19] = nil; q[id][6] = 21; q[id][17] = 5000 + i
       end
     end)
     local c = Candidates.build(d, s)
@@ -322,9 +328,10 @@ describe("ZoneScore level fit", function()
   it("the player's zone with only orange quests is not listed; the top zone fits", function()
     -- the player stands in Loch Modan, whose three quests are all level 21 (orange at 18)
     local s = with(S18, { mapID = 1432, x = 35, y = 47 })
-    local d = dbWith(function(q)
+    local d = H.dbWith(ns, function(data)
+      local q = data.quests
       q[1081][6] = 21
-      q[8201] = copyRec(q[1081]); q[8202] = copyRec(q[1081])
+      q[8201] = H.copyRec(q[1081]); q[8202] = H.copyRec(q[1081])
     end)
     local z = rank(d, s)
     assert.is_nil(zoneOf(z, 1432))
@@ -337,9 +344,10 @@ describe("ZoneScore level fit", function()
     local done = { 4762, 965, 4763, 5061, 1000, 7003, 966, 4730 }
     local s = with(S18, { completed = {}, log = {} })
     for i = 1, #done - (n - 1) do s.completed[done[i]] = true end
-    local d = dbWith(function(q)
+    local d = H.dbWith(ns, function(data)
+      local q = data.quests
       for i, id in ipairs({ 8301, 8302 }) do
-        q[id] = copyRec(q[967]); q[id][19] = nil; q[id][6] = 21; q[id][17] = 5000 + i
+        q[id] = H.copyRec(q[967]); q[id][19] = nil; q[id][6] = 21; q[id][17] = 5000 + i
       end
     end)
     return d, s
@@ -399,9 +407,10 @@ describe("ZoneScore level fit", function()
 
   it("says 'Catch up' for a zone whose quests are mostly green", function()
     -- Loch Modan: 1081 (15) and a level-14 copy are green at 18, a level-17 copy is yellow
-    local d = dbWith(function(q)
-      q[8401] = copyRec(q[1081]); q[8401][6] = 14
-      q[8402] = copyRec(q[1081]); q[8402][6] = 17
+    local d = H.dbWith(ns, function(data)
+      local q = data.quests
+      q[8401] = H.copyRec(q[1081]); q[8401][6] = 14
+      q[8402] = H.copyRec(q[1081]); q[8402][6] = 17
     end)
     local lm = zoneOf(rank(d, S18), 1432)
     assert.equals(3, lm.questCount)
@@ -410,21 +419,23 @@ describe("ZoneScore level fit", function()
 
   it("says 'Catch up' in the singular for one skipped quest", function()
     -- Loch Modan has only 1081 (level 15, green at 18)
-    local lm = zoneOf(rank(dbWith(function() end), S18), 1432)
+    local lm = zoneOf(rank(H.dbWith(ns, function() end), S18), 1432)
     assert.equals("Catch up — 1 quest you skipped at your level", lm.reason)
   end)
 
   it("keeps the link reason when half or fewer of the quests are green", function()
-    local d = dbWith(function(q)
-      q[8402] = copyRec(q[1081]); q[8402][6] = 17 -- one green, one yellow: not more than half
+    local d = H.dbWith(ns, function(data)
+      local q = data.quests
+      q[8402] = H.copyRec(q[1081]); q[8402][6] = 17 -- one green, one yellow: not more than half
     end)
     assert.equals("Alternative — boat from Auberdine", zoneOf(rank(d, S18), 1432).reason)
   end)
 
   it("never says 'Catch up' for the player's own zone", function()
     local s = with(S18, { mapID = 1432, x = 35, y = 47 })
-    local d = dbWith(function(q)
-      q[8401] = copyRec(q[1081]); q[8401][6] = 14
+    local d = H.dbWith(ns, function(data)
+      local q = data.quests
+      q[8401] = H.copyRec(q[1081]); q[8401][6] = 14
     end)
     local lm = zoneOf(rank(d, s), 1432)
     assert.is_true(lm.isHere)

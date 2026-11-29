@@ -77,7 +77,7 @@ describe("dungeon page", function()
     load()
     ns.UI.show({ kind = "dungeon", key = "BFD" })
     assert.truthy(fake.visible(fake.text("Blackfathom Deeps")))
-    assert.truthy(fake.visible(fake.text("Best at 22 — three of its quests start on your way")))
+    assert.truthy(fake.visible(fake.text("Best at 25 — 4 quests to do")))
     assert.truthy(fake.visible(fake.text("Before You Go · pick these up first")))
     assert.truthy(fake.visible(fake.text("0 of 4 done")))
     for _, id in ipairs({ 1199, 1275, 6563, 6922 }) do assert.truthy(questRow(id), "row " .. id) end
@@ -117,6 +117,43 @@ describe("dungeon page", function()
     load("S18")
     ns.UI.show({ kind = "dungeon", key = "BFD" })
     assert.truthy(fake.visible(fake.text("This dungeon is not recommended right now.")))
+    assert.same({}, env.errors)
+  end)
+
+  -- every BFD and WC quest done: BFD is still recommended (the best by level), nothing to pick up
+  local ALL_DONE = { [4762] = true, [965] = true, [1199] = true, [1275] = true, [6563] = true, [6922] = true,
+    [1486] = true }
+
+  it("no Before You Go without pickups: the entrance is the only step", function()
+    load(ui.with("S22", { completed = ALL_DONE }))
+    assert.equal("BFD", ns.Advisor.last.rec.dungeon.key)
+    local m = model()
+    assert.is_nil(m.header)
+    assert.is_nil(m.progress)
+    assert.equal(1, #m.steps)
+    assert.is_true(m.steps[1].entrance)
+    assert.is_true(m.steps[1].current)
+  end)
+
+  it("hides the Before You Go header and progress when the pickups are gone", function()
+    load()
+    ns.UI.show({ kind = "dungeon", key = "BFD" })
+    local dv = ns.UI.RouteView.dungeonParts
+    assert.is_true(fake.visible(dv.header))
+    assert.is_true(fake.visible(dv.progress))
+    local top = dv.list.box.points[1][5]
+    fake.setState(ui.with("S22", { completed = ALL_DONE }))
+    ns.UI.refresh()
+    assert.is_false(fake.visible(dv.header))
+    assert.is_false(fake.visible(dv.progress))
+    assert.truthy(fake.visible(fake.text("Best at 25 — All quests done")))
+    assert.is_true(dv.list.box.points[1][5] > top) -- the steps move up into the free space
+    assert.equal(1, #stepRows())
+    -- pickups again: the header comes back, the list where it was
+    fake.setState("S22")
+    ns.UI.refresh()
+    assert.is_true(fake.visible(dv.header))
+    assert.equal(top, dv.list.box.points[1][5])
     assert.same({}, env.errors)
   end)
 
@@ -515,14 +552,15 @@ describe("dungeon page", function()
       assert.same({}, env.errors)
     end)
 
-    it("zero pickups: only the entrance step and a 0 of 0 progress", function()
+    it("zero pickups: only the entrance step, no Before You Go header or progress (0.6.1)", function()
       load()
       local d = patched(function(x) x.pickups = {} end)
       local m = ns.UI.Model.dungeon(d, ns.Advisor.last.state, ns.Advisor.db)
       assert.equal(1, #m.steps)
       assert.is_true(m.steps[1].entrance)
       assert.is_true(m.steps[1].current)
-      assert.equal("0 of 0 done", m.progress)
+      assert.is_nil(m.header)
+      assert.is_nil(m.progress)
     end)
 
     -- I1 (final review): rows carry their status; impossible quests never

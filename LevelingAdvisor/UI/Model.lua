@@ -9,8 +9,8 @@ local L, Locale = ns.L, ns.Locale
 local gameName = ns.Util.name
 
 local function statsLine(questCount, xp, chains)
-  local s = Locale.plural(questCount or 0, "%d quests for you") .. " · " .. Locale.format("~%s XP", Style.number(xp or 0))
-  if (chains or 0) > 0 then s = s .. " · " .. Locale.plural(chains, "%d chains") end
+  local s = Locale.plural(questCount or 0, "%d quests for you") .. Style.SEP .. Locale.format("~%s XP", Style.number(xp or 0))
+  if (chains or 0) > 0 then s = s .. Style.SEP .. Locale.plural(chains, "%d chains") end
   return s
 end
 
@@ -40,10 +40,10 @@ function Model.left(rec, state, db, info)
 
   local xp, xpMax = tonumber(state.xp) or 0, tonumber(state.xpMax) or 0
   local right = Locale.format("Level %s", tostring(state.level or "?"))
-  if xpMax > 0 then right = right .. " · " .. Locale.format("%d%%", math.floor(xp / xpMax * 100)) end
+  if xpMax > 0 then right = right .. Style.SEP .. Locale.format("%d%%", math.floor(xp / xpMax * 100)) end
 
   local left = {
-    char = { left = table.concat(who, " · "), right = right, xp = xp, xpMax = xpMax, rested = tonumber(info.rested) or 0 },
+    char = { left = table.concat(who, Style.SEP), right = right, xp = xp, xpMax = xpMax, rested = tonumber(info.rested) or 0 },
     zones = {},
   }
   for i, z in ipairs(rec.zones or {}) do
@@ -67,28 +67,74 @@ end
 
 local EMPTY_TEXT = L["Nothing to do right here. Pick one of the recommended zones."]
 
--- The right page's list elements: a header per section, then its quest rows
--- unless the section is collapsed (`collapsed[key]`). The Later section is the other way
--- round: closed unless `laterOpen` (the character's `ui.laterOpen`). With no
--- recommended section (none at all, or only Later) the list starts with a line
--- that says so.
-function Model.questList(rec, collapsed, laterOpen)
+-- The list heights that hold text, px at text size 1 (Style.fit grows them with it): a quest
+-- row (UI/QuestRow.lua draws it), and a route step's title row, each of its quest lines and its
+-- sub line (UI/RouteView.lua draws them).
+Model.ROW_H = 44
+Model.STEP_HEAD_H, Model.STEP_LINE_H, Model.STEP_SUB_H = 30, 18, 18
+
+-- Height of a route step element with its quest lines, at the text size.
+function Model.stepHeight(step)
+  return Style.fit(Model.STEP_HEAD_H) + Style.fit(Model.STEP_LINE_H) * #step.quests + Style.fit(Model.STEP_SUB_H)
+end
+
+-- "Your route" first (`route`: Model.yourRoute, or nil): its header, then unless it is
+-- collapsed its steps and "+M more steps".
+local function routeElements(out, route, closed)
+  out[#out + 1] = { kind = "header", key = "route", title = route.title, count = route.count,
+    collapsed = closed, height = Style.fit(26) }
+  if closed then return end
+  for _, step in ipairs(route.steps) do
+    out[#out + 1] = { kind = "step", step = step, mapID = route.mapID, height = Model.stepHeight(step) }
+  end
+  if route.more > 0 then
+    out[#out + 1] = { kind = "more", text = Locale.plural(route.more, "+%d more steps"), mapID = route.mapID,
+      height = Style.fit(26) }
+  end
+end
+
+-- The right page's list elements: "Your route" when there is one (routeElements), then a
+-- header per section, then its quest rows unless the section is collapsed (`collapsed[key]`).
+-- A quest of a step "Your route" shows is not repeated below it: it is left
+-- out of its section, and a section left without rows is left out. Collapsed
+-- (`collapsed.route`), the route shows no step and the sections keep every row.
+-- The Later section is the other way round: closed unless `laterOpen` (the character's
+-- `ui.laterOpen`). With no route and no recommended section (none at all, or only Later) the
+-- list starts with a line that says so. Heights (26, 44, 40 px; a step's as on the zone page)
+-- grow with the text size (Style.fit).
+function Model.questList(rec, collapsed, laterOpen, route)
   collapsed = collapsed or {}
   local out = {}
   local recommended = 0
+  local covered
+  if route then
+    recommended = 1
+    local closed = collapsed.route and true or false
+    if not closed then covered = route.quests end
+    routeElements(out, route, closed)
+  end
   for _, s in ipairs(rec and rec.sections or {}) do
-    if s.key ~= "later" then recommended = recommended + 1 end
-    local closed
-    if s.key == "later" then closed = not laterOpen else closed = collapsed[s.key] and true or false end
-    out[#out + 1] = { kind = "header", key = s.key, title = s.title, count = #s.rows,
-      collapsed = closed, height = 26 }
-    if not closed then
+    local rows = s.rows
+    if covered then
+      rows = {}
       for _, row in ipairs(s.rows) do
-        out[#out + 1] = { kind = "quest", row = row, sectionKey = s.key, height = 44 }
+        if not covered[row.questID] then rows[#rows + 1] = row end
+      end
+    end
+    if #rows > 0 or not covered then
+      if s.key ~= "later" then recommended = recommended + 1 end
+      local closed
+      if s.key == "later" then closed = not laterOpen else closed = collapsed[s.key] and true or false end
+      out[#out + 1] = { kind = "header", key = s.key, title = s.title, count = #rows,
+        collapsed = closed, height = Style.fit(26) }
+      if not closed then
+        for _, row in ipairs(rows) do
+          out[#out + 1] = { kind = "quest", row = row, sectionKey = s.key, height = Style.fit(Model.ROW_H) }
+        end
       end
     end
   end
-  if recommended == 0 then table.insert(out, 1, { kind = "text", text = EMPTY_TEXT, height = 40 }) end
+  if recommended == 0 then table.insert(out, 1, { kind = "text", text = EMPTY_TEXT, height = Style.fit(40) }) end
   return out
 end
 
@@ -106,9 +152,10 @@ local function subPart(kind, n)
   return Locale.format("Turn in %d", n)
 end
 
-local function actionDone(id, kind, state)
+-- index: an objective action's objective index (a step action's third element), or nil.
+local function actionDone(id, kind, state, index)
   local A = ns.Advisor
-  return A and A.actionDone and A.actionDone(id, kind, state) or false
+  return A and A.actionDone and A.actionDone(id, kind, state, index) or false
 end
 
 -- The yellow "!" only for a quest the player can pick up now; a later
@@ -157,29 +204,30 @@ local function stepSub(step)
     if n > 0 then parts[#parts + 1] = subPart(kind, n) end
   end
   if (step.xp or 0) > 0 then parts[#parts + 1] = Locale.format("~%s XP", Style.number(step.xp)) end
-  return table.concat(parts, " · ")
+  return table.concat(parts, Style.SEP)
 end
 
 local function copyActions(list)
   local out = {}
-  for _, a in ipairs(list or {}) do out[#out + 1] = { a[1], a[2] } end
+  for _, a in ipairs(list or {}) do out[#out + 1] = { a[1], a[2], a[3] } end
   return out
 end
 
--- plan: Advisor.plan(mapID); nil for a nil plan.
+-- plan: Advisor.plan(mapID); nil for a nil plan. The model: steps, current, header, progress
+-- and zoneName (the zone's name, the client's).
 function Model.route(plan, state, db, selectedID)
   if type(plan) ~= "table" then return nil end
   state = state or {}
   local zone = db and db:zone(plan.mapID)
   local zoneName = type(zone) == "table" and zone.name and gameName("zone", plan.mapID, zone.name) or L["Zone"]
-  local out = { steps = {} }
+  local out = { steps = {}, zoneName = zoneName }
   local leftQuests = {}
   local current
   for i, step in ipairs(plan.steps or {}) do
     local quests, byID = {}, {}
     local stepDone = true
     for _, a in ipairs(step.actions or {}) do
-      local id, kind = a[1], a[2]
+      local id, kind, index = a[1], a[2], a[3]
       local line = byID[id]
       if not line then
         local q = db and db:quest(id)
@@ -193,7 +241,7 @@ function Model.route(plan, state, db, selectedID)
       line.kinds[kind] = true
       -- a ruled-out quest neither blocks its step nor counts as left: the
       -- route can still finish (the plan is rebuilt after combat)
-      if not actionDone(id, kind, state) and not line.dropped then
+      if not actionDone(id, kind, state, index) and not line.dropped then
         line.done = false
         stepDone = false
         leftQuests[id] = true
@@ -219,7 +267,7 @@ function Model.route(plan, state, db, selectedID)
   for _ in pairs(leftQuests) do n = n + 1 end
   local levels = type(zone) == "table" and zone.minLevel and zone.maxLevel
     and Style.levels(zone.minLevel, zone.maxLevel) or nil
-  out.header = zoneName .. (levels and (" · " .. levels) or "") .. " · " .. Locale.plural(n, "%d quests left")
+  out.header = zoneName .. (levels and (Style.SEP .. levels) or "") .. Style.SEP .. Locale.plural(n, "%d quests left")
   if #out.steps == 0 then
     out.progress = L["Nothing to do here right now."]
   elseif current then
@@ -231,9 +279,100 @@ function Model.route(plan, state, db, selectedID)
 end
 
 ---------------------------------------------------------------------------
+-- "Your route": the main page's first section.
+---------------------------------------------------------------------------
+-- A plan step's actions that are neither done nor ruled out, in order, as
+-- { questID, kind, objectiveIndex }: the guide's target is the current step's first
+-- (UI/Guide.lua reads them here too).
+function Model.openActions(step, state, db)
+  local out = {}
+  for _, a in ipairs(type(step) == "table" and step.actions or {}) do
+    if not actionDone(a[1], a[2], state, a[3]) and not questDropped(db, a[1], state) then
+      out[#out + 1] = { a[1], a[2], a[3] }
+    end
+  end
+  return out
+end
+
+-- The steps "Your route" shows of a route model (Model.route): the open steps from the
+-- current one, the first Tuning.ROUTE_SHOWN_STEPS of them, and how many open steps follow
+-- them. Each keeps its plan number (`index`, the disc number). The quest giver ribbon reads
+-- them too (UI/GiverRibbon.lua).
+function Model.shownSteps(route)
+  local shown, more = {}, 0
+  if not (type(route) == "table" and route.current) then return shown, more end
+  local limit = ns.Tuning.ROUTE_SHOWN_STEPS
+  for i = route.current, #route.steps do
+    local step = route.steps[i]
+    if not step.done then
+      if #shown < limit then shown[#shown + 1] = step else more = more + 1 end
+    end
+  end
+  return shown, more
+end
+
+-- A step whose first open action is an objective says what to do as the task box does
+-- ("Kill Young Panther"): the box's first line, that objective's. nil when the box has
+-- nothing better than "Go to the waypoint" (its fallback: the quest has no objective data).
+local function objectiveTitle(actions, state, db)
+  local first = actions[1]
+  local TB = ns.UI.TaskBox
+  if not (first and first[2] == "objective" and type(TB) == "table" and type(TB.model) == "function") then
+    return nil
+  end
+  local m = TB.model({ actions = actions, objectiveIndex = first[3] }, db, state, nil, gameName)
+  if type(m) ~= "table" or m.fallback or type(m.lines) ~= "table" then return nil end
+  local line = m.lines[1]
+  local text = type(line) == "table" and line.text
+  if type(text) ~= "string" or text == "" then return nil end
+  return text
+end
+
+-- plan: Advisor.plan of the top recommended zone, the guide's (the same plan the guide and the
+-- zone page read). The route's open steps from the current one: the first
+-- Tuning.ROUTE_SHOWN_STEPS as the zone page's step models (Model.route; the first is the
+-- guide's target, an objective step titled in the task box's words), `more` the open steps
+-- after them, `count` all open steps, `quests` every quest with an open action in a shown
+-- step (the sections below leave those out). nil without an open step: the section is hidden.
+function Model.yourRoute(plan, state, db)
+  local route = Model.route(plan, state, db)
+  if not (route and route.current) then return nil end
+  state = state or {}
+  local steps, more = Model.shownSteps(route)
+  local out = { mapID = plan.mapID, steps = steps, more = more, count = #steps + more, quests = {},
+    title = Locale.format("Your route · %s", route.zoneName) }
+  for _, step in ipairs(steps) do
+    for _, q in ipairs(step.quests) do
+      if not q.done then out.quests[q.questID] = true end
+    end
+    step.title = objectiveTitle(Model.openActions(plan.steps[step.index], state, db), state, db) or step.title
+  end
+  return out
+end
+
+-- The top recommended zone of a result (rec.zones[1], with its mapID), or nil: the zone whose
+-- plan the guide follows, "Your route" shows and the quest giver ribbon numbers by.
+function Model.topZone(rec)
+  local zones = type(rec) == "table" and rec.zones
+  local top = type(zones) == "table" and zones[1]
+  return type(top) == "table" and top.mapID ~= nil and top or nil
+end
+
+-- "Your route" of a result: Model.yourRoute of the top recommended zone's plan (Advisor.plan
+-- keeps one per zone and result, so this computes no route when the guide or the book has
+-- planned already). The book's main page and the /advisor chat summary read it. nil without one.
+function Model.topRoute(rec, state, db)
+  local top = Model.topZone(rec)
+  local A = ns.Advisor
+  if not (top and db and A and A.plan) then return nil end
+  return Model.yourRoute(A.plan(top.mapID), state, db)
+end
+
+---------------------------------------------------------------------------
 -- The dungeon page ("Before You Go" route).
 ---------------------------------------------------------------------------
--- d: rec.dungeon; nil without one. Quests come from the data's dungeon record.
+-- d: rec.dungeon; nil without one. Quests come from the data's dungeon record. Without
+-- pickups there is no "Before You Go" (header and progress nil): the entrance is the only step.
 function Model.dungeon(d, state, db)
   if type(d) ~= "table" then return nil end
   state = state or {}
@@ -271,14 +410,15 @@ function Model.dungeon(d, state, db)
   if current then steps[current].current = true end
 
   local entry = db and db:dungeon(d.key)
+  local pickups = #(d.pickups or {})
   return {
     title = d.name,
-    header = L["Before You Go · pick these up first"],
-    progress = Locale.format("%d of %d done", done, #(d.pickups or {})),
+    header = pickups > 0 and L["Before You Go · pick these up first"] or nil,
+    progress = pickups > 0 and Locale.format("%d of %d done", done, pickups) or nil,
     steps = steps,
     info = {
-      meta = Locale.format("Level %s@@a level range, 22–28", Style.levels(d.minLevel, d.maxLevel)) .. " · " .. Locale.plural(d.groupSize or 5, "%d players")
-        .. " · " .. Locale.plural(d.questCount or 0, "%d quests") .. " · " .. Locale.format("~%s XP from quests", Style.number(d.xp or 0)),
+      meta = Locale.format("Level %s@@a level range, 22–28", Style.levels(d.minLevel, d.maxLevel)) .. Style.SEP .. Locale.plural(d.groupSize or 5, "%d players")
+        .. Style.SEP .. Locale.plural(d.questCount or 0, "%d quests") .. Style.SEP .. Locale.format("~%s XP from quests", Style.number(d.xp or 0)),
       why = d.reason,
       entrance = (zoneName and (zoneName .. " ") or "") .. coords,
       place = place,

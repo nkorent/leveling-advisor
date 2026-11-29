@@ -206,6 +206,7 @@ describe("Shift+click marking on the world map pins", function()
 
   it("hovering with Shift already held covers at once; a right click on the cover sets no waypoint", function()
     local ns, env, fake, out, wm, Mark = open()
+    fake.flush() -- the compute the open map asked for, and its redraw (it releases every pin)
     local pin = pinOf(wm, 4730) -- turned in to Marine Tidehunter
     assert.same({ kind = 1, id = 3371, name = "Marine Tidehunter" }, pin.entry.who)
     fake.shift = true
@@ -218,7 +219,10 @@ describe("Shift+click marking on the world map pins", function()
     fake.flush()
     assert.same({}, fake.waypoints)
     assert.equal(lines, #out)
+    assert.equal(cover, Mark.covering(pin)) -- still up: the release below lets it go
+    assert.is_true(cover:IsShown())
     -- releasing Shift lets the cover go, so the next click lands on the pin itself
+    fake.shift = false
     press(ns, false)
     assert.is_nil(Mark.covering(pin))
     assert.is_false(cover:IsShown())
@@ -364,6 +368,86 @@ describe("Shift+click marking on the world map pins", function()
     press(ns, true)
     assert.is_nil(Mark.covering(pin))
     assert.same({}, fake.blocked)
+    assert.same({}, env.errors)
+  end)
+
+  it("combat starting or ending under the mouse redraws the tooltip's mark line", function()
+    local ns, env, fake, _, wm, Mark = open()
+    local pin = pinOf(wm, 4763)
+    fake.enter(pin)
+    assert.same({ "Shift+click: mark Sentinel Shaya " .. Mark.iconText(7), GREY, GREY, GREY }, lastLine(fake))
+    -- PLAYER_REGEN_DISABLED comes just before the lockdown: InCombatLockdown() is still false
+    ns.Events.dispatch("PLAYER_REGEN_DISABLED")
+    assert.equal(pin, fake.tooltip.owner)
+    assert.is_true(fake.tooltip:IsShown())
+    assert.same({ "Shift+click marking is off in combat", GREY, GREY, GREY }, lastLine(fake))
+    assert.equal(1, shiftLines(fake))
+    assert.is_nil(Mark.covering(pin))
+    fake.combat(true)
+    fake.shift = true
+    press(ns, true)
+    assert.is_nil(Mark.covering(pin))
+    -- the fight ends with the mouse still on the pin and Shift held: line and cover come back
+    fake.combat(false)
+    ns.Events.dispatch("PLAYER_REGEN_ENABLED")
+    assert.equal(pin, fake.tooltip.owner)
+    assert.same({ "Shift+click: mark Sentinel Shaya " .. Mark.iconText(7), GREY, GREY, GREY }, lastLine(fake))
+    assert.equal(1, shiftLines(fake))
+    assert.is_truthy(Mark.covering(pin))
+    assert.same({}, fake.blocked)
+    assert.same({}, env.errors)
+  end)
+
+  it("the redraw when combat starts makes no new cover, even with Shift held", function()
+    local ns, env, fake, _, wm, Mark = open()
+    local pin = pinOf(wm, 4763)
+    fake.shift = true
+    fake.enter(pin) -- the cover is up, the mouse not yet on it: the pin keeps the tooltip
+    assert.is_truthy(Mark.covering(pin))
+    assert.equal(pin, fake.tooltip.owner)
+    ns.Events.dispatch("PLAYER_REGEN_DISABLED")
+    assert.equal(pin, fake.tooltip.owner)
+    assert.same({ "Shift+click marking is off in combat", GREY, GREY, GREY }, lastLine(fake))
+    assert.is_nil(Mark.covering(pin))
+    assert.equal(0, #fake.findAll(function(w) return w.template == "InsecureActionButtonTemplate" and w:IsShown() end))
+    assert.same({}, env.errors)
+  end)
+
+  it("a pin keeps its hover look while its cover has the mouse", function()
+    local ns, env, fake, _, wm, Mark = open()
+    local pin = pinOf(wm, 4763)
+    fake.shift = true
+    fake.enter(pin)
+    local cover = Mark.covering(pin)
+    -- the cover came up under the mouse: it takes the hover, then the pin's OnLeave runs
+    fake.enter(cover)
+    fake.leave(pin)
+    assert.equal(1.35, pin.laHolder:GetScale())
+    assert.equal(1, pin.laHolder:GetAlpha())
+    assert.is_true(pin.laGlow:IsShown())
+    -- the mouse leaves the cover: the pin rests
+    fake.leave(cover)
+    assert.equal(1, pin.laHolder:GetScale())
+    assert.equal(0.86, pin.laHolder:GetAlpha())
+    assert.is_false(pin.laGlow:IsShown())
+    -- a plain leave (no cover) rests at once
+    fake.shift = false
+    fake.enter(pin)
+    assert.equal(1.35, pin.laHolder:GetScale())
+    fake.leave(pin)
+    assert.equal(1, pin.laHolder:GetScale())
+    assert.same({}, env.errors)
+  end)
+
+  it("a hover works out the pin's mark name once", function()
+    local ns, env, fake, _, wm, Mark = open()
+    local pin = pinOf(wm, 4763)
+    local markable = ui.spy(Mark, "markable")
+    fake.shift = true
+    fake.enter(pin)
+    assert.equal(1, markable.n)
+    assert.is_truthy(Mark.covering(pin))
+    assert.equal(1, shiftLines(fake))
     assert.same({}, env.errors)
   end)
 

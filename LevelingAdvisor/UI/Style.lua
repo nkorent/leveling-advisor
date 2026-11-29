@@ -18,8 +18,24 @@ Style.GOLD = { 1.0, 0.82, 0.0 }
 Style.REASON = { 0.56, 0.89, 0.56 }
 Style.LEATHER = { 0.23, 0.15, 0.07 }
 
--- Difficulty colour names (Engine/Difficulty.lua) -> RGB: the map pins' table.
-Style.DIFFICULTY = ns.MapPins.COLORS
+-- Difficulty colour names (Engine/Difficulty.lua) -> RGB, like the quest log: the book's
+-- levels and the map pins' tooltip lines.
+Style.DIFFICULTY = {
+  grey = { 0.5, 0.5, 0.5 },
+  green = { 0.25, 0.75, 0.25 },
+  yellow = { 1.0, 0.82, 0.0 },
+  orange = { 1.0, 0.5, 0.25 },
+  red = { 1.0, 0.1, 0.1 },
+}
+
+-- The RGB of a difficulty colour name; yellow for an unknown one.
+function Style.difficulty(name)
+  return Style.DIFFICULTY[name] or Style.DIFFICULTY.yellow
+end
+
+-- The separator between the parts of a line built in code ("Level 18 · 62%"). Text that
+-- is one translated string keeps its own.
+Style.SEP = " \194\183 "
 
 Style.WIDTH = 860
 Style.HEIGHT = 620
@@ -81,6 +97,109 @@ function Style.money(copper)
 end
 
 ---------------------------------------------------------------------------
+-- Text size (Settings fontScale). Our text draws with the addon's own font objects, one
+-- per Blizzard font, made on first use. Each inherits from its Blizzard font by reference
+-- (SetFontObject), so it follows the font, its colour and shadow (and a font addon's
+-- changes); only its height is its own, and only at a size other than 1. A new size sets
+-- that height, which re-sizes every font string drawn with the font and leaves each
+-- string's own colour and shadow alone; then the book and the task box lay their text out
+-- again (Style.onFontScale). The Blizzard fonts never change.
+---------------------------------------------------------------------------
+local fonts = {} -- Blizzard font name -> { font = ours, base = the Blizzard font }, or false
+local fontListeners = {}
+
+-- The text size: 1 without the setting.
+function Style.fontScale()
+  local S = ns.Settings
+  return tonumber(type(S) == "table" and call(S.number, "fontScale")) or 1
+end
+
+-- A fixed height or offset that holds text (n px at size 1) at the text size, rounded:
+-- n itself at 1.
+function Style.fit(n)
+  return math.floor(n * Style.fontScale() + 0.5)
+end
+
+-- The height of Blizzard font `base`, or nil.
+local function baseHeight(base)
+  local h = tonumber(call(base.GetFontHeight, base))
+  if h then return h end
+  return tonumber((select(2, call(base.GetFont, base))))
+end
+
+-- Gives f.font its height for the text size: at 1 it inherits the Blizzard font afresh,
+-- so it is that font exactly; otherwise its height is the Blizzard height times the size.
+local function sizeFont(f)
+  local font, base = f.font, f.base
+  local scale = Style.fontScale()
+  local height = baseHeight(base)
+  if scale == 1 then
+    font:SetFontObject(base)
+    -- a client that keeps the height set before: the Blizzard height, explicitly
+    local own = tonumber(call(font.GetFontHeight, font))
+    if height and own and math.abs(own - height) > 0.001 then
+      call(font.SetFontHeight, font, height)
+    end
+    return
+  end
+  if height and type(font.SetFontHeight) == "function" then
+    font:SetFontHeight(height * scale)
+  else
+    local file, size, flags = base:GetFont()
+    font:SetFont(file, size * scale, flags or "")
+  end
+end
+
+-- Our font object for Blizzard font `name` (made once, inheriting from it), or the name
+-- itself when the client has no such font or cannot make one: then the text keeps the
+-- Blizzard font and its size.
+function Style.font(name)
+  local f = fonts[name]
+  if f == nil then
+    f = false
+    local base = type(name) == "string" and _G[name] or nil
+    if type(base) == "table" and type(CreateFont) == "function" then
+      local ok, font = pcall(CreateFont, "LevelingAdvisorFont" .. name)
+      if ok and type(font) == "table" and pcall(font.SetFontObject, font, base) then
+        local entry = { font = font, base = base }
+        if pcall(sizeFont, entry) and call(font.GetFont, font) ~= nil then f = entry end
+      end
+    end
+    fonts[name] = f
+  end
+  return f and f.font or name
+end
+
+-- fs draws with our font object for Blizzard font `name` (Style.font), when there is one.
+function Style.useFont(fs, name)
+  local own = Style.font(name)
+  if own ~= name then fs:SetFontObject(own) end
+end
+
+-- fn() runs after a new text size re-sized the fonts.
+function Style.onFontScale(fn)
+  fontListeners[#fontListeners + 1] = fn
+end
+
+-- Sizes every font object of ours for the text size, then runs the onFontScale listeners.
+local function applyFontScale()
+  for _, f in pairs(fonts) do
+    if f then ns.Util.safe(sizeFont, f) end
+  end
+  for _, fn in ipairs(fontListeners) do ns.Util.safe(fn) end
+end
+
+if type(ns.Settings) == "table" and type(ns.Settings.onChange) == "function" then
+  ns.Settings.onChange(function(key)
+    if key == "fontScale" then applyFontScale() end
+  end)
+end
+-- Fonts made at load (the task box's) were sized before the saved size was read.
+if type(ns.Init) == "table" and type(ns.Init.onReady) == "function" then
+  ns.Init.onReady(applyFontScale)
+end
+
+---------------------------------------------------------------------------
 -- Widget helpers.
 ---------------------------------------------------------------------------
 -- Dark text (relative luminance under 0.5) is ink for the parchment.
@@ -121,11 +240,13 @@ function Style.setTextColor(fs, r, g, b)
   end
 end
 
--- A left-justified FontString (default QuestFont), in `color` when given.
+-- A left-justified FontString (default QuestFont) at the text size, in `color` when
+-- given. fs.laFont is the Blizzard font's name.
 function Style.text(parent, font, color)
   font = font or "QuestFont"
   local fs = parent:CreateFontString(nil, "ARTWORK", font)
   fs.laFont = font
+  Style.useFont(fs, font)
   fs:SetJustifyH("LEFT")
   if color then Style.setTextColor(fs, color[1], color[2], color[3]) end
   return fs
@@ -206,4 +327,31 @@ function Style.pinButton(parent, onClick)
   end)
   b:SetScript("OnLeave", function() if type(GameTooltip) == "table" then GameTooltip:Hide() end end)
   return b
+end
+
+---------------------------------------------------------------------------
+-- Hover glue of the map pins (UI/MapPins.lua, which loads before this file and looks
+-- these up when used), the mini map markers and the task box.
+---------------------------------------------------------------------------
+-- Hides GameTooltip when `owner` (not nil) owns it: a tooltip another frame has taken stays.
+function Style.hideTooltipOf(owner)
+  local method = ns.Util.method
+  if owner ~= nil and method(GameTooltip, "GetOwner") == owner then method(GameTooltip, "Hide") end
+end
+
+-- Shift+click marking (UI/Mark.lua), looked up when used: some specs load the map files
+-- without it. nil without it.
+function Style.markApi()
+  local M = ns.UI.Mark
+  if type(M) == "table" and type(M.shiftEnter) == "function" then return M end
+  return nil
+end
+
+-- The mouse left a markable region (a map pin, a mini map marker, or the cover over one):
+-- the tooltip `owner` holds goes, and Mark forgets the region, whose cover goes unless the
+-- mouse moved onto it (Mark.shiftLeave).
+function Style.leaveMarkable(region, owner)
+  Style.hideTooltipOf(owner)
+  local M = Style.markApi()
+  if M then M.shiftLeave(region) end
 end

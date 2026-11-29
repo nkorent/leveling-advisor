@@ -20,15 +20,40 @@ cd "$ROOT"
 
 command -v zip >/dev/null 2>&1 || { echo "error: zip not found" >&2; exit 1; }
 
-# The output dir, made and resolved first (before any work, and long before
-# anything in it is deleted). The stage dir (DIST/LevelingAdvisor) is emptied
-# below, so a DIST that would make it the repo or the addon source, or a DIST
-# inside the addon source, is refused. A missing addon dir fails the syntax check.
-DIST="${LA_DIST_DIR:-$ROOT/dist}"
-mkdir -p "$DIST"
-DIST="$(cd "$DIST" && pwd)"
+# The absolute path of $2 (relative to the repo root) without making it, with no "." or
+# ".." left in it, read left to right: each part that is an existing dir is entered and
+# the path is what `pwd $1` prints there ("" logical, -P without symlinks); a missing part
+# is added as it is, and ".." drops the last part. So an existing dir after a missing one
+# and a ".." (a/missing/../link) is still entered, symlink and all.
+resolve_path() {
+  local flag="$1" rest="$2" part out=""
+  case "$rest" in /*) ;; *) rest="$ROOT/$rest" ;; esac
+  while [ -n "$rest" ]; do
+    part="${rest%%/*}"
+    if [ "$part" = "$rest" ]; then rest=""; else rest="${rest#*/}"; fi
+    case "$part" in
+      ""|.) ;;
+      ..) out="$(dirname "${out:-/}")"; out="${out%/}" ;;
+      *)
+        if [ -d "$out/$part" ]; then
+          out="$(cd "$out/$part" && pwd $flag)"; out="${out%/}"
+        else
+          out="$out/$part"
+        fi ;;
+    esac
+  done
+  printf '%s\n' "${out:-/}"
+}
+
+# The output dir, resolved first (before any work, and long before anything in it
+# is deleted) and made only once it passes the checks: the stage dir
+# (DIST/LevelingAdvisor) is emptied below, so a DIST that would make it the repo or
+# the addon source, or a DIST inside the addon source, is refused, and a refused
+# DIST is never made. DIST_REAL is DIST itself without symlinks: the very path the
+# build writes to and deletes in. A missing addon dir fails the syntax check.
+DIST="$(resolve_path "" "${LA_DIST_DIR:-$ROOT/dist}")"
 STAGE="$DIST/LevelingAdvisor"
-DIST_REAL="$(cd "$DIST" && pwd -P)"
+DIST_REAL="$(resolve_path -P "$DIST")"
 ROOT_REAL="$(cd "$ROOT" && pwd -P)"
 ADDON_REAL="$(cd "$ADDON" 2>/dev/null && pwd -P)" || ADDON_REAL="$ROOT_REAL/LevelingAdvisor"
 for keep in "$ROOT_REAL" "$ROOT_REAL/LevelingAdvisor" "$ADDON_REAL"; do
@@ -42,6 +67,7 @@ for src in "$ROOT_REAL/LevelingAdvisor" "$ADDON_REAL"; do
     "$src/"*) echo "build: refusing LA_DIST_DIR=$DIST: it is inside the addon source $src" >&2; exit 2 ;;
   esac
 done
+mkdir -p "$DIST"
 
 echo "== syntax check"
 "$ROOT/tools/check-lua-syntax.sh" "$ADDON" || { echo "build: syntax check failed" >&2; exit 1; }

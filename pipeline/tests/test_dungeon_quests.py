@@ -149,7 +149,7 @@ def test_listed_dungeon_quest_gets_key_and_flag(tmp_path):
     from pipeline.tests.test_build import (build, census_fixture, dungeons_fixture, fixture_quest,
                                            fixture_questie, load_data, oq, thundris, zones_fixture)
     oog = {4763: fixture_quest(4763), 501: oq(501, quest_level=24, tags=["Alliance"])}   # no Dungeon tag
-    build(oog, {3649: thundris()}, fixture_questie(), {}, tmp_path / "Data", tmp_path / "r.json",
+    build(oog, {3649: thundris()}, tmp_path / "Data", tmp_path / "r.json", questie=fixture_questie(),
           provisional=False, census=census_fixture(), zones=zones_fixture(), dungeons=dungeons_fixture(),
           built="2026-11-25")
     q = load_data(tmp_path / "Data").quests[501]
@@ -199,3 +199,49 @@ def test_write_quests_toml_quotes_odd_keys_makes_the_dir_and_leaves_no_temp_file
     assert tomllib.loads(path.read_text(encoding="utf-8"))["dungeons"] == {"SM LIB": {"quests": [2, 3]},
                                                                          "DEAD": {"quests": [7]}}
     assert sorted(p.name for p in path.parent.iterdir()) == ["dungeons.quests.generated.toml"]
+
+
+def test_crawl_dungeons_max_limits_the_pages(tmp_path):
+    list_html = ('<a href="/realms/forever/dungeon/the-stockade/">s</a>'
+                 '<a href="/realms/forever/dungeon/blackfathom-deeps/">b</a>')
+    pages = {B + "dungeons/": list_html,
+             B + "dungeon/the-stockade/": fx("dungeon-the-stockade.html"),
+             B + "dungeon/blackfathom-deeps/": fx("dungeon-blackfathom-deeps.html")}
+    urls = []
+
+    def http_get(url, headers):
+        urls.append(url)
+        return 200, pages[url]
+
+    f = PoliteFetcher(tmp_path / "raw", RobotsRules(), http_get, sleep=lambda s: None)
+    res = crawl_dungeons(f, tmp_path / "out", log=lambda *a: None, max_dungeons=1)
+    assert res["dungeons"] == 1
+    assert urls == [B + "dungeons/", B + "dungeon/the-stockade/"]
+
+
+def _dq_args(tmp_path):
+    oog, cur = tmp_path / "oog", tmp_path / "cur"
+    (oog / "dungeons").mkdir(parents=True)
+    cur.mkdir()
+    return oog, cur, ["dungeon-quests", "--oog", str(oog), "--curated", str(cur),
+                      "--report", str(tmp_path / "report.json")]
+
+
+def test_dungeon_quests_bad_input_exits_2(tmp_path, capsys):
+    import pipeline.__main__ as cli
+    oog, cur, args = _dq_args(tmp_path)
+    good = {"name": "The Stockade", "slug": "the-stockade", "quest_ids": [386]}
+    (oog / "dungeons" / "a.json").write_text(json.dumps(good), encoding="utf-8")
+    (cur / "dungeons.generated.toml").write_text("[dungeons.x]\nname = 'x'\n", encoding="utf-8")
+    assert cli.main(args) == 0
+    for name, text in (("bad.json", "{not json"), ("list.json", "[1, 2]"),
+                       ("noname.json", json.dumps({"quest_ids": []})),
+                       ("noids.json", json.dumps({"name": "X"}))):
+        (oog / "dungeons" / name).write_text(text, encoding="utf-8")
+        assert cli.main(args) == 2, name
+        err = capsys.readouterr().err
+        assert "dungeon-quests:" in err and name in err
+        (oog / "dungeons" / name).unlink()
+    (cur / "dungeons.generated.toml").write_text("not = toml = at all", encoding="utf-8")
+    assert cli.main(args) == 2
+    assert "dungeons.generated.toml" in capsys.readouterr().err

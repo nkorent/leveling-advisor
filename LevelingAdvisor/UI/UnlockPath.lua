@@ -11,7 +11,9 @@ local L, Locale = ns.L, ns.Locale
 -- Rows, group labels and connector lines are pooled; render hides what a path does not use.
 
 local W = 360 -- the detail page's width (UI/QuestDetail.lua)
-local ROW_H, LABEL_H, FOLD_H = 36, 16, 26
+-- Row, group label and fold heights and the sub line's offset, px at text size 1: each
+-- grows with the text (Style.fit).
+local ROW_H, LABEL_H, FOLD_H, SUB_Y = 36, 16, 26, 20
 local DOT, INDENT = 22, 18
 local LEVEL_X, NAME_X = 31, 70 -- from the row's left edge
 local LINE_X = 10 -- the connector runs under the centre of an unindented dot
@@ -104,7 +106,7 @@ local function subText(s, step, q, first)
     local xp = ns.XP.estimate(q, s.state.level, s.state.recordedXP)
     if xp > 0 then parts[#parts + 1] = Locale.format("~%s XP", Style.number(xp)) end
   end
-  return table.concat(parts, " · ")
+  return table.concat(parts, Style.SEP)
 end
 
 local function groupLabel(g)
@@ -186,7 +188,7 @@ local function newRow(s)
   r.tag:SetPoint("LEFT", r.name, "RIGHT", 6, 0)
   r.tag:SetText(L["START HERE"])
   r.sub = Style.text(r, "GameFontNormalSmall", Style.INK_SOFT)
-  r.sub:SetPoint("TOPLEFT", r, "TOPLEFT", NAME_X, -20)
+  r.sub:SetPoint("TOPLEFT", r, "TOPLEFT", NAME_X, -SUB_Y)
   r.sub:SetWordWrap(false)
   r.pin = Style.pinButton(r, nil)
   r.pin:SetPoint("RIGHT", r, "RIGHT", -2, 0)
@@ -194,7 +196,7 @@ local function newRow(s)
 end
 
 local function setLevel(r, level, color)
-  local c = Style.DIFFICULTY[color] or Style.DIFFICULTY.yellow
+  local c = Style.difficulty(color)
   r.level:SetText(level and tostring(level) or "?")
   Style.setTextColor(r.level, c[1], c[2], c[3])
 end
@@ -262,7 +264,7 @@ local function thisRow(s, r, path, quest)
   r.name:SetText(quest.title or (q and q.name and QuestInfo.questName(q.id, q.name)) or L["Unknown quest"])
   Style.setTextColor(r.name, Style.INK[1], Style.INK[2], Style.INK[3])
   local place = where(s.db, q and q.giver)
-  r.sub:SetText(L["This quest"] .. (place and (" · " .. place) or ""))
+  r.sub:SetText(L["This quest"] .. (place and (Style.SEP .. place) or ""))
   r.bg:Hide()
   r.tag:Hide()
   r.pin:Hide()
@@ -274,12 +276,19 @@ end
 ---------------------------------------------------------------------------
 -- Layout.
 ---------------------------------------------------------------------------
+-- A row at the text size: the dot and the level box stay centred, the sub line goes
+-- under a taller name.
 local function placeRow(s, y, ix)
   s.nRows = s.nRows + 1
   local r = pooled(s.rows, s.nRows, function() return newRow(s) end)
+  local h = Style.fit(ROW_H)
   r:ClearAllPoints()
   r:SetPoint("TOPLEFT", s.frame, "TOPLEFT", ix, -y)
-  r:SetSize(W - ix, ROW_H)
+  r:SetSize(W - ix, h)
+  r.dot:SetPoint("TOPLEFT", r, "TOPLEFT", 0, -(h - DOT) / 2)
+  r.levelBox:SetPoint("TOPLEFT", r, "TOPLEFT", LEVEL_X, -(h - 18) / 2)
+  r.level:SetPoint("TOPLEFT", r, "TOPLEFT", LEVEL_X, -(h - 18) / 2)
+  r.sub:SetPoint("TOPLEFT", r, "TOPLEFT", NAME_X, -Style.fit(SUB_Y))
   r:Show()
   return r
 end
@@ -314,10 +323,11 @@ local function label(s, y, group)
   l:ClearAllPoints()
   l:SetPoint("TOPLEFT", s.frame, "TOPLEFT", LEVEL_X, -(y + 3))
   l.mark:ClearAllPoints()
-  l.mark:SetPoint("CENTER", s.frame, "TOPLEFT", LINE_X + 1, -(y + LABEL_H / 2))
+  local h = Style.fit(LABEL_H)
+  l.mark:SetPoint("CENTER", s.frame, "TOPLEFT", LINE_X + 1, -(y + h / 2))
   l:Show()
   l.mark:Show()
-  return y + LABEL_H
+  return y + h
 end
 
 local function hideAll(s)
@@ -332,19 +342,20 @@ end
 local function header(s, path)
   local total, done = path.total or #path.steps, path.done or 0
   local line1 = Locale.plural(total, "%d quests before this one")
-  if done > 0 then line1 = line1 .. " · " .. Locale.plural(done, "%d done") end
+  if done > 0 then line1 = line1 .. Style.SEP .. Locale.plural(done, "%d done") end
   s.summary:SetText(line1)
   local two = (path.xp or 0) > 0 and (path.remaining or 0) > 0
   s.summary2:SetText(two and Locale.format("~%s XP on the way", Style.number(path.xp)) or "")
   s.summary2:SetShown(two)
   -- a second summary line pushes the heading's rule down
+  s.summary2:SetPoint("TOPRIGHT", s.frame, "TOPRIGHT", 0, -Style.fit(17))
   local rule = s.heading.rule
   if two then
-    rule:SetPoint("TOPLEFT", s.frame, "TOPLEFT", 0, -31)
+    rule:SetPoint("TOPLEFT", s.frame, "TOPLEFT", 0, -Style.fit(31))
   else
     rule:SetPoint("TOPLEFT", s.heading, "BOTTOMLEFT", 0, -3)
   end
-  local y = two and 38 or 28
+  local y = Style.fit(two and 38 or 28)
   s.blockedLine:SetShown(path.blocked == true)
   if path.blocked then
     s.blockedLine:ClearAllPoints()
@@ -352,6 +363,13 @@ local function header(s, path)
     y = y + math.max(s.blockedLine:GetStringHeight() or 0, 12) + 6
   end
   return y
+end
+
+-- Show all's hit box: its label's width (at least 40 px) and a line's height, measured
+-- again on each render so it follows the text size.
+local SHOW_ALL_H = 16
+local function sizeShowAll(b)
+  b:SetSize(math.max(b.laLabel:GetStringWidth() or 0, 40), Style.fit(SHOW_ALL_H))
 end
 
 local function newFold(s)
@@ -367,7 +385,8 @@ local function newFold(s)
   fs:SetPoint("LEFT", b, "LEFT", 0, 0)
   b:SetFontString(fs)
   b:SetText(L["Show all"])
-  b:SetSize(math.max(fs:GetStringWidth() or 0, 40), 16)
+  b.laLabel = fs
+  sizeShowAll(b)
   b:SetPoint("LEFT", f.text, "RIGHT", 6, 0)
   b:SetScript("OnEnter", function() Style.setTextColor(fs, Style.INK[1], Style.INK[2], Style.INK[3]) end)
   b:SetScript("OnLeave", function() Style.setTextColor(fs, LINK[1], LINK[2], LINK[3]) end)
@@ -415,12 +434,16 @@ function UnlockPath.new(parent)
     for i, step in ipairs(path.steps) do
       if fold and step.status == "done" then
         if not self.fold:IsShown() then -- the first done step's place holds them all
+          local h = Style.fit(FOLD_H)
           self.fold:ClearAllPoints()
           self.fold:SetPoint("TOPLEFT", self.frame, "TOPLEFT", 0, -y)
+          self.fold:SetSize(W, h)
+          self.fold.dot:SetPoint("TOPLEFT", self.fold, "TOPLEFT", 0, -(h - DOT) / 2)
           self.fold.text:SetText(Locale.plural(folded, "%d earlier steps done"))
+          sizeShowAll(self.showAll)
           self.fold:Show()
-          connect(self, y + FOLD_H / 2, true)
-          y = y + FOLD_H
+          connect(self, y + h / 2, true)
+          y = y + h
         end
       else
         local g = step.group
@@ -429,13 +452,13 @@ function UnlockPath.new(parent)
         group = key
         local ix = g and INDENT or 0
         stepRow(self, placeRow(self, y, ix), ix, step, i, path)
-        connect(self, y + ROW_H / 2, step.status == "done")
-        y = y + ROW_H
+        connect(self, y + Style.fit(ROW_H) / 2, step.status == "done")
+        y = y + Style.fit(ROW_H)
       end
     end
     thisRow(self, placeRow(self, y, 0), path, quest)
-    connect(self, y + ROW_H / 2, false)
-    return y + ROW_H
+    connect(self, y + Style.fit(ROW_H) / 2, false)
+    return y + Style.fit(ROW_H)
   end
 
   -- Show all: the done steps unfold; the page learns the new height through onResize.

@@ -2,18 +2,14 @@ local _, ns = ...; ns.UI = ns.UI or {}; ns.UI.RouteView = ns.UI.RouteView or {}
 local UI = ns.UI
 local RouteView = UI.RouteView
 local Style, QuestDetail, Model, List, QuestInfo = UI.Style, UI.QuestDetail, UI.Model, UI.List, UI.QuestInfo
-local call, method = ns.Util.call, ns.Util.method
+local method = ns.Util.method
 local L, Locale = ns.L, ns.Locale
 
 -- The zone page: the route on the left, the quest detail on the right.
 local view = {}
 
 local function zoneName(mapID, ctx)
-  local z = ctx and ctx.db and mapID and method(ctx.db, "zone", mapID)
-  if type(z) == "table" and z.name then return QuestInfo.zoneName(ctx.db, mapID) end
-  local info = type(C_Map) == "table" and mapID and call(C_Map.GetMapInfo, mapID)
-  if type(info) == "table" and info.name then return info.name end
-  return L["Zone"]
+  return ns.Util.mapName(ctx and ctx.db, mapID, L["Zone"])
 end
 
 function RouteView.title(v, ctx)
@@ -26,17 +22,20 @@ local CHECK = "Interface\\Buttons\\UI-CheckBox-Check"
 local WHITE = "Interface\\Buttons\\WHITE8X8"
 local RED, GREEN = { 0.62, 0.12, 0.09 }, { 0.24, 0.35, 0.12 }
 local NO_PLAN = L["Your route is worked out after combat."]
-local LINE_H, HEAD_H, SUB_H, DISC_SIZE = 18, 30, 18, 26
+-- A step's title row, quest lines and sub line, px at text size 1 (Style.fit): Model's, which
+-- works out a step element's height (Model.stepHeight).
+local LINE_H, HEAD_H, SUB_H, DISC_SIZE = Model.STEP_LINE_H, Model.STEP_HEAD_H, Model.STEP_SUB_H, 26
 
--- Height of a step element with n quest lines.
-function RouteView.stepHeight(step)
-  return HEAD_H + LINE_H * #step.quests + SUB_H
+-- Quest line i's size and place under the step's title, at the text size.
+local function placeLine(p, line, i)
+  local h = Style.fit(LINE_H)
+  line:SetSize(W - 40 - DISC_SIZE - 8, h)
+  line:SetPoint("TOPLEFT", p.root, "TOPLEFT", DISC_SIZE + 8, -(Style.fit(HEAD_H) + (i - 1) * h))
 end
 
 local function newLine(p, i, handlers)
   local line = CreateFrame("Button", nil, p.root)
-  line:SetSize(W - 40 - DISC_SIZE - 8, LINE_H)
-  line:SetPoint("TOPLEFT", p.root, "TOPLEFT", DISC_SIZE + 8, -(HEAD_H + (i - 1) * LINE_H))
+  placeLine(p, line, i)
   line.bg = line:CreateTexture(nil, "BACKGROUND")
   line.bg:SetAllPoints(line)
   line.bg:SetColorTexture(Style.GOLD[1], Style.GOLD[2], Style.GOLD[3], 0.18)
@@ -54,7 +53,7 @@ local function newLine(p, i, handlers)
   line:SetScript("OnClick", function(self, button)
     if UI.Menu.handleClick(self, self.questID, button) then return end
     if button and button ~= "LeftButton" then return end
-    if self.questID and p.handlers.onQuest then p.handlers.onQuest(self.questID) end
+    if self.questID and p.handlers.onQuest then p.handlers.onQuest(self.questID, p.arg) end
   end)
   return line
 end
@@ -84,16 +83,17 @@ local function buildStep(frame)
   p.pin = Style.pinButton(root, nil)
   p.pin:SetPoint("TOPRIGHT", root, "TOPRIGHT", -4, -2)
   p.pin:SetScript("OnClick", function()
-    if p.step and p.handlers.onPin then p.handlers.onPin(p.step) end
+    if p.step and p.handlers.onPin then p.handlers.onPin(p.step, p.arg) end
   end)
   return p
 end
 
 -- Renders one step element into a pooled row frame. handlers =
--- { onQuest = fn(questID), onPin = fn(step) }. Also used for dungeon pickups.
-function RouteView.stepElement(frame, step, handlers)
+-- { onQuest = fn(questID, arg), onPin = fn(step, arg) }, shared by the rows of a list (no
+-- closures per render); `arg` (optional) is passed to them. Also used for dungeon pickups.
+function RouteView.stepElement(frame, step, handlers, arg)
   local p = List.part(frame, "step", buildStep)
-  p.step, p.handlers = step, handlers or {}
+  p.step, p.handlers, p.arg = step, handlers or {}, arg
   frame:SetScript("OnClick", nil)
   local ring, disc = Style.GOLD, Style.LEATHER
   if step.done then
@@ -114,6 +114,7 @@ function RouteView.stepElement(frame, step, handlers)
       p.lines[i] = line
     end
     line.questID = q.questID
+    placeLine(p, line, i)
     local m = QuestInfo.marker(q.state)
     Style.setTexture(line.marker, m.atlas, m.atlas and QuestInfo.MARKER_FILES[m.atlas] or m.file, m.desaturated)
     line.text:SetText(q.name .. " — " .. q.what)
@@ -124,20 +125,25 @@ function RouteView.stepElement(frame, step, handlers)
   end
   for i = #step.quests + 1, #p.lines do p.lines[i]:Hide() end
   p.sub:ClearAllPoints()
-  p.sub:SetPoint("TOPLEFT", frame, "TOPLEFT", DISC_SIZE + 8, -(HEAD_H + LINE_H * #step.quests + 2))
+  p.sub:SetPoint("TOPLEFT", frame, "TOPLEFT", DISC_SIZE + 8, -(Style.fit(HEAD_H) + Style.fit(LINE_H) * #step.quests + 2))
   p.sub:SetText(step.sub or "")
   return p
 end
 
+-- A step's pin: Show on Map for its place, with the step's actions as the waypoint's task (the
+-- zone page's and "Your route"'s, UI/MainView.lua).
+function RouteView.showStep(step)
+  UI.Nav.showPlace(step.place, step.title, "pickup", { actions = step.actions })
+end
+
+-- The zone page's step handlers: a quest line selects its quest, the pin shows the step.
+local ZONE_STEP = {
+  onQuest = function(id) UI.select(id) end,
+  onPin = RouteView.showStep,
+}
+
 local function initRow(frame, e)
-  if e.kind == "step" then
-    RouteView.stepElement(frame, e.step, {
-      onQuest = function(id) UI.select(id) end,
-      onPin = function(step)
-        UI.Nav.showPlace(step.place, step.title, "pickup", { actions = step.actions })
-      end,
-    })
-  end
+  if e.kind == "step" then RouteView.stepElement(frame, e.step, ZONE_STEP) end
 end
 
 local function build(leftParent, rightParent)
@@ -225,7 +231,7 @@ local function update(v, ctx)
     if route then
       local elements = {}
       for i, step in ipairs(route.steps) do
-        elements[i] = { kind = "step", step = step, height = RouteView.stepHeight(step) }
+        elements[i] = { kind = "step", step = step, height = Model.stepHeight(step) }
       end
       view.list:set(elements, "zone:" .. tostring(v.mapID))
     end
@@ -249,6 +255,8 @@ UI.registerView("zone", { build = build, update = update, title = RouteView.titl
 local dv = {}
 RouteView.dungeonParts = dv -- the dungeon page widgets (specs)
 local NOT_RECOMMENDED = L["This dungeon is not recommended right now."]
+-- The left page's tops: the "Before You Go" header, and the steps below it and the progress.
+local HEADER_TOP, LIST_TOP = -34, -84
 
 local function currentDungeon(v, ctx)
   local d = ctx and ctx.rec and ctx.rec.dungeon
@@ -264,14 +272,18 @@ local function dungeonTitle(v, ctx)
   return type(rec) == "table" and rec.name or L["Dungeon"]
 end
 
+-- The dungeon page's step handlers: a quest line selects its quest, the pin shows the
+-- pickup or the entrance.
+local DUNGEON_STEP = {
+  onQuest = function(id) UI.select(id) end,
+  onPin = function(step)
+    UI.Nav.showPlace(step.place, step.title, step.entrance and "entrance" or "pickup")
+  end,
+}
+
 local function dungeonRow(frame, e)
   if e.kind == "step" then
-    RouteView.stepElement(frame, e.step, {
-      onQuest = function(id) UI.select(id) end,
-      onPin = function(step)
-        UI.Nav.showPlace(step.place, step.title, step.entrance and "entrance" or "pickup")
-      end,
-    })
+    RouteView.stepElement(frame, e.step, DUNGEON_STEP)
   elseif e.kind == "quest" then
     local cur = UI.current()
     UI.QuestRow.render(frame, e.row, {
@@ -279,7 +291,7 @@ local function dungeonRow(frame, e)
       chain = true,
       -- a quest this character cannot act on says why ("Horde only", ...)
       sub = QuestInfo.statusText(e.row),
-      onClick = function(row) UI.select(row.questID) end,
+      onClick = UI.QuestRow.selectRow,
     })
   end
 end
@@ -297,6 +309,7 @@ local function buildDungeon(leftParent, rightParent)
   left:SetAllPoints(leftParent)
   local right = CreateFrame("Frame", nil, rightParent)
   right:SetAllPoints(rightParent)
+  dv.left = left
 
   dv.back = Style.button(left, L["Back"], 80)
   dv.back:SetPoint("TOPLEFT", left, "TOPLEFT", 0, 0)
@@ -306,14 +319,14 @@ local function buildDungeon(leftParent, rightParent)
   dv.notRecommended:SetWidth(W)
   dv.notRecommended:SetText(NOT_RECOMMENDED)
   dv.header = Style.text(left, "QuestTitleFont", Style.INK)
-  dv.header:SetPoint("TOPLEFT", left, "TOPLEFT", 0, -34)
+  dv.header:SetPoint("TOPLEFT", left, "TOPLEFT", 0, HEADER_TOP)
   dv.header:SetWidth(W)
   dv.header:SetWordWrap(false)
   dv.progress = Style.text(left, "QuestFont", Style.INK_SOFT)
   dv.progress:SetPoint("TOPLEFT", left, "TOPLEFT", 0, -62)
   dv.list = List.new(left, dungeonRow)
   if dv.list then
-    dv.list.box:SetPoint("TOPLEFT", left, "TOPLEFT", 0, -84)
+    dv.list.box:SetPoint("TOPLEFT", left, "TOPLEFT", 0, LIST_TOP)
     dv.list.box:SetPoint("BOTTOMRIGHT", left, "BOTTOMRIGHT", -20, 0)
     dv.list.bar:SetPoint("TOPLEFT", dv.list.box, "TOPRIGHT", 4, 0)
     dv.list.bar:SetPoint("BOTTOMLEFT", dv.list.box, "BOTTOMRIGHT", 4, 0)
@@ -338,7 +351,9 @@ local function buildDungeon(leftParent, rightParent)
   dv.entrance = Style.text(dv.info, "QuestFont", Style.INK)
   dv.entrance:SetPoint("TOPLEFT", dv.entranceHeading, "BOTTOMLEFT", 0, -10)
   dv.entrance:SetWidth(W - 34)
-  dv.pin = Style.pinButton(dv.info, nil)
+  -- the entrance of the dungeon shown last (updateDungeon sets dv.place and dv.placeLabel)
+  local function showEntrance() UI.Nav.showPlace(dv.place, dv.placeLabel, "entrance") end
+  dv.pin = Style.pinButton(dv.info, showEntrance)
   dv.pin:SetPoint("LEFT", dv.entrance, "RIGHT", 4, 0)
   dv.questsHeading = Style.heading(dv.info, L["Quests"])
   dv.questsHeading:SetPoint("TOPLEFT", dv.entrance, "BOTTOMLEFT", 0, -12)
@@ -346,6 +361,7 @@ local function buildDungeon(leftParent, rightParent)
   listBox(dv.questList, dv.info, dv.questsHeading, -10, 32, -20)
   dv.mapButton = Style.button(dv.info, L["Show Entrance on Map"], 180)
   dv.mapButton:SetPoint("BOTTOMLEFT", dv.info, "BOTTOMLEFT", 0, 0)
+  dv.mapButton:SetScript("OnClick", showEntrance)
 
   -- right page, a quest selected
   dv.detailBox = CreateFrame("Frame", nil, right)
@@ -371,21 +387,23 @@ local function updateDungeon(v, ctx)
   if not d then return end
 
   local m = Model.dungeon(d, ctx.state, ctx.db)
-  dv.header:SetText(m.header)
-  dv.header:SetShown(true)
-  dv.progress:SetText(m.progress)
-  dv.progress:SetShown(true)
+  -- no pickups: no "Before You Go" header and progress; the steps move up into their place
+  local beforeYouGo = m.header ~= nil
+  dv.header:SetText(m.header or "")
+  dv.header:SetShown(beforeYouGo)
+  dv.progress:SetText(m.progress or "")
+  dv.progress:SetShown(beforeYouGo)
   if dv.list then
+    dv.list.box:SetPoint("TOPLEFT", dv.left, "TOPLEFT", 0, beforeYouGo and LIST_TOP or HEADER_TOP)
     local elements = {}
     for i, step in ipairs(m.steps) do
-      elements[i] = { kind = "step", step = step, height = RouteView.stepHeight(step) }
+      elements[i] = { kind = "step", step = step, height = Model.stepHeight(step) }
     end
     dv.list.box:SetShown(true); dv.list.bar:SetShown(true)
     dv.list:set(elements, "dungeon:" .. tostring(v.key))
   end
 
-  local place, label = m.info.place, Locale.format("%s entrance", m.title)
-  local function showEntrance() UI.Nav.showPlace(place, label, "entrance") end
+  local place = m.info.place
   if v.questID then
     dv.detailBox:SetShown(true)
     dv.backToDungeon:SetText(Locale.format("Back to %s", m.title))
@@ -397,8 +415,7 @@ local function updateDungeon(v, ctx)
   dv.meta:SetText(m.info.meta)
   dv.why:SetText(m.info.why or "")
   dv.entrance:SetText(m.info.entrance)
-  dv.pin:SetScript("OnClick", showEntrance)
-  dv.mapButton:SetScript("OnClick", showEntrance)
+  dv.place, dv.placeLabel = place, Locale.format("%s entrance", m.title)
   dv.pin:SetShown(place ~= nil)
   if place then dv.mapButton:Enable() else dv.mapButton:Disable() end
   if dv.questList then
@@ -406,7 +423,7 @@ local function updateDungeon(v, ctx)
     for _, id in ipairs(m.quests) do
       local row = ctx.db and ctx.state and QuestInfo.row(ctx.db, id, ctx.state)
       if row then
-        rows[#rows + 1] = { kind = "quest", row = row, height = UI.QuestRow.HEIGHT,
+        rows[#rows + 1] = { kind = "quest", row = row, height = UI.QuestRow.height(),
           order = #rows, group = QuestInfo.statusGroup(row) }
       end
     end
