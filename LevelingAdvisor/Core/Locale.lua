@@ -74,6 +74,9 @@ Locale.ENGLISH_PLURALS = {
   },
   ["Needs %d earlier quests"] = { one = "Needs %d earlier quest", other = "Needs %d earlier quests" },
   ["Needs %d earlier quests first."] = { one = "Needs %d earlier quest first.", other = "Needs %d earlier quests first." },
+  ["Turn-in journey: %d stops, about %d min."] = {
+    one = "Turn-in journey: %d stop, about %d min.", other = "Turn-in journey: %d stops, about %d min.",
+  },
 }
 
 local translations = {}

@@ -28,12 +28,13 @@ end
 
 def read_census_json(path: Path) -> dict:
     """data/census/maps.json (written by `python -m pipeline census`) ->
-    {"maps": {uiMapID (int): map}, "areas": ..., "here": [...]}. ValueError when the file is
-    missing, not JSON, or not shaped like a census export."""
+    {"maps": {uiMapID (int): map}, "areas": {AreaTable ID (int): name}, "here": [...]}. ValueError
+    when the file is missing, not JSON, or not shaped like a census export."""
     try:
         raw = json.loads(Path(path).read_text(encoding="utf-8"))
         maps = {int(k): v for k, v in (raw.get("maps") or {}).items()}
-        return {"maps": maps, "areas": raw.get("areas") or {}, "here": list(raw.get("here") or [])}
+        areas = {int(k): v for k, v in (raw.get("areas") or {}).items()}
+        return {"maps": maps, "areas": areas, "here": list(raw.get("here") or [])}
     except (OSError, ValueError, AttributeError, TypeError) as e:
         raise ValueError(f"unreadable census {path}: {e}") from e
 

@@ -729,6 +729,15 @@ function MapPins.task()
   return nil
 end
 
+-- Where task() is: our waypoint's spot ({ mapID, x, y }, 0-100; read only) while task() is our
+-- waypoint's task, also after the game cleared it on arrival; nil for a tracked quest's task
+-- (no spot of ours) or no task.
+function MapPins.taskPlace()
+  local task = MapPins.task()
+  if task ~= nil and task == ourTask then return ours end
+  return nil
+end
+
 -- fn() is called after every successful setWaypoint and after releaseOurs.
 function MapPins.onWaypoint(fn)
   if type(fn) == "function" then listeners[#listeners + 1] = fn end

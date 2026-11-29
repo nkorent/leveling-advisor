@@ -180,7 +180,9 @@ function Advisor.questDropped(db, questID, state)
   return dropped(db, questID, state, 0)
 end
 
+-- Worked out once per result (its state and record do not change), kept on the result.
 local function planKey(last)
+  if last.planKey then return last.planKey end
   local state, rec = last.state or {}, last.rec or {}
   local settings = state.settings or {}
   -- the ignored set itself: ignoring one quest and unignoring another changes the plan
@@ -189,8 +191,9 @@ local function planKey(last)
     if on then ignored[#ignored + 1] = tostring(id) end
   end
   table.sort(ignored)
-  return table.concat({ tostring(state.level), tostring(settings.elite), tostring(settings.dungeons),
+  last.planKey = table.concat({ tostring(state.level), tostring(settings.elite), tostring(settings.dungeons),
     table.concat(ignored, ","), rec.dungeon and rec.dungeon.key or "-" }, "|")
+  return last.planKey
 end
 
 -- open: some action is neither done nor dropped. dropped: some open-looking

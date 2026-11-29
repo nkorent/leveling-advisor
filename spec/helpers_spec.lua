@@ -81,4 +81,60 @@ describe("spec helpers", function()
     end
     assert.are_not.same(sa, sc)
   end)
+
+  it("haveData() is true only when every file of DATA_FILES exists; loadData(ns) runs them into ns", function()
+    local present = true
+    for _, f in ipairs(E.DATA_FILES) do
+      if not E.exists("LevelingAdvisor/Data/" .. f .. ".lua") then present = false end
+    end
+    assert.equals(present, E.haveData())
+    if present then
+      local ns = E.load()
+      assert.equals(ns, E.loadData(ns))
+      assert.is_table(ns.Data)
+      assert.is_table(ns.Data.quests)
+    end
+  end)
+end)
+
+describe("spec helpers for the UI specs", function()
+  local ui = require("spec.helpers.ui")
+
+  it("g18() adds to the log and to the completed quests of S18 without touching the next call", function()
+    local s = ui.g18({ [9201] = { complete = false } }, { [7003] = true })
+    assert.same({ complete = false }, s.log[966])
+    assert.same({ complete = false }, s.log[9201])
+    assert.is_true(s.completed[4730] and s.completed[5061] and s.completed[7003])
+    local again = ui.g18()
+    assert.is_nil(again.log[9201])
+    assert.is_nil(again.completed[7003])
+  end)
+
+  it("withDone() completes the ids in the log and overrides state fields", function()
+    local s = ui.withDone(ui.FOUR, { mapID = 9999 })
+    for _, id in ipairs(ui.FOUR) do assert.is_true(s.log[id].complete) end
+    assert.is_true(s.completed[4762])
+    assert.equal(9999, s.mapID)
+    assert.same({}, ui.withDone({}).log)
+  end)
+
+  it("vector() reads back with GetXY()", function()
+    assert.same({ 0.25, 0.5 }, { ui.vector(0.25, 0.5):GetXY() })
+  end)
+
+  it("said() looks for a substring and saidExactly() for a whole line", function()
+    local out = { "Turn-in journey: 3 stops", "Usage: /advisor [x]" }
+    assert.is_true(ui.said(out, "3 stops"))
+    assert.is_true(ui.said(out, "[x]")) -- plain text, not a pattern
+    assert.is_false(ui.said(out, "4 stops"))
+    assert.is_true(ui.saidExactly(out, "Turn-in journey: 3 stops"))
+    assert.is_false(ui.saidExactly(out, "3 stops"))
+  end)
+
+  it("labels() and button() read the menu the fake opened", function()
+    local fake = { menu = { buttons = { { label = "A" }, { label = "B" } } } }
+    assert.same({ "A", "B" }, ui.labels(fake))
+    assert.equal(fake.menu.buttons[2], ui.button(fake, "B"))
+    assert.is_nil(ui.button(fake, "C"))
+  end)
 end)

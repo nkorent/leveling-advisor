@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import shutil
 import sys
 import tempfile
@@ -37,7 +38,7 @@ from collections import Counter, defaultdict
 from datetime import date
 from pathlib import Path
 
-from pipeline.adjacency import adjacency_gaps
+from pipeline.adjacency import adjacency_gaps, dry_landmasses, landmasses
 from pipeline.common import write_json_atomic
 from pipeline.census import read_census_json
 from pipeline.curated import (GENERATED_SOURCES, load_dungeons_with_problems, load_generated_links,
@@ -53,6 +54,7 @@ COORD_TOLERANCE = 5.0     # map units (0-100); a census `here` record farther th
 QUESTIEDB_SOURCE = "QuestieDB {tag} Forever (GPL-3.0)"
 OPENMAP_SOURCE = "OpenMap {tag} (MIT)"
 CENSUS_SOURCE = "in-game census (map sizes and rects)"
+CLIENT_TABLES_SOURCE = "Blizzard client tables via wago.tools (build {build})"
 PROVISIONAL_WARNING_NO_LINKS = ("provisional build: no census and no curated zones; live-zone filter off, zones "
                                 "generated from quest givers (no yards, rects or travel links), no continents, "
                                 "no dungeons")
@@ -144,6 +146,27 @@ def resolve_levels(map_id: int, zone: dict | None, quest_levels: dict[int, tuple
     elif given:
         source = f"toml+{source}"
     return lo, hi, source
+
+
+def landmass_report(zones: dict[int, dict]) -> list[dict]:
+    """The landmasses for report.json: [{landmass, continent, zones (ascending), [areas], [swim]}], by
+    landmass. areas: "uiMapID name" of the zone areas that are the landmass; swim: false when no
+    swim reaches or leaves it."""
+    out: dict[int, dict] = {}
+
+    def entry(landmass, z, swim):
+        e = out.setdefault(landmass, {"landmass": landmass, "continent": z.get("continent"), "zones": []})
+        if swim is False:
+            e["swim"] = False
+        return e
+
+    for map_id in sorted(zones):
+        z = zones[map_id]
+        if z.get("landmass") is not None:
+            entry(z["landmass"], z, z.get("swim"))["zones"].append(map_id)
+        for a in z.get("areas") or []:
+            entry(a["landmass"], z, a.get("swim")).setdefault("areas", []).append(f"{map_id} {a['name']}")
+    return [out[k] for k in sorted(out)]
 
 
 # Zones that are not leveling zones (Contract A zone ``kind``).
@@ -309,6 +332,12 @@ def _openmap_used(zones: dict, dungeons: dict, levels_source: dict, links_report
     return any("openmap" in str(r.get("source", "")).lower() for r in rows if isinstance(r, dict))
 
 
+def _client_table_builds(zones: dict) -> list[str]:
+    """The client builds named by zones.toml links whose source is wago.tools' DB2 export."""
+    sources = (str(l.get("source", "")) for z in zones.values() for l in z.get("links") or [])
+    return sorted({m.group(1) for s in sources if (m := re.search(r"wago\.tools\b.*\bbuild ([0-9.]+)", s))})
+
+
 def build(oog_quests: dict[int, dict], oog_npcs: dict[int, dict], out_dir: Path, report_path: Path, *,
           provisional: bool, questie: dict[int, dict] | None = None, questie_npcs: dict[int, dict] | None = None,
           census: dict | None = None, zones: dict | None = None, dungeons: dict | None = None,
@@ -401,6 +430,16 @@ def build(oog_quests: dict[int, dict], oog_npcs: dict[int, dict], out_dir: Path,
         for map_id, z in zones.items():
             lo, hi, levels_source[int(map_id)] = resolve_levels(int(map_id), z, levels, map_levels)
             out_zones[int(map_id)] = {**z, "min_level": lo, "max_level": hi}
+        lands = landmasses(out_zones)
+        for map_id, z in out_zones.items():
+            z["landmass"] = lands.get(map_id)
+        # swim: whether a swim reaches or leaves the zone's landmass; an area is a landmass of its
+        # own, named by its AreaTable ID
+        dry = dry_landmasses(out_zones)
+        for z in out_zones.values():
+            z["swim"] = z["landmass"] not in dry
+            if z.get("areas"):
+                z["areas"] = [{**a, "landmass": a["area"], "swim": a["area"] not in dry} for a in z["areas"]]
         continents = census.get("maps") or {}
         out_dungeons = dungeons
         listed_by: dict[int, list[str]] = {}
@@ -429,6 +468,7 @@ def build(oog_quests: dict[int, dict], oog_npcs: dict[int, dict], out_dir: Path,
     zones_report = {"count": len(out_zones), "source": "provisional (quest givers)" if provisional else "curated"}
     if not provisional:
         zones_report["adjacency_gaps"] = len(gaps)
+        zones_report["landmasses"] = landmass_report(out_zones)
     zones_report["levels_source"] = ({m: z["levels_source"] for m, z in sorted(out_zones.items())}
                                      if provisional else dict(sorted(levels_source.items())))
     if provisional and links_report:
@@ -441,6 +481,7 @@ def build(oog_quests: dict[int, dict], oog_npcs: dict[int, dict], out_dir: Path,
         sources.append(OPENMAP_SOURCE.format(tag=OPENMAP_COMMIT[:7]))
     if not provisional:
         sources.append(CENSUS_SOURCE)
+    sources += [CLIENT_TABLES_SOURCE.format(build=b) for b in _client_table_builds(out_zones)]
     if recorder and "recorder" not in without:
         sources.append("recorder")
     meta = {"built": built or date.today().isoformat(), "gameData": _game_data(oog_quests), "sources": sources,

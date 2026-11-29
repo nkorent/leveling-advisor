@@ -90,4 +90,6 @@ The tag column names the GlobalStrings `BaseTag`. "no Blizzard term" means Globa
 | Boat, zeppelin, portal | barco, zepelín, portal | | | no Blizzard term | natural Spanish |
 | Quest chain | Cadena (de misiones) | | | no Blizzard term (`QUEST_CLASSIFICATION_QUESTLINE` is "Trama"/"Historia", a different idea) | "Chain %d/%d" → "Cadena %d/%d" |
 | Leveling | Subida de nivel | Subida de nivel | Subir de nivel | `CLUB_FINDER_FOCUS_SOCIAL_LEVELING` | "leveling book" → "libro de subida de nivel" |
+| the Leveling Advisor section (0.7.0, next to the quest tracker) | sección Leveling Advisor | = | = | no Blizzard term | The addon's name stays English. |
+| the compass (0.7.0, the on-screen arrow to the guide's waypoint) | brújula (la brújula) | = | = | no Blizzard term | "Show the compass" → "Mostrar la brújula". |
 | the advisor (the addon) | el asesor | | | no Blizzard term | "advisor's data" → "datos del asesor" |

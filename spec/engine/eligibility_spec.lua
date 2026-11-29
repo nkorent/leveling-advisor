@@ -11,6 +11,11 @@ describe("Eligibility", function()
 
   local function check(id, state) return E.check(db, db:quest(id), state or S18) end
 
+  it("levelWindow: a quest is in reach above the grey level and up to 4 levels above the player", function()
+    assert.same({ 12, 22 }, { E.levelWindow(S18) })
+    assert.same({ 15, 22 }, { E.levelWindow(H.with(S18, { greyAtOrBelow = 15 })) })
+  end)
+
   it("a completed quest (965) is not offered again: completed", function()
     local s, r = check(965); assert.is_nil(s); assert.equals("completed", r)
   end)
@@ -254,14 +259,9 @@ t[7203] = {"Too Far", 1, nil, nil, 10, 25, 1, 1439, 0, nil, {1, 3649, 1439, 37.4
 end)
 
 -- Final review C1 on the committed data: QuestieDB availability gates reach the engine.
-local function exists(p)
-  local f = io.open(p, "r")
-  if f then f:close() end
-  return f ~= nil
-end
 local QUESTS = "LevelingAdvisor/Data/Quests.lua"
 
-;(exists(QUESTS) and describe or pending)("Eligibility on the real data (QuestieDB gates)", function()
+;(H.exists(QUESTS) and describe or pending)("Eligibility on the real data (QuestieDB gates)", function()
   local ns, db
   setup(function()
     ns = H.load()

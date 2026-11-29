@@ -82,6 +82,24 @@ describe("Candidates level fit", function()
     assert.equals("grey", cand(db, s, 1081).fit)
   end)
 
+  -- Memory and time: a compute decodes only the quests it can offer.
+  it("decodes only the quests in reach and the ones in the log", function()
+    local d = H.dbWith(ns, function(data)
+      data.quests[991][6] = 40  -- far above the player
+      data.quests[1081][6] = 9  -- grey
+    end)
+    local seen = {}
+    local quest = d.quest
+    d.quest = function(self, id) seen[id] = true; return quest(self, id) end
+    ns.Candidates.build(d, S18)
+    assert.is_true(seen[966])
+    assert.is_nil(seen[991]); assert.is_nil(seen[1081])
+    seen = {}
+    local c = ns.Candidates.build(d, with(S18, { log = { [991] = { complete = true } } }))
+    assert.is_true(seen[991])
+    assert.equals("complete", H.candidateFor(c, 991).status)
+  end)
+
   describe("recommendable", function()
     local R
     before_each(function() R = ns.Candidates.recommendable end)

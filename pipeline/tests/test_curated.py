@@ -64,6 +64,15 @@ def test_tram_and_link_faction_accepted(tmp_path):
     assert load_zones(zones_file(tmp_path), CENSUS)[1439]["links"][0]["faction"] is None
 
 
+def test_curated_link_names_its_own_source_else_curated(tmp_path):
+    z = load_zones(zones_file(tmp_path, faction='source = "wago.tools DB2 AreaTrigger 1"'), CENSUS)
+    assert z[1439]["links"][0]["source"] == "wago.tools DB2 AreaTrigger 1"
+    assert load_zones(zones_file(tmp_path), CENSUS)[1439]["links"][0]["source"] == "curated"
+    for bad in ('source = ""', "source = 3"):
+        with pytest.raises(ValueError, match="source"):
+            load_zones(zones_file(tmp_path, faction=bad), CENSUS)
+
+
 def test_unknown_faction_rejected(tmp_path):
     with pytest.raises(ValueError, match="faction"):
         load_zones(zones_file(tmp_path, faction='faction = "Contested"'), CENSUS)
@@ -164,3 +173,58 @@ def test_curated_zone_kind_validated(tmp_path):
         p.write_text(ZONE.format(extra=f"kind = {bad}\n"))
         with pytest.raises(ValueError, match="kind"):
             load_zones(p, CENSUS)
+
+
+def test_curated_landmass_loaded_and_validated(tmp_path):
+    p = tmp_path / "zones.toml"
+    p.write_text(ZONE.format(extra="landmass = 1439\n"))
+    z = load_zones(p, CENSUS)
+    assert z[1439]["landmass"] == 1439
+    assert "landmass" not in z[1440]
+    for bad in ('landmass = "isle"', "landmass = 1.5", "landmass = true"):
+        p.write_text(ZONE.format(extra=bad + "\n"))
+        with pytest.raises(ValueError, match=r"zone 1439.*landmass"):
+            load_zones(p, CENSUS)
+
+
+AREA = """
+[[zones.1439.areas]]
+area = {area}
+rect = {rect}
+"""
+
+
+def test_curated_swim_and_areas_loaded_and_validated(tmp_path):
+    """Teldrassil's shape: the zone's landmass takes no swim, and an area is a landmass of its own."""
+    p = tmp_path / "zones.toml"
+    p.write_text(ZONE.format(extra="swim = false\n" + AREA.format(area=331, rect="[10, 20.5, 30, 100]")))
+    z = load_zones(p, CENSUS)
+    assert z[1439]["swim"] is False and "swim" not in z[1440]
+    assert z[1439]["areas"] == [{"area": 331, "name": "Ashenvale", "rect": [10, 20.5, 30, 100]}]
+    assert "areas" not in z[1440]
+    assert load_zones(p, None)[1439]["areas"][0]["name"] is None      # no census: no name, no check
+    for extra, census, match in [
+        ('swim = "no"\n', CENSUS, r"zone 1439.*swim"),
+        ("areas = 5\n", CENSUS, r"zone 1439.*areas must be a list"),
+        (AREA.format(area=999, rect="[1, 2, 3, 4]"), CENSUS, r"area 999 is not in the census areas"),
+        (AREA.format(area=1440, rect="[1, 2, 3, 4]"), None, r"area 1440 is a zone's uiMapID"),
+        (AREA.format(area='"Ashenvale"', rect="[1, 2, 3, 4]"), CENSUS, r"area must be an integer"),
+        (AREA.format(area=331, rect="[1, 2, 3]"), CENSUS, r"rect must be \[left, right, top, bottom\]"),
+        (AREA.format(area=331, rect="[2, 1, 3, 4]"), CENSUS, r"left < right"),
+        (AREA.format(area=331, rect="[1, 2, 4, 4]"), CENSUS, r"top < bottom"),
+        (AREA.format(area=331, rect="[1, 2, 3, 101]"), CENSUS, r"outside 0-100"),
+        (AREA.format(area=331, rect="[1, 2, 3, 4]") + 'name = "Shore"\n', CENSUS, r"an area is \{area, rect\}"),
+    ]:
+        p.write_text(ZONE.format(extra=extra))
+        with pytest.raises(ValueError, match=match):
+            load_zones(p, census)
+
+
+def test_census_rect_and_its_continent_kept_for_a_zone_curated_without_one(tmp_path):
+    """Riverglades: no continent in zones.toml; the census rect and the continent it lies on stay
+    for placing OpenMap's points."""
+    p = tmp_path / "z.toml"
+    p.write_text(ZONE.format(extra="").replace("continent = 1414\n", "", 1))
+    z = load_zones(p, CENSUS)
+    assert z[1439]["continent"] is None
+    assert z[1439]["rect"] == [0.3, 0.4, 0.1, 0.3] and z[1439]["rect_continent"] == 1414

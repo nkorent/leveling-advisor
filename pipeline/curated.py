@@ -2,9 +2,10 @@
 
 Generated reference data (`python -m pipeline poi`: links.generated.toml, dungeons.generated.toml)
 is merged in under the hand-maintained files, which always win. Every loaded link and dungeon
-keeps a `source`: "curated" for hand-maintained rows, the generated row's own source string
-("openmap") otherwise. `without` removes the generated rows that a removed source contributed
-to; curated rows are never removed.
+keeps a `source`: the generated row's own source string ("openmap"); for a hand-maintained row,
+"curated", or the zones.toml link's own `source =` when it names where the row came from.
+`without` removes the generated rows that a removed source contributed to; curated rows are
+never removed.
 """
 from __future__ import annotations
 
@@ -79,6 +80,26 @@ def _drop_generated(z: dict, where: str) -> set[tuple[int, str]]:
     return out
 
 
+def _area(area: dict, where: str, census: dict | None) -> dict:
+    """zones.toml `[[zones.N.areas]]`: {area (an AreaTable ID: a census area when the census is
+    given), rect [left, right, top, bottom] in the zone's 0-100} -> {area, name (the census's, else
+    None), rect}."""
+    if not isinstance(area, dict) or set(area) != {"area", "rect"}:
+        raise ValueError(f"{where}: an area is {{area, rect}}, got {area!r}")
+    _int(area["area"], where, "area")
+    names = (census or {}).get("areas")
+    if names is not None and area["area"] not in names:
+        raise ValueError(f"{where}: area {area['area']} is not in the census areas")
+    rect = area["rect"]
+    if not isinstance(rect, list) or len(rect) != 4:
+        raise ValueError(f"{where}: rect must be [left, right, top, bottom], got {rect!r}")
+    for v in rect:
+        _coord(v, where)
+    if not (rect[0] < rect[1] and rect[2] < rect[3]):
+        raise ValueError(f"{where}: rect {rect!r} needs left < right and top < bottom")
+    return {"area": area["area"], "name": (names or {}).get(area["area"]), "rect": list(rect)}
+
+
 def _link(link: dict, where: str) -> dict:
     for field in ("to", "kind", "x", "y", "label"):
         if field not in link:
@@ -89,8 +110,11 @@ def _link(link: dict, where: str) -> dict:
         _one_of(link["faction"], LINK_FACTIONS, where, "faction")
     _coord(link["x"], where)
     _coord(link["y"], where)
+    source = link.get("source", CURATED_SOURCE)
+    if not isinstance(source, str) or not source.strip():
+        raise ValueError(f"{where}: source must be a non-empty string, got {source!r}")
     return {"to": int(link["to"]), "kind": link["kind"], "x": link["x"], "y": link["y"],
-            "label": link["label"], "faction": link.get("faction"), "source": CURATED_SOURCE}
+            "label": link["label"], "faction": link.get("faction"), "source": source}
 
 
 def _generated(source, table: str):
@@ -129,7 +153,17 @@ def load_generated_links(generated_links, without=frozenset()) -> tuple[list[tup
 
 
 def load_zones(path: Path, census: dict | None, generated_links=None, without=frozenset()) -> dict[int, dict]:
-    """{uiMapID: {name, continent (None when omitted), faction, live, complete, [min_level, max_level], yards, rect, links}}.
+    """{uiMapID: {name, continent (None when omitted), faction, live, complete, [min_level, max_level], [kind],
+    [landmass], [swim], [areas], yards, rect, rect_continent, links}}.
+
+    landmass (optional, an int: a uiMapID naming the landmass) wins over the one the rects give
+    (adjacency.landmasses). swim (optional, a bool): false when no swim reaches or leaves the
+    zone's landmass (adjacency.dry_landmasses). areas (optional): [{area, name, rect}], parts of
+    the zone that are landmasses of their own, each named by its AreaTable ID (`area`, never a
+    zone's uiMapID), rect [left, right, top, bottom] in the zone's 0-100. yards, rect and
+    rect_continent (the continent the rect lies on) are the census's: a zone curated without a
+    continent (Riverglades) keeps its rect for placing OpenMap's points (pipeline poi), and the
+    addon gets neither (emit).
 
     Link: {to, kind, x, y, label, faction, source}. generated_links: rows {from, to, kind, x, y,
     label, [faction], source} (or the path of links.generated.toml); see load_zones_with_problems.
@@ -169,13 +203,22 @@ def load_zones_with_problems(path: Path, census: dict | None, generated_links=No
         _one_of(z["faction"], ZONE_FACTIONS, where, "faction")
         if "kind" in z:
             _one_of(z["kind"], ZONE_KINDS, where, "kind")
+        if "landmass" in z:
+            _int(z["landmass"], where, "landmass")
+        if "swim" in z and not isinstance(z["swim"], bool):
+            raise ValueError(f"{where}: swim must be true or false, got {z['swim']!r}")
         cmap = (census or {}).get("maps", {}).get(map_id) or {}
         out = {"name": z["name"], "continent": z.get("continent"), "faction": z["faction"],
                "live": z["live"], "complete": z["complete"],
-               "yards": cmap.get("yards"), "rect": cmap.get("rect"), "links": []}
-        for lvl in ("min_level", "max_level", "kind"):
+               "yards": cmap.get("yards"), "rect": cmap.get("rect"), "rect_continent": cmap.get("continent"),
+               "links": []}
+        for lvl in ("min_level", "max_level", "kind", "landmass", "swim"):
             if lvl in z:
                 out[lvl] = z[lvl]
+        if "areas" in z:
+            if not isinstance(z["areas"], list):
+                raise ValueError(f"{where}: areas must be a list of [[zones.{map_id}.areas]] tables")
+            out["areas"] = [_area(a, f"{where} area", census) for a in z["areas"]]
         for link in z.get("links") or []:
             out["links"].append(_link(link, f"{where} link to {link.get('to')}"))
         drops[map_id] = _drop_generated(z, where)
@@ -184,6 +227,9 @@ def load_zones_with_problems(path: Path, census: dict | None, generated_links=No
         for link in z["links"]:
             if link["to"] not in zones:
                 raise ValueError(f"zone {map_id}: link target {link['to']} is not a zone in {path}")
+        for a in z.get("areas", []):
+            if a["area"] in zones:   # it names the area's landmass: a zone's would join that zone's
+                raise ValueError(f"zone {map_id} area: area {a['area']} is a zone's uiMapID in {path}")
 
     problems = []
     curated = {map_id: {(l["to"], l["kind"]) for l in z["links"]} for map_id, z in zones.items()}

@@ -104,7 +104,8 @@ when you edit a string.
 | Unlock Path | Chemin de déblocage | |
 | leveling book (main window) | Livre de progression | |
 | bookmark tab | Onglet marque-page | "Onglet" comes from `NARRATION_OBJECT_TAB`. |
-| waypoint box | Encadré du point de passage | |
+| the Leveling Advisor section (0.7.0, next to the quest tracker; was the waypoint box) | section Leveling Advisor | The addon's name stays English. |
+| the compass (0.7.0, the on-screen arrow to the guide's waypoint) | boussole (la boussole) | No Blizzard term. "Show the compass" → "Afficher la boussole". |
 | minimap button | Bouton de la minicarte | |
 | map pins (the addon's) | Repères | From Blizzard's "repère cartographique". |
 | recorder | Enregistrements / enregistrer | |

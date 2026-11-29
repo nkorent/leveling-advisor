@@ -3,47 +3,26 @@
 -- player removes or replaces its waypoint, and "Resume guide" continues it.
 local ui = require("spec.helpers.ui")
 
+local vector, said = ui.vector, ui.said
+
 -- The fixture's Darkshore (1439) plan for G18, S18 with Beached Sea Creature (4730)
 -- turned in and Aquatic Form (5061) done: step 1 picks up The Blackwood Corrupted
 -- (4763) at 37.4, 40.1; step 2 picks up Either Way (7003) at 40, 40; step 3 is
 -- 4763's objectives at 52.5, 33.4. (In S18 itself the route weighs 4730's turn-in
--- and 5061's pickup above the lone pickup at the player's feet, 0.6.1 Task 13.)
-local LOG18 = { [966] = { complete = false } }
-
-local function withLog(extra, completed)
-  local log = {}
-  for k, v in pairs(LOG18) do log[k] = v end
-  for k, v in pairs(extra or {}) do log[k] = v end
-  local done = { [4762] = true, [965] = true, [4730] = true, [5061] = true }
-  for k, v in pairs(completed or {}) do done[k] = v end
-  return ui.with("S18", { log = log, completed = done })
-end
-
-local G18 = withLog()
+-- and 5061's pickup above the lone pickup at the player's feet, 0.6.1 Task 13.) This state is
+-- ui.g18.
+local G18 = ui.g18()
 
 -- 4763 picked up: step 1 is done, step 2 is next.
-local function took4763() return withLog({ [4763] = { complete = false } }) end
+local function took4763() return ui.g18({ [4763] = { complete = false } }) end
 -- ... and Either Way done: step 3 is next.
-local function did7003() return withLog({ [4763] = { complete = false } }, { [7003] = true }) end
-
-local function vector(x, y)
-  local v = { x = x, y = y }
-  function v:GetXY() return self.x, self.y end
-  return v
-end
+local function did7003() return ui.g18({ [4763] = { complete = false } }, { [7003] = true }) end
 
 local function at(wp, mapID, x, y)
   assert.is_table(wp)
   assert.equal(mapID, wp.uiMapID)
   assert.near(x, wp.x, 1e-9)
   assert.near(y, wp.y, 1e-9)
-end
-
-local function said(out, text)
-  for _, line in ipairs(out) do
-    if line:find(text, 1, true) then return true end
-  end
-  return false
 end
 
 describe("Guide", function()
@@ -72,6 +51,38 @@ describe("Guide", function()
       fake.setState(did7003())
       local t = Guide.target()
       assert.same({ 1439, 52.5, 33.4, 4763, "objective" }, { t.mapID, t.x, t.y, t.questID, t.kind })
+    end)
+
+    -- 0.7.0 Task 5: a running Turn-in journey (UI/Journey.lua) takes precedence over the route.
+    it("is the Turn-in journey's step while it runs, and the route's once it stops", function()
+      load({ state = ui.g18({ [966] = { complete = true } }) })
+      local route = Guide.target()
+      assert.same({ 4763, "pickup" }, { route.questID, route.kind })
+      assert.is_true((ns.UI.Journey.start()))
+      assert.same({ mapID = 1439, x = 55, y = 24.9, questID = 966, kind = "turnin", label = "The Tower of Althalaxx",
+        actions = { { 966, "turnin" } } }, Guide.target())
+      assert.same(Guide.target(), ns.UI.Journey.target())
+      at(fake.waypoints[#fake.waypoints], 1439, 0.55, 0.249)
+      assert.matches("^Guide: on — next: The Tower of Althalaxx %(turn in%), Darkshore", Guide.describe())
+      ns.UI.Journey.stop("user")
+      assert.same(route, Guide.target())
+      fake.flush()
+      at(fake.waypoints[#fake.waypoints], 1439, 0.374, 0.401)
+      assert.same({}, env.errors)
+    end)
+
+    it("a journey's travel step: kind travel, its ride, no quest; /advisor guide names it", function()
+      load({ state = ui.g18({ [1081] = { complete = true } }) })
+      assert.is_true((ns.UI.Journey.start()))
+      local t = Guide.target()
+      assert.same({ mapID = 1439, x = 32, y = 44, kind = "travel", label = "Take the boat to Loch Modan",
+        travel = { kind = "boat", to = 1432, label = "Loch Modan" } }, t)
+      assert.is_nil(t.questID)
+      at(fake.waypoints[#fake.waypoints], 1439, 0.32, 0.44)
+      assert.equal("Guide: on — next: Take the boat to Loch Modan (Turn-in journey), Darkshore (32.0, 44.0).",
+        Guide.describe())
+      assert.is_truthy(Guide.debugLine():find("nil travel 1439 32.0,44.0", 1, true))
+      assert.same({}, env.errors)
     end)
 
     it("is nil without a result or without a recommended zone", function()
@@ -797,25 +808,25 @@ describe("Guide", function()
     -- Review I1: the target's key holds the objective index, and the waypoint's task lists
     -- every open action of the step, so the box shows what is left there.
     it("two objectives at one point: after objective 1 the task is objective 2's and the box stays", function()
-      load({ patch = patchSame, state = withLog({ [9206] = { complete = false } }) })
+      load({ patch = patchSame, state = ui.g18({ [9206] = { complete = false } }) })
       assert.same({ { 9206, "objective", 1 }, { 9206, "objective", 2 } }, ns.MapPins.task().actions)
       assert.equal(1, ns.MapPins.task().objectiveIndex)
       fake.setLog(9206, { complete = false, objectives = {
         { text = "Thistle Boar slain: 8/8", type = "monster", finished = true, numFulfilled = 8, numRequired = 8 },
         { text = "Grell slain: 0/6", type = "monster", finished = false, numFulfilled = 0, numRequired = 6 } } })
-      fake.setState(withLog({ [9206] = { complete = false, objectives = FIRST } }))
+      fake.setState(ui.g18({ [9206] = { complete = false, objectives = FIRST } }))
       local t = Guide.target()
       assert.same({ 9206, "objective", 2, 35, 43 }, { t.questID, t.kind, t.objectiveIndex, t.x, t.y })
       assert.same({ { 9206, "objective", 2 } }, ns.MapPins.task().actions)
       assert.equal(2, ns.MapPins.task().objectiveIndex)
-      ns.UI.TaskBox.refresh()
+      ns.UI.Section.refresh()
       fake.flush()
-      assert.is_true(ns.UI.TaskBox.frame:IsShown())
+      assert.is_true(ns.UI.Section.frame:IsShown())
       assert.same({}, env.errors)
     end)
 
     it("an objective target: the box lists the quest's objectives with the live counts, the target's first", function()
-      load({ patch = patch, state = withLog({ [9201] = { complete = false } }) })
+      load({ patch = patch, state = ui.g18({ [9201] = { complete = false } }) })
       fake.setLog(9201, { complete = false, objectives = {
         { text = "Thistle Boar slain: 3/8", type = "monster", finished = false, numFulfilled = 3, numRequired = 8 },
         { text = "Grell slain: 0/6", type = "monster", finished = false, numFulfilled = 0, numRequired = 6 } } })
@@ -827,18 +838,18 @@ describe("Guide", function()
       fake.setLog(9201, { complete = false, objectives = {
         { text = "Thistle Boar slain: 8/8", type = "monster", finished = true, numFulfilled = 8, numRequired = 8 },
         { text = "Grell slain: 0/6", type = "monster", finished = false, numFulfilled = 0, numRequired = 6 } } })
-      fake.setState(withLog({ [9201] = { complete = false, objectives = FIRST } }))
+      fake.setState(ui.g18({ [9201] = { complete = false, objectives = FIRST } }))
       assert.same({ actions = { { 9201, "objective", 2 } }, objectiveIndex = 2 }, ns.MapPins.task())
       assert.same({ title = "Two Places", lines = {
         { text = "Kill Grell", progress = "0/6", mark = "Grell", markID = 602, done = false } } }, ui.boxModel(ns))
     end)
 
     it("finishing objective 1 moves the guide to objective 2's place, the quest still open", function()
-      load({ patch = patch, state = withLog({ [9201] = { complete = false } }) })
+      load({ patch = patch, state = ui.g18({ [9201] = { complete = false } }) })
       local t = Guide.target()
       assert.same({ 9201, "objective", 1, 35, 43 }, { t.questID, t.kind, t.objectiveIndex, t.x, t.y })
       assert.same({ { 9201, "objective", 1 } }, ns.MapPins.task().actions)
-      fake.setState(withLog({ [9201] = { complete = false, objectives = FIRST } }))
+      fake.setState(ui.g18({ [9201] = { complete = false, objectives = FIRST } }))
       t = Guide.target()
       assert.same({ 9201, "objective", 2, 33, 47 }, { t.questID, t.kind, t.objectiveIndex, t.x, t.y })
       at(fake.waypoints[#fake.waypoints], 1439, 0.33, 0.47)
@@ -846,10 +857,10 @@ describe("Guide", function()
     end)
 
     it("one objective at three points: finishing it skips the other two", function()
-      load({ patch = patch, state = withLog({ [9202] = { complete = false } }) })
+      load({ patch = patch, state = ui.g18({ [9202] = { complete = false } }) })
       local t = Guide.target()
       assert.same({ 9202, "objective", 1 }, { t.questID, t.kind, t.objectiveIndex })
-      fake.setState(withLog({ [9202] = { complete = false, objectives = { [1] = { have = 10, need = 10, finished = true } } } }))
+      fake.setState(ui.g18({ [9202] = { complete = false, objectives = { [1] = { have = 10, need = 10, finished = true } } } }))
       t = Guide.target()
       assert.is_false(t.questID == 9202 and t.kind == "objective")
       local r = ns.UI.Model.route(ns.Advisor.plan(1439), ns.Advisor.last.state, ns.Advisor.db)
@@ -861,7 +872,7 @@ describe("Guide", function()
     end)
 
     it("asks for a result when the live log finishes the target's objective", function()
-      load({ patch = patch, state = withLog({ [9201] = { complete = false } }) })
+      load({ patch = patch, state = ui.g18({ [9201] = { complete = false } }) })
       fake.flush()
       local n = ns.Advisor.computes
       fake.setLog(9201, { complete = false, objectives = {
@@ -905,7 +916,7 @@ describe("Guide", function()
     local function log966(kills) return { [966] = { complete = false, counts = { kills } } } end
     -- The player walked to 966's objectives (56, 26) and killed one there.
     local function walked()
-      local s = withLog()
+      local s = ui.g18()
       s.x, s.y = 56.0, 26.0
       return s
     end
@@ -1082,6 +1093,70 @@ describe("Guide", function()
       assert.equal(n + 1, ns.Advisor.computes) -- only the advisor's own zone request
     end)
 
+    -- 0.6.1 parked N1: a result that is not progress-driven, landing while the read of a burst of
+    -- updates waits (LOG_READ_S), keeps the baseline that read compares against.
+    it("a result landing during the log read's delay still yields the progress ask", function()
+      load()
+      fake.useClock()
+      liveLog(log966(0))
+      update()
+      fake.flush()
+      fake.advance(3)
+      liveLog(log966(1)) -- progress
+      update() -- read a moment later
+      local asks = ui.spy(ns.Advisor, "progressed")
+      ns.Advisor.compute() -- a result not driven by progress lands meanwhile
+      assert.equal(0, asks.n)
+      fake.flush()
+      assert.equal(1, asks.n)
+      -- a progress-driven result takes the log it saw as the baseline: no second ask
+      fake.advance(3)
+      update()
+      fake.flush()
+      assert.equal(1, asks.n)
+      assert.same({}, env.errors)
+    end)
+
+    -- 0.7.0 Task 5: the Turn-in journey moves the waypoint itself; the route's re-plans wait.
+    it("asks nothing for progress while a Turn-in journey runs; its end asks for one", function()
+      load({ state = ui.g18({ [966] = { complete = true } }) })
+      fake.useClock()
+      liveLog(log966(0))
+      update()
+      fake.flush()
+      assert.is_true((ns.UI.Journey.start()))
+      fake.flush()
+      local asks = ui.spy(ns.Advisor, "progressed")
+      fake.advance(3)
+      liveLog(log966(1)); update()
+      ns.Events.dispatch("QUEST_ACCEPTED", 7003)
+      ns.Events.dispatch("ZONE_CHANGED_NEW_AREA")
+      fake.flush()
+      assert.equal(0, asks.n)
+      ns.UI.Journey.stop("user")
+      assert.equal(1, asks.n)
+      assert.is_nil(asks.calls[1][1]) -- nothing kept: the route starts again from here
+      assert.same({}, env.errors)
+    end)
+
+    -- Fix round 1 (review M-1): the guide follows nothing of the route during a journey, so the
+    -- book opened then re-plans "Your route" from where the player stands.
+    it("opening the book while a Turn-in journey runs counts as progress", function()
+      load({ state = ui.g18({ [966] = { complete = true } }) })
+      fake.useClock()
+      fake.flush()
+      assert.is_true((ns.UI.Journey.start()))
+      fake.flush()
+      fake.advance(3)
+      local asks = ui.spy(ns.Advisor, "progressed")
+      ns.UI.open()
+      fake.flush()
+      assert.equal(1, asks.n)
+      -- the journey's step stays the target
+      assert.same({ 966, "turnin" }, { Guide.target().questID, Guide.target().kind })
+      assert.same({}, env.errors)
+    end)
+
     it("the per-target cap still stops a done-check loop", function()
       load()
       fake.useClock()
@@ -1127,7 +1202,7 @@ describe("Guide", function()
       fake.flush()
       local n = ns.Advisor.computes
       local routes = ui.spy(ns.Engine, "route")
-      ns.Adapter.snapshot = function() return withLog({ [7003] = { complete = false } }) end
+      ns.Adapter.snapshot = function() return ui.g18({ [7003] = { complete = false } }) end
       liveLog({ [966] = { complete = false, counts = { 0 } }, [7003] = { complete = false } })
       ns.Events.dispatch("QUEST_ACCEPTED", 7003)
       update()
@@ -1148,7 +1223,7 @@ describe("Guide", function()
       fake.flush()
       local n = ns.Advisor.computes
       -- the log shows the accepted quest only on the update after the event (late)
-      ns.Adapter.snapshot = function() return withLog({ [7003] = { complete = false } }) end
+      ns.Adapter.snapshot = function() return ui.g18({ [7003] = { complete = false } }) end
       ns.Events.dispatch("QUEST_ACCEPTED", 7003)
       liveLog({ [966] = { complete = false, counts = { 0 } }, [7003] = { complete = false } })
       update()
@@ -1239,7 +1314,7 @@ describe("Guide", function()
       load({ patch = function(data)
         data.quests[9201] = rec("Two Places", { { 1439, 35.0, 43.0, 1 }, { 1439, 33.0, 47.0, 2 } },
           { { 1, 601, "Thistle Boar", 8 }, { 1, 602, "Grell", 6 } })
-      end, state = withLog({ [9201] = { complete = false } }) })
+      end, state = ui.g18({ [9201] = { complete = false } }) })
       fake.useClock()
       assert.same({ 9201, 1 }, { Guide.target().questID, Guide.target().objectiveIndex })
       liveLog({ [966] = { complete = false, counts = { 0 } }, [9201] = { complete = false, counts = { 0, 0 } } })
@@ -1247,7 +1322,7 @@ describe("Guide", function()
       fake.flush()
       -- the player moved to 33.8, 45.2: objective 2 (86 yd) scores 7% better than objective 1 (102 yd)
       ns.Adapter.snapshot = function()
-        local s = withLog({ [9201] = { complete = false } })
+        local s = ui.g18({ [9201] = { complete = false } })
         s.x, s.y = 33.8, 45.2
         return s
       end

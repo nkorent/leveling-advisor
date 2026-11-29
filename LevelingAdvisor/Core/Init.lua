@@ -1,6 +1,6 @@
 local addonName, ns = ...
 
-ns.VERSION = "0.6.1"
+ns.VERSION = "0.7.0"
 
 ---------------------------------------------------------------------------
 -- Events: one shared frame, several pcall-protected handlers per event.
@@ -17,15 +17,31 @@ function Events.dispatch(event, ...)
   for i = 1, #list do ns.Util.safe(list[i], ...) end
 end
 
-function Events.on(event, fn)
+local function subscribe(event, fn, register)
   local list = handlers[event]
   if not list then
     list = {}
     handlers[event] = list
     -- An unknown event is skipped, not fatal.
-    pcall(function() frame:RegisterEvent(event) end)
+    pcall(register, event)
   end
   list[#list + 1] = fn
+end
+
+function Events.on(event, fn)
+  subscribe(event, fn, function(e) frame:RegisterEvent(e) end)
+end
+
+-- For an event the client sends for many units (UNIT_SPELLCAST_SUCCEEDED): only `unit`'s
+-- reach Lua. Without RegisterUnitEvent every unit's does, so a handler still checks its unit.
+function Events.onUnit(event, unit, fn)
+  subscribe(event, fn, function(e)
+    if type(frame.RegisterUnitEvent) == "function" then
+      frame:RegisterUnitEvent(e, unit)
+    else
+      frame:RegisterEvent(e)
+    end
+  end)
 end
 
 frame:SetScript("OnEvent", function(_, event, ...) Events.dispatch(event, ...) end)

@@ -66,6 +66,8 @@ def test_read_census_json_keys_are_ints(tmp_path):
     p = tmp_path / "maps.json"
     p.write_text(json.dumps({"maps": {"1414": {"name": "Kalimdor"}}, "here": [{"npc": 1}]}), encoding="utf-8")
     assert read_census_json(p) == {"maps": {1414: {"name": "Kalimdor"}}, "areas": {}, "here": [{"npc": 1}]}
+    p.write_text(json.dumps({"maps": {}, "areas": {"702": "Rut'theran Village"}}), encoding="utf-8")
+    assert read_census_json(p)["areas"] == {702: "Rut'theran Village"}
 
 
 @pytest.mark.parametrize("body", ["[1, 2]", '{"maps": [1]}', "not json"])

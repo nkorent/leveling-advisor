@@ -24,7 +24,7 @@ local RED, GREEN = { 0.62, 0.12, 0.09 }, { 0.24, 0.35, 0.12 }
 local NO_PLAN = L["Your route is worked out after combat."]
 -- A step's title row, quest lines and sub line, px at text size 1 (Style.fit): Model's, which
 -- works out a step element's height (Model.stepHeight).
-local LINE_H, HEAD_H, SUB_H, DISC_SIZE = Model.STEP_LINE_H, Model.STEP_HEAD_H, Model.STEP_SUB_H, 26
+local LINE_H, HEAD_H, DISC_SIZE = Model.STEP_LINE_H, Model.STEP_HEAD_H, 26
 
 -- Quest line i's size and place under the step's title, at the text size.
 local function placeLine(p, line, i)

@@ -12,21 +12,6 @@
 -- the improver's search (its moves or their order) is redesigned on purpose.
 local H = require("spec.helpers.engine")
 
-local DATA = { "Meta", "Zones", "NPCs", "Dungeons", "Quests" }
-
-local function exists(p)
-  local f = io.open(p, "r")
-  if f then f:close() end
-  return f ~= nil
-end
-
-local function haveData()
-  for _, f in ipairs(DATA) do
-    if not exists("LevelingAdvisor/Data/" .. f .. ".lua") then return false end
-  end
-  return true
-end
-
 local function fakeClock(step)
   local t = 0
   return function() t = t + step; return t end
@@ -40,7 +25,7 @@ local MODES = {
   { "fake clock 0.2 ms per read", function() return fakeClock(0.2) end },
 }
 
-;(haveData() and describe or pending)("RouteImprove budget on the shipped data (0.6.1 Task 6)", function()
+;(H.haveData() and describe or pending)("RouteImprove budget on the shipped data (0.6.1 Task 6)", function()
   local ns, db, T, NEW, OLD, states
 
   local function character(faction, raceMask, classFile, classMask, level, mapID, x, y)
@@ -111,9 +96,7 @@ local MODES = {
 
   setup(function()
     ns = H.load()
-    for _, f in ipairs(DATA) do
-      assert(loadfile("LevelingAdvisor/Data/" .. f .. ".lua"))("LevelingAdvisor", ns)
-    end
+    H.loadData(ns)
     db = ns.DB.new(ns.Data)
     T = ns.Tuning
     NEW = ns.RouteImprove.improve

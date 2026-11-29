@@ -99,7 +99,8 @@ settings) use the infinitive, as Blizzard's buttons do ("Quest teilen", "Diesen 
 | Unlock Path | Freischaltungsweg | |
 | leveling book (main window) | Levelbuch | |
 | bookmark tab | Lesezeichen-Reiter | "Reiter" comes from `NARRATION_OBJECT_TAB`. |
-| waypoint box | Wegpunkt-Box | |
+| the Leveling Advisor section (0.7.0, next to the quest tracker; was the waypoint box) | Abschnitt Leveling Advisor | The addon's name stays English. "Hide this section" → "Diesen Abschnitt ausblenden". |
+| the compass (0.7.0, the on-screen arrow to the guide's waypoint) | Kompass (der Kompass) | No Blizzard term. "Show the compass" → "Kompass anzeigen", "Hide the compass" → "Kompass ausblenden". |
 | minimap button | Minikartensymbol | |
 | map pins (the addon's) | Markierungen | |
 | recorder | Aufzeichnungen / aufzeichnen | |

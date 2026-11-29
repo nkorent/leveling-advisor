@@ -301,6 +301,9 @@ def test_census_build_with_fixtures(tmp_path):
     assert (d.minLevel, d.maxLevel) == (19, 23)        # kept 4763 (18) and 501 (24): p10 18.6, p90 23.4
     assert d.links[1].label == "walk south"
     assert data.zones[1440].live is False and data.zones[1440].minLevel is None
+    # Darkshore's rect touches Ashenvale's: one landmass, named by the smaller uiMapID
+    assert (d.landmass, data.zones[1440].landmass) == (1439, 1439)
+    assert report["zones"]["landmasses"] == [{"landmass": 1439, "continent": 1414, "zones": [1439, 1440]}]
     assert sorted(data.continents.keys()) == [1414] and data.continents[1414].name == "Kalimdor"
     bfd = data.dungeons.BFD
     assert lua_values(bfd.entrance) == [1440, 14, 14] and bfd.faction == 3 and bfd.minLevel == 22
@@ -309,6 +312,33 @@ def test_census_build_with_fixtures(tmp_path):
     assert [r["npcID"] for r in report["coord_check"]["pass"]] == [3649]
     assert [r["npcID"] for r in report["coord_check"]["fail"]] == [3649]
     assert report["dungeons"]["quests_not_kept"] == {"BFD": [9999]}
+
+
+def test_census_build_swim_false_covers_the_landmass_and_an_area_is_its_own(tmp_path):
+    """Teldrassil's shape on the fixture: Ashenvale curated `swim = false` makes the landmass it shares
+    with Darkshore dry (both say so); Darkshore's area (AreaTable 148) is a landmass of its own that
+    takes swims."""
+    zones = zones_fixture()
+    zones[1440] = {**zones[1440], "swim": False}
+    zones[1439] = {**zones[1439], "areas": [{"area": 148, "name": "Darkshore", "rect": [30, 40, 90, 100]}]}
+    oog = {4763: fixture_quest(4763), 501: oq(501, quest_level=24, tags=["Alliance", "Dungeon"])}
+    report = build(oog, {3649: thundris()}, tmp_path / "Data", tmp_path / "report.json", questie=fixture_questie(),
+                   provisional=False, census=census_fixture(), zones=zones, dungeons=dungeons_fixture())
+    data = load_data(tmp_path / "Data")
+    d, a = data.zones[1439], data.zones[1440]
+    assert (d.landmass, d.swim, a.landmass, a.swim) == (1439, False, 1439, False)
+    area = d.areas[1]
+    assert (lua_values(area.rect), area.landmass, area.swim) == ([30, 40, 90, 100], 148, None)
+    assert a.areas is None
+    assert report["zones"]["landmasses"] == [
+        {"landmass": 148, "continent": 1414, "zones": [], "areas": ["1439 Darkshore"]},
+        {"landmass": 1439, "continent": 1414, "zones": [1439, 1440], "swim": False}]
+    # without the flag nothing is written
+    build(oog, {3649: thundris()}, tmp_path / "plain" / "Data", tmp_path / "plain" / "r.json",
+          questie=fixture_questie(), provisional=False, census=census_fixture(), zones=zones_fixture(),
+          dungeons=dungeons_fixture())
+    plain = load_data(tmp_path / "plain" / "Data").zones[1439]
+    assert (plain.swim, plain.areas) == (None, None)
 
 
 def test_zone_level_override_beats_computed_levels(tmp_path):
@@ -600,6 +630,20 @@ def test_meta_sources_name_openmap_and_census_only_when_used(tmp_path):
     assert any("census" in v for v in used)
     removed = sources("b", map_levels=None, without=frozenset({"openmap"}))
     assert not any("OpenMap" in v for v in removed) and any("census" in v for v in removed)
+
+
+def test_meta_sources_name_the_client_tables_only_when_a_link_comes_from_them(tmp_path):
+    def sources(name, zones):
+        build({4763: fixture_quest(4763)}, {3649: thundris()}, tmp_path / name, tmp_path / f"{name}.json",
+              questie=fixture_questie(), provisional=False, census=census_fixture(), zones=zones,
+              dungeons=dungeons_fixture(), built="2026-11-25")
+        return lua_values(load_data(tmp_path / name).meta.sources)
+
+    assert not any("wago.tools" in v for v in sources("a", zones_fixture()))
+    zones = zones_fixture()
+    zones[1439]["links"][0]["source"] = ("wago.tools DB2 AreaTrigger 1 + UiMapAssignment "
+                                         "(Blizzard client tables, build 1.60.1.71139)")
+    assert "Blizzard client tables via wago.tools (build 1.60.1.71139)" in sources("b", zones)
 
 
 def test_object_places_get_questiedb_names():

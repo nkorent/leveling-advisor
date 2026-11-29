@@ -333,13 +333,18 @@ describe("text size (fontScale)", function()
     assert.same({}, env.errors)
   end)
 
-  it("fonts made before login (the task box builds at load) take the saved size at login", function()
+  it("the section (built at login) takes the saved size", function()
     local ns, env, fake = load({ db = { settings = { fontScale = 1.25 } } })
-    local caption = fake.text("Leveling Advisor")
-    assert.equal(ns.UI.TaskBox.frame, caption:GetParent())
-    assert.is_true(near(10 * 1.25, caption:GetFontObject():GetFontHeight()))
-    assert.is_true(near(12 * 1.25, ns.UI.TaskBox.frame.title:GetFontObject():GetFontHeight()))
+    local header = fake.text("Leveling Advisor")
+    assert.equal(ns.UI.Section.frame.header, header:GetParent())
+    assert.is_true(near(12 * 1.25, header:GetFontObject():GetFontHeight()))
+    assert.is_true(near(12 * 1.25, ns.UI.Section.frame.title:GetFontObject():GetFontHeight()))
+    -- with the tracker's fonts too
+    local ns2, env2, fake2 = load({ trackerTemplates = true, db = { settings = { fontScale = 1.25 } } })
+    assert.is_true(near(14 * 1.25, fake2.text("Leveling Advisor"):GetFontObject():GetFontHeight()))
+    assert.is_true(near(12 * 1.25, ns2.UI.Section.frame.title:GetFontObject():GetFontHeight()))
     assert.same({}, env.errors)
+    assert.same({}, env2.errors)
   end)
 
   it("without CreateFont the Blizzard font names stay", function()
@@ -392,7 +397,7 @@ describe("text size (fontScale)", function()
     assert.same({}, env.errors)
   end)
 
-  it("a change refreshes the task box, which grows with its text", function()
+  it("a change refreshes the section, which grows with its text", function()
     local KILL = "Marine Tidehunter"
     local ns, env, fake = load({ chardb = { settings = { guide = false } },
       patch = function(data) data.quests[966][26] = { { 1, 3371, KILL, 10 } } end })
@@ -402,10 +407,10 @@ describe("text size (fontScale)", function()
     assert.is_true(ns.MapPins.setWaypoint({ mapID = 1439, x = 56, y = 26, quests = {},
       task = { actions = { { 966, "objective" } } } }, { quiet = true }))
     fake.flush()
-    local box = ns.UI.TaskBox.frame
+    local box = ns.UI.Section.frame
     assert.is_true(box:IsShown())
-    local caption = fake.text("Leveling Advisor")
-    assert.equal(env.LevelingAdvisorFontGameFontNormalSmall, caption:GetFontObject())
+    local header = fake.text("Leveling Advisor")
+    assert.equal(env.LevelingAdvisorFontGameFontNormal, header:GetFontObject())
     local h1 = box:GetHeight()
     ns.Settings.set("fontScale", 1.25)
     fake.flush()
@@ -489,7 +494,7 @@ describe("text size on the quest detail page and the giver ribbon", function()
 end)
 
 -- The defaults change nothing: with the client's font objects (our copies at size 1) every
--- widget the book, the detail page and the task box make has the same text, place, size and
+-- widget the book, the detail page and the section make has the same text, place, size and
 -- look as with the Blizzard font names, and the chat output is the same.
 describe("the default sizes", function()
   local KILL = "Marine Tidehunter"

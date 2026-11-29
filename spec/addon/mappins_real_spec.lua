@@ -1,10 +1,5 @@
 local addon = require("spec.helpers.addon")
-
-local function exists(p)
-  local f = io.open(p, "r")
-  if f then f:close() end
-  return f ~= nil
-end
+local H = require("spec.helpers.engine")
 
 local FILES = {
   "Data/Meta.lua", "Data/Zones.lua", "Data/NPCs.lua", "Data/Dungeons.lua", "Data/Quests.lua",
@@ -16,7 +11,7 @@ local FILES = {
   "Core/Util.lua", "Core/Init.lua", "Core/Settings.lua", "Core/Advisor.lua", "UI/MapPins.lua",
 }
 
-local have = exists("LevelingAdvisor/Data/Quests.lua") and exists("LevelingAdvisor/Data/NPCs.lua")
+local have = H.haveData()
 local maybe = have and describe or pending
 
 local MERGE = 0.5 -- MapPins merges places this close (map units)

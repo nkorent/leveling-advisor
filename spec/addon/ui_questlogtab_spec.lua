@@ -135,6 +135,18 @@ describe("quest log bookmark tab", function()
       assert.is_true(ns.UI.QuestLogTab.clampedLast)
     end)
 
+    it("says the usage, and changes nothing, when either number is malformed", function()
+      local ns, env, fake = withClose()
+      for _, arg in ipairs({ "tab 5 .", "tab . 5", "tab 5 1.2.3", "tab 5", "tab x y" }) do
+        local before = #fake.out
+        ns.Slash.handle(arg)
+        assert.matches("Usage: /advisor tab", fake.out[#fake.out], 1, true)
+        assert.equal(before + 1, #fake.out)
+      end
+      assert.same({}, env.errors)
+      assert.is_nil(ns.db.window.tabOffset)
+    end)
+
     it("reads a malformed tabOffset as 0,0", function()
       local ns = withClose()
       for _, bad in ipairs({ "x", 5, { x = "a", y = 1 }, { x = 1 }, true }) do
@@ -881,19 +893,11 @@ end)
 -- side tab, the compartment and the book work, without the button and the ribbon, and
 -- nothing errors.
 describe("an update loaded without the files new in 0.6.1", function()
-  local NEW_FILES = { ["UI/MinimapButton.lua"] = true, ["UI/GiverRibbon.lua"] = true }
+  local NEW_FILES = { "UI/MinimapButton.lua", "UI/GiverRibbon.lua" }
 
   it("the side tab and the book work, with no minimap button and no ribbon", function()
-    local all, keep = ui.FILES, {}
-    for _, f in ipairs(all) do
-      if not NEW_FILES[f] then keep[#keep + 1] = f end
-    end
-    assert.equal(#all - 2, #keep) -- the TOC lists both
-    ui.FILES = keep
-    local ok, ns, env, fake = pcall(ui.load, { state = "S18", questMap = "tabs", minimap = true,
+    local ns, env, fake = ui.withoutFiles(NEW_FILES, ui.load, { state = "S18", questMap = "tabs", minimap = true,
       compartment = true, questFrame = true })
-    ui.FILES = all
-    assert.is_true(ok, ns)
     assert.is_nil(ns.UI.MinimapButton)
     assert.is_nil(ns.UI.GiverRibbon)
     assert.is_nil(fake.named("LevelingAdvisorMinimapButton"))

@@ -86,16 +86,11 @@ function ZoneScore.rank(db, state, candidates, reach)
   local factionID = ns.Eligibility.FACTION_ID[state.faction]
   reach = reach or ns.Travel.fromPlayer(db, state)
 
-  -- group counted candidates by zone, in ascending quest ID order
+  -- group counted candidates by zone (the candidates are in ascending quest ID order)
   local byZone, zoneOrder = {}, {}
-  local sorted = {}
   for _, c in ipairs(candidates) do
-    if countable(c) then sorted[#sorted + 1] = c end
-  end
-  table.sort(sorted, function(a, b) return a.quest.id < b.quest.id end)
-  for _, c in ipairs(sorted) do
     local m = c.quest.zone
-    if m and usableZone(db:zone(m), factionID) then
+    if countable(c) and m and usableZone(db:zone(m), factionID) then
       if not byZone[m] then byZone[m] = {}; zoneOrder[#zoneOrder + 1] = m end
       local list = byZone[m]
       list[#list + 1] = c

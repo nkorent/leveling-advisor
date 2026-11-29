@@ -57,7 +57,7 @@ def test_default_covers_zones_only_not_continents_or_battlegrounds():
 
 
 def _zones(*links):
-    z = {10: {"name": "A", "links": []}, 11: {"name": "B", "links": []}, 12: {"name": "C", "links": []}}
+    z = {m: {"name": name, "continent": 1, "links": []} for m, name in ((10, "A"), (11, "B"), (12, "C"))}
     for src, to, kind in links:
         z[src]["links"].append({"to": to, "kind": kind})
     return z
@@ -85,3 +85,79 @@ def test_gap_report_skips_cities_and_battlegrounds_and_unknown_zones():
     zones = _zones()
     zones[11]["kind"] = "city"
     assert {(g["a"], g["b"]) for g in adjacency_gaps(CENSUS, zones)} == {(10, 12)}
+
+
+def test_gap_report_skips_a_zone_curated_without_a_continent():
+    """Riverglades: its census rect lies over the mainland, but no straight line reaches it."""
+    zones = _zones()
+    zones[12]["continent"] = None
+    assert {(g["a"], g["b"]) for g in adjacency_gaps(CENSUS, zones)} == {(10, 11)}
+
+
+# ---------------------------------------------------------------- landmasses
+
+def _zone(rect, continent=1, **extra):
+    return {"name": "Z", "continent": continent, "rect": rect, "links": [], **extra}
+
+
+ISLANDS = {
+    10: _zone([0.1, 0.3, 0.1, 0.3]),
+    11: _zone([0.3, 0.5, 0.2, 0.4]),            # touches 10's east edge: joined
+    12: _zone([0.15, 0.2, 0.15, 0.2]),          # inside 10 (a city in its zone): joined
+    13: _zone([0.45, 0.6, 0.35, 0.5]),          # overlaps 11 by 0.05 x 0.05: joined
+    20: _zone([0.1, 0.28, 0.305, 0.5]),         # 0.005 below 10, beyond the tolerance: apart
+    21: _zone([0.2, 0.3, 0.4995, 0.6]),         # under 20 within the tolerance: joined to 20
+    30: _zone([0.55, 0.8, 0.496, 0.7]),         # overlaps 13 by a 0.05 x 0.004 sliver only: apart
+    31: _zone([0.8, 0.9, 0.7, 0.8]),            # meets 30 at a corner only: apart
+    40: _zone([0.1, 0.3, 0.1, 0.3], continent=2),   # 10's rect on another continent: apart
+    50: _zone(None),                            # no rect
+    51: _zone([0, 0, 0, 0]),                    # an empty rect (a battleground)
+    52: _zone([0.1, 0.2, 0.1, 0.2], continent=None),
+}
+
+
+def test_landmasses_join_touching_containing_and_overlapping_rects_per_continent():
+    from pipeline.adjacency import landmasses
+    lm = landmasses(ISLANDS)
+    assert lm[10] == lm[11] == lm[12] == lm[13] == 10        # named by the smallest uiMapID
+    assert lm[20] == lm[21] == 20
+    assert lm[30] == 30 and lm[31] == 31
+    assert lm[40] == 40
+
+
+def test_landmasses_join_a_rect_held_by_another_however_small():
+    from pipeline.adjacency import landmasses
+    zones = {10: _zone([0.1, 0.3, 0.1, 0.3]),
+             11: _zone([0.15, 0.155, 0.15, 0.158]),     # narrower and shorter than MIN_SHARED, inside 10
+             12: _zone([0.5, 0.505, 0.5, 0.505])}       # as small, alone
+    lm = landmasses(zones)
+    assert lm[11] == lm[10] == 10 and lm[12] == 12
+
+
+def test_landmasses_none_without_a_rect_or_a_continent():
+    from pipeline.adjacency import landmasses
+    lm = landmasses(ISLANDS)
+    assert {50, 51, 52}.isdisjoint(lm)
+
+
+def test_curated_landmass_wins_and_its_rect_joins_nothing():
+    from pipeline.adjacency import landmasses
+    zones = dict(ISLANDS)
+    # 11 bridges 10 and 13; curated onto an island of its own, 13 stays joined to nothing of 10's
+    zones[11] = _zone([0.3, 0.5, 0.2, 0.4], landmass=11)
+    zones[52] = _zone([0.1, 0.2, 0.1, 0.2], continent=None, landmass=52)   # no continent: curated still wins
+    zones[31] = _zone([0.8, 0.9, 0.7, 0.8], landmass=30)                   # joins 30's landmass by name
+    lm = landmasses(zones)
+    assert lm[11] == 11 and lm[52] == 52 and lm[31] == 30
+    assert lm[10] == lm[12] == 10 and lm[13] == 13
+
+
+def test_dry_landmasses_are_those_of_the_zones_curated_swim_false():
+    from pipeline.adjacency import dry_landmasses
+    # Teldrassil (swim = false) and Darnassus share a landmass: it is dry for both
+    zones = {1438: {"landmass": 1438, "swim": False}, 1457: {"landmass": 1438},
+             1439: {"landmass": 1411, "swim": True}, 1411: {"landmass": 1411}}
+    assert dry_landmasses(zones) == {1438}
+    assert dry_landmasses({1: {"landmass": None}}) == set()
+    with pytest.raises(ValueError, match=r"zone 5: swim = false, but it has no landmass"):
+        dry_landmasses({5: {"landmass": None, "swim": False}})

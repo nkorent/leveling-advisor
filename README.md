@@ -4,7 +4,7 @@
 
 A leveling guide addon for WoW: Forever. It reads your character's level, zone, class and quest log, and recommends which quests to do next, which dungeons are worth running, and where to go, so you do not have to look anything up. Built for players with many alts.
 
-Status: working addon with a full in-game book. It has a bookmark tab on the Map & Quest Log, zone routes, quest details with items and a mini map, a right-click menu, search, and map pins. The data is built from QuestieDB Forever, outof.games, OpenMap and an in-game census of map sizes (full build, not provisional).
+Status: working addon with a full in-game book. It has a bookmark tab on the Map & Quest Log, zone routes, quest details with items and a mini map, a right-click menu, search, map pins, a section next to the quest tracker, the Turn-in journey and an on-screen compass. The data is built from QuestieDB Forever, outof.games, OpenMap, Blizzard's client tables (via wago.tools) and an in-game census of map sizes (full build, not provisional).
 
 ## Features
 
@@ -21,7 +21,9 @@ Status: working addon with a full in-game book. It has a bookmark tab on the Map
 - **At the quest giver.** When a quest giver offers a quest the advisor recommends, a small "Recommended — take it" ribbon under the quest page says why (its list, zone route step or dungeon) and roughly how much XP it gives.
 - **Map pins.** Small gold-rimmed shields with ! (pick up) or ? (turn in) mark recommended quests on the world map; hover for details, click for a waypoint.
 - **Shift+click marker.** Shift+click a quest giver, turn-in or enemy marker on the map (or the book's mini map) to put a raid marker on that NPC (X by default, changeable in the settings). It also sets the waypoint, works only when the NPC is close enough for the game to see it, and not in combat.
-- **Waypoint box.** A small box near the quest tracker (its default spot keeps clear of the minimap) shows what to do at your waypoint or for the quest you show on the map ("Talk to …", "Kill … 3/10", "Look for …"). Click ✖ to mark the NPC when you are near. Drag it to move it; `/advisor box reset` puts it back in its default spot.
+- **The Leveling Advisor section.** A section next to the game's quest tracker, left of "All Objectives" with the top edges level (under the tracker when there is no room there), in the tracker's own look. It shows what to do at your waypoint or for the quest you show on the map ("Talk to …", "Kill … 3/10", "Look for …"), the step's zone and, while the guide runs, "Next:" with the two steps after it. Click the step to set its waypoint again (or to resume a paused guide); Shift+click a line, or click ✖, to mark the NPC when you are near. Fold it with the header's collapse button, drag the header to move it, and right-click the header for Pause or Resume guide, Open the book, Reset position and Hide this section. It finds its spot again after Edit Mode; `/advisor tracker reset` puts it back in its default spot.
+- **Turn-in journey.** Hand in every completed quest by the fastest trip from where you stand: press "Turn-in journey" on the book's main page or in the minimap button's right-click menu, or type `/advisor journey`. The trip walks or rides at your own speed and takes boats, zeppelins, the Deeprun Tram, the Rut'theran Village ↔ Darnassus portal, the flight paths your character knows (learned when you open a flight master's map) and your Hearthstone when it is ready and saves time (its spot is learned when you bind at an innkeeper or after your first hearth). It swims only when that is clearly faster. While it runs, the guide's waypoint follows each step ("Turn in to …", "Take the boat to …", "Fly to …", "Use your Hearthstone (…)"), the section reads "Turn-in journey · 3 of 9" with the next steps, and a gold line on the world map shows the way. Turning in or abandoning a quest drops its stop, and leaving the planned path plans again from where you are. Quests it can't route (a turn-in in the other faction's capital, a turn-in place the data doesn't know, or one nothing leads to) are listed in chat as "Turn in yourself". `/advisor journey stop`, "Stop journey" or turning the guide off ends it.
+- **Compass.** A small compass at the top of the screen, in the look of the game's own waypoint, points at the guide's waypoint from where you face, with the distance and the step's words. It shows as soon as the guide sets a waypoint and hides when you get there or the guide is paused or off. Drag it anywhere; `/advisor compass reset` or its right-click menu puts it back, and a setting hides it.
 
 ## Languages
 
@@ -48,7 +50,9 @@ Release zips (`dist/LevelingAdvisor-<version>.zip`) already contain the `Levelin
 | `/advisor about` | Version and data sources |
 | `/advisor pins` | Count the map pins on the current map |
 | `/advisor guide on\|off\|resume` | The guide: a waypoint to your next step (on by default, per character). It pauses when you remove or replace its waypoint or use Show on Map; `resume` (or `continue`) resumes it; `off` removes its waypoint |
-| `/advisor box reset` | Put the waypoint box back in its default spot |
+| `/advisor journey [stop]` | Start the Turn-in journey: hand in your completed quests, stop by stop (`stop` ends it) |
+| `/advisor tracker reset` | Put the Leveling Advisor section back in its default spot (`/advisor box reset` works too) |
+| `/advisor compass reset` | Put the compass back in its default spot |
 | `/advisor debug` | Diagnostics |
 | `/advisor help` | List the commands |
 
@@ -63,7 +67,8 @@ The book also has a key binding (Options > Key Bindings > AddOns > Leveling Advi
 - Show minimap button
 - Mark recommended quests at quest givers
 - Guide: set a waypoint to the next step automatically (per character)
-- Show what to do at the waypoint (the waypoint box)
+- Show the Leveling Advisor section next to the quest tracker
+- Show the compass
 - The Shift+click marker icon
 - Map icon size, text size and window size (sliders; the book's corner grip sets the window size too)
 
@@ -90,6 +95,7 @@ The recorder store is **account-wide**: data from all of your characters is comb
 - **Questie** and **QuestieDB** (https://github.com/Questie/Questie, https://github.com/Questie/QuestieDB, GPL-3.0). The data pipeline imports QuestieDB's WoW: Forever quest, NPC and object data (including its Forever trace data from players' sessions) and Questie's quest blacklist. Because of this, Leveling Advisor is released under the same license. Leveling Advisor is not affiliated with Questie and does not use its name or logo as branding.
 - **outof.games**: WoW: Forever quest, NPC and map data. The data pipeline crawls it politely: `robots.txt` is respected, there is at most one request every 2 seconds, and responses are cached.
 - **OpenMap** (https://github.com/openmap-world/openmap, MIT): dungeon names and entrances, Group Finder level ranges, boat and zeppelin routes, and zone level ranges, used in the built data. See `NOTICE.md`.
+- **Blizzard's client tables**, read from wago.tools' DB2 CSV exports (https://wago.tools, build 1.60.1.71139): the Deeprun Tram and the Rut'theran Village ↔ Darnassus portal, from the `AreaTrigger` table (where the game moves the player) and the `UiMapAssignment` table (the city maps' world bounds). It is read only through its CSV export, which its `robots.txt` allows crawlers to fetch.
 - **In-game census**: zone map sizes and rects measured in the game client.
 - **Your own recorder**: data recorded in-game by players.
 
@@ -105,4 +111,4 @@ GPL-3.0. See `LICENSE`.
 - Syntax check: `tools/check-lua-syntax.sh LevelingAdvisor`.
 - Install into the game folder: `tools/deploy.sh LevelingAdvisor`.
 - Release build: `tools/build.sh` runs the syntax check and tests, requires the generated `Data/` files, and writes `dist/LevelingAdvisor-<version>.zip`. A build whose `Data/Meta.lua` says `provisional = true` is named `-provisional` and prints a warning. Use `--allow-missing-data` to build without data; that zip is named `-nodata` and is for testing only.
-- `pipeline/` is the data pipeline: it imports the QuestieDB Forever database, crawls outof.games (cached in `data/`), places OpenMap's dungeon entrances and boat and zeppelin docks on the census zone maps, and writes `LevelingAdvisor/Data/*.lua`. Its tests run with `pytest pipeline/tests`; before a release, `tools/release-check.sh` runs them on a machine with the local data and fails when any test was skipped.
+- `pipeline/` is the data pipeline: it imports the QuestieDB Forever database, crawls outof.games (cached in `data/`), places OpenMap's dungeon entrances and boat and zeppelin docks on the census zone maps, carries the tram and portal links taken from Blizzard's client tables, groups the zones into landmasses, and writes `LevelingAdvisor/Data/*.lua`. Its tests run with `pytest pipeline/tests`; before a release, `tools/release-check.sh` runs them on a machine with the local data and fails when any test was skipped.

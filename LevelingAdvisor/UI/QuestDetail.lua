@@ -3,6 +3,7 @@ local QuestDetail = ns.UI.QuestDetail
 local UI = ns.UI
 local Style, QuestInfo = UI.Style, UI.QuestInfo
 local method = ns.Util.method
+local pooled = UI.List.pooled
 local L = ns.L
 
 -- The quest detail page: a scrolling stack of named sections.
@@ -172,12 +173,6 @@ end
 -- Items section: provided, required and reward item buttons.
 ---------------------------------------------------------------------------
 local CELL_W, CELL_H = 180, 44
-
-local function pooled(list, i, make)
-  local w = list[i]
-  if not w then w = make(); list[i] = w end
-  return w
-end
 
 local function buildItems(frame)
   return { frame = frame, headings = {}, labels = {}, buttons = {}, nHeading = 0, nLabel = 0, nButton = 0 }

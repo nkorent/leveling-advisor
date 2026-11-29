@@ -89,6 +89,8 @@ The "Source" column names the GlobalStrings tag (or `QuestInfo:<id>`). "no Blizz
 | Quest chain | 任務鏈 | no Blizzard term (closest: `QUEST_CLASSIFICATION_QUESTLINE` 故事線) | |
 | Guide (the addon's auto-waypoint) | 指引 | no Blizzard term (`GUIDE` 領隊 is the dungeon guide role) | |
 | The leveling book (the addon window) | 升級手冊 / 手冊 | no Blizzard term | |
+| The Leveling Advisor section (0.7.0, next to the quest tracker) | Leveling Advisor 區塊 | no Blizzard term | The addon's name stays English. |
+| The compass (0.7.0, the on-screen arrow to the guide's waypoint) | 指南針 | no Blizzard term | "Show the compass" → "顯示指南針". |
 | The advisor's data | 插件資料 | no Blizzard term | |
 
 ## Conventions

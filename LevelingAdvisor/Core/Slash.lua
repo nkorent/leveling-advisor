@@ -110,9 +110,9 @@ local function debugInfo()
     local ok, line = pcall(pins)
     if ok and line then say(line) end
   end
-  -- the guide, the marker and the waypoint box, each when it is there
+  -- the guide, the marker, the Leveling Advisor section and the compass, each when it is there
   local UI = ns.UI or {}
-  for _, name in ipairs({ "Guide", "Mark", "TaskBox" }) do
+  for _, name in ipairs({ "Guide", "Mark", "Section", "Compass" }) do
     local mod = UI[name]
     local fn = type(mod) == "table" and mod.debugLine
     if type(fn) == "function" then
@@ -139,7 +139,7 @@ local function tabCmd(arg)
   end
   local dx, dy = arg:match("^(%-?[%d%.]+)%s+(%-?[%d%.]+)$")
   dx, dy = tonumber(dx), tonumber(dy)
-  if not dx then say(Locale.format("Usage: %s", "/advisor tab <dx> <dy> | reset")); return end
+  if not (dx and dy) then say(Locale.format("Usage: %s", "/advisor tab <dx> <dy> | reset")); return end
   local ox, oy = QLT.getOffset()
   local _, clamped = QLT.setOffset(ox + dx, oy + dy)
   if clamped then say(L["Tab offset limited to \194\177200."]) end
@@ -183,16 +183,55 @@ local function guideCmd(arg)
   end
 end
 
-local function boxCmd(arg)
-  local TB = ns.UI and ns.UI.TaskBox
-  if arg:lower() ~= "reset" then say(Locale.format("Usage: %s", "/advisor box reset")); return end
-  if not (TB and type(TB.resetPosition) == "function") then say(L["The waypoint box is not available."]); return end
-  -- false: in combat the move waits for the end of the fight
-  if TB.resetPosition() == false then
-    say(L["The waypoint box moves back to its default spot after the fight."])
+local function journeyCmd(arg)
+  local J = ns.UI and ns.UI.Journey
+  if not J then say(L["The turn-in journey is not available."]); return end
+  arg = arg:lower()
+  if arg == "" then
+    J.start()
+  elseif arg == "stop" then
+    if J.running() then J.stop("manual") else say(L["No turn-in journey is running."]) end
   else
-    say(L["Waypoint box moved back to its default spot."])
+    say(Locale.format("Usage: %s", "/advisor journey [stop]"))
   end
+end
+
+-- "<usage> reset" for a frame the player drags (the section, the compass): ns.UI[name]'s
+-- resetPosition() puts it back in its default spot. It is true when moved now, false when the
+-- move waits for the end of the fight, nil without the frame; texts = { none, later, done }.
+local function resetCmd(arg, name, usage, texts)
+  if arg:lower() ~= "reset" then say(Locale.format("Usage: %s", usage)); return end
+  local mod = ns.UI and ns.UI[name]
+  local moved
+  if type(mod) == "table" and type(mod.resetPosition) == "function" then moved = mod.resetPosition() end
+  if moved == nil then
+    say(texts.none)
+  elseif moved == false then
+    say(texts.later)
+  else
+    say(texts.done)
+  end
+end
+
+-- /advisor tracker reset, and /advisor box reset as before (0.5.0–0.6.x): the Leveling Advisor
+-- section goes back to its default spot next to the quest tracker.
+local TRACKER_RESET = {
+  none = L["The Leveling Advisor section is not available."],
+  later = L["The Leveling Advisor section goes back to its default spot after the fight."],
+  done = L["The Leveling Advisor section is back in its default spot."],
+}
+local function trackerCmd(arg)
+  resetCmd(arg, "Section", "/advisor tracker reset", TRACKER_RESET)
+end
+
+-- /advisor compass reset: the compass goes back to the top of the screen.
+local COMPASS_RESET = {
+  none = L["The compass is not available."],
+  later = L["The compass goes back to its default spot after the fight."],
+  done = L["The compass is back in its default spot."],
+}
+local function compassCmd(arg)
+  resetCmd(arg, "Compass", "/advisor compass reset", COMPASS_RESET)
 end
 
 -- The commands stay English; what they do is translated.
@@ -211,7 +250,9 @@ local function help()
     { "/advisor tab [dx dy|reset]", L["nudge the quest-log bookmark tab"] },
     { "/advisor minimap", L["show or hide the minimap button"] },
     { "/advisor guide [on|off|resume]", L["a waypoint to your next step"] },
-    { "/advisor box reset", L["put the waypoint box back in its default spot"] },
+    { "/advisor journey [stop]", L["hand in your completed quests, stop by stop"] },
+    { "/advisor tracker reset", L["put the Leveling Advisor section back in its default spot"] },
+    { "/advisor compass reset", L["put the compass back in its default spot"] },
     { "/advisor debug", L["diagnostics"] },
     { "/advisor help", L["list the commands"] },
   }
@@ -235,7 +276,9 @@ function Slash.handle(msg)
   elseif name == "tab" then tabCmd(arg)
   elseif name == "minimap" then minimapCmd()
   elseif name == "guide" then guideCmd(arg)
-  elseif name == "box" then boxCmd(arg)
+  elseif name == "journey" then journeyCmd(arg)
+  elseif name == "tracker" or name == "box" then trackerCmd(arg)
+  elseif name == "compass" then compassCmd(arg)
   elseif name == "debug" then debugInfo()
   elseif name == "help" then help()
   else

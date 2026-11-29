@@ -2,7 +2,29 @@
 --
 --   ui.FILES                 the addon's .lua files in TOC order, Data/ excluded
 --   ui.load(opts) -> ns, env, fake, out
+--   ui.withoutFiles(files, fn, ...) -> fn(...)'s results, run while ui.FILES leaves out these TOC
+--                            files (an update applied with a /reload only: the client loads no
+--                            file new in it)
 --   ui.with(name, overrides)  a copy of a named state with fields overridden
+--   ui.g18([extraLog[, extraDone]])   S18 with Beached Sea Creature (4730) turned in and Aquatic
+--                            Form (5061) done, 966 still open (the fixture's Darkshore "G18"
+--                            plan: 1 Sentinel Shaya's 4763 pickup at 37.4, 40.1, 2 Either Way
+--                            (7003) at 40, 40, 3 4763's objectives at 52.5, 33.4, 4 Gelkak
+--                            Gyromast (966, 967), 5 The Lost Mine (1000) at 60.3, 20.3, 6
+--                            Sentinel Shaya's 4763 turn-in); extraLog and extraDone are added
+--                            to the log and to `completed`
+--   ui.FOUR, ui.withDone(ids[, over])   the journey scenario: S18's druid in Darkshore (1439) at
+--                            38, 41 with 965, 966, 4730 and 1081 complete in the log. The plan:
+--                            Gelkak Gyromast (965, 966) at 55, 24.9, Marine Tidehunter (4730)
+--                            at 37, 44, the boat from Auberdine (32, 44) to Loch Modan
+--                            (landing at 50, 50), then 1081's turn-in there at 35, 47: 4 steps,
+--                            3 stops, 764 s. withDone(ids) completes those ids (4762 done);
+--                            `over` overrides state fields.
+--   ui.vector(x, y)          a Vector2D as the client returns it (:GetXY())
+--   ui.said(out, text)       a printed line (of the `out` list ui.load returns) contains text
+--   ui.saidExactly(out, line) a printed line is exactly `line`
+--   ui.labels(fake)          the labels of the context menu the fake last opened (fake.menu)
+--   ui.button(fake, label)   that menu's button with that label, or nil
 --   ui.boxModel(ns[, state])  the task box's model of our waypoint's task, built as the box
 --                            builds it (TaskBox.model with the advisor's db and state, or
 --                            `state`, the live objectives and the client's names)
@@ -62,6 +84,17 @@
 --            WaypointLocationPinTemplate and a data provider on the world map that shows one
 --            such pin at the user waypoint when it is on the shown map. Like the client's
 --            provider (USER_WAYPOINT_UPDATED), it refreshes whenever the user waypoint changes.
+--   trackerTemplates  true: Blizzard_ObjectiveTracker's look (forever branch). C_XMLUtil.GetTemplateInfo
+--            knows ui.TRACKER_TEMPLATES (nothing else); CreateFrame builds them:
+--              ObjectiveTrackerModuleHeaderTemplate: 260 x 26, Background, Text
+--                (ObjectiveTrackerHeaderFont) and a 16 px MinimizeButton whose OnClick (the mixin's
+--                OnLoad sets it) calls self:GetParent():ToggleCollapsed(); SetCollapsed(c) swaps the
+--                button's atlas (w.collapsed keeps c);
+--              ObjectiveTrackerLineTemplate: Dash (text QUEST_DASH) and Text, both
+--                ObjectiveTrackerLineFont.
+--            Also QUEST_DASH ("- ") and OBJECTIVE_TRACKER_COLOR (Normal, Header, HeaderHighlight,
+--            Complete), and with fonts the font objects ObjectiveTrackerLineFont (12) and
+--            ObjectiveTrackerHeaderFont (14). Without it CreateFrame ignores those template names.
 --
 -- fake (see the Plan 4b Task 1 brief for the full list):
 --   newFrame(kind, name, parent, template)  the fake CreateFrame
@@ -178,6 +211,22 @@ end
 
 ui.FILES = tocFiles()
 
+function ui.withoutFiles(files, fn, ...)
+  local all, drop, keep = ui.FILES, {}, {}
+  for _, f in ipairs(files) do drop[f] = true end
+  for _, f in ipairs(all) do
+    if not drop[f] then keep[#keep + 1] = f end
+  end
+  assert(#keep == #all - #files, "the TOC does not list every file to leave out")
+  ui.FILES = keep
+  local function settle(ok, ...)
+    ui.FILES = all
+    if not ok then error((...), 0) end
+    return ...
+  end
+  return settle(pcall(fn, ...))
+end
+
 -- The map pin template from UI/MapPins.xml (parsed once).
 local pinTemplate
 function ui.pinTemplate()
@@ -208,6 +257,56 @@ function ui.with(name, overrides)
   local s = deepcopy((assert(require("spec.helpers.states")[name], "unknown state " .. name)))
   for k, v in pairs(overrides or {}) do s[k] = v end
   return s
+end
+
+function ui.g18(extraLog, extraDone)
+  local log = { [966] = { complete = false } }
+  for k, v in pairs(extraLog or {}) do log[k] = v end
+  local done = { [4762] = true, [965] = true, [4730] = true, [5061] = true }
+  for k, v in pairs(extraDone or {}) do done[k] = v end
+  return ui.with("S18", { log = log, completed = done })
+end
+
+ui.FOUR = { 965, 966, 4730, 1081 }
+function ui.withDone(ids, over)
+  local log = {}
+  for _, id in ipairs(ids) do log[id] = { complete = true } end
+  local s = ui.with("S18", { log = log, completed = { [4762] = true } })
+  for k, v in pairs(over or {}) do s[k] = v end
+  return s
+end
+
+local function vector(x, y)
+  local v = { x = x, y = y }
+  function v:GetXY() return self.x, self.y end
+  return v
+end
+ui.vector = vector
+
+function ui.said(out, text)
+  for _, line in ipairs(out) do
+    if line:find(text, 1, true) then return true end
+  end
+  return false
+end
+
+function ui.saidExactly(out, line)
+  for _, l in ipairs(out) do
+    if l == line then return true end
+  end
+  return false
+end
+
+function ui.labels(fake)
+  local t = {}
+  for i, b in ipairs(fake.menu.buttons) do t[i] = b.label end
+  return t
+end
+
+function ui.button(fake, label)
+  for _, b in ipairs(fake.menu.buttons) do
+    if b.label == label then return b end
+  end
 end
 
 function ui.boxModel(ns, state)
@@ -773,6 +872,9 @@ ui.FONTS = {
   GameFontDisable = 12, GameFontDisableSmall = 10, NumberFontNormal = 14,
 }
 
+-- The quest tracker templates opts.trackerTemplates adds (see the top).
+ui.TRACKER_TEMPLATES = { "ObjectiveTrackerModuleHeaderTemplate", "ObjectiveTrackerLineTemplate" }
+
 ---------------------------------------------------------------------------
 -- The fake client.
 ---------------------------------------------------------------------------
@@ -850,7 +952,42 @@ local function newClient(opts)
     for _, s in ipairs({ "OnMouseDown", "OnMouseUp", "OnEnter", "OnLeave" }) do w.scripts[s] = w[s] end
   end
 
-  local function newWidget(kind, name, parent, template)
+  local newWidget -- forward (the tracker templates make child widgets)
+
+  -- opts.trackerTemplates (see the top): the module header and the line of
+  -- Blizzard_ObjectiveTrackerModule.xml / Blizzard_ObjectiveTrackerShared.xml.
+  local function trackerHeader(w)
+    w.width, w.height = 260, 26
+    w.Background = w:CreateTexture(nil, "BACKGROUND")
+    w.Background:SetAtlas("UI-QuestTracker-Secondary-Objective-Header")
+    w.Text = w:CreateFontString(nil, "ARTWORK", "ObjectiveTrackerHeaderFont")
+    w.Text:SetPoint("LEFT", w, "LEFT", 7, 0)
+    w.Text.width = 200
+    local b = newWidget("Button", nil, w)
+    b.width, b.height = 16, 16
+    b:SetPoint("RIGHT", w, "RIGHT", 1, 0)
+    local normal = b:CreateTexture(nil, "ARTWORK")
+    b.GetNormalTexture = function() return normal end
+    w.MinimizeButton = b
+    function w:SetCollapsed(collapsed)
+      self.collapsed = collapsed
+      normal:SetAtlas(collapsed and "ui-questtrackerbutton-secondary-expand" or "ui-questtrackerbutton-secondary-collapse")
+    end
+    -- the mixin's OnToggle: the module (the header's parent) is in charge of the state
+    b.scripts.OnClick = function() w:GetParent():ToggleCollapsed() end
+    w:SetCollapsed(false)
+  end
+  local function trackerLine(w)
+    w.Dash = w:CreateFontString(nil, "ARTWORK", "ObjectiveTrackerLineFont")
+    w.Dash:SetText(env and env.QUEST_DASH)
+    w.Dash:SetPoint("TOPLEFT", w, "TOPLEFT", 0, 1)
+    w.Text = w:CreateFontString(nil, "ARTWORK", "ObjectiveTrackerLineFont")
+    w.Text:SetPoint("TOP", w, "TOP", 0, 0)
+    w.Text:SetPoint("LEFT", w.Dash, "RIGHT", 0, 0)
+    w.Text:SetPoint("RIGHT", w, "RIGHT", 0, 0)
+  end
+
+  function newWidget(kind, name, parent, template)
     local mt = assert(KIND_MT[kind], "the fake client has no widget type " .. tostring(kind))
     local w = setmetatable({
       kind = kind, name = name, parent = parent, template = template,
@@ -937,6 +1074,10 @@ local function newClient(opts)
         w.GetDataProvider = function(self) return self.dataProvider end
       elseif t == SIDE_TAB and opts.sideTabTemplate then
         sideTab(w)
+      elseif t == "ObjectiveTrackerModuleHeaderTemplate" and opts.trackerTemplates then
+        trackerHeader(w)
+      elseif t == "ObjectiveTrackerLineTemplate" and opts.trackerTemplates then
+        trackerLine(w)
       elseif t == "SecureActionButtonTemplate" then
         protect(w)
       end
@@ -1105,6 +1246,22 @@ local function newClient(opts)
     end
     g.CreateFont = function(name) return newFont(name) end
   end
+  if opts.trackerTemplates then
+    local known = {}
+    for _, t in ipairs(ui.TRACKER_TEMPLATES) do known[t] = true end
+    g.C_XMLUtil = { GetTemplateInfo = function(name)
+      if known[name] then return { type = "Frame", width = 0, height = 0, keyValues = {} } end
+    end }
+    g.QUEST_DASH = "- "
+    g.OBJECTIVE_TRACKER_COLOR = {
+      Normal = { r = 0.8, g = 0.8, b = 0.8 }, Header = { r = 0.75, g = 0.61, b = 0 },
+      HeaderHighlight = { r = 1, g = 0.82, b = 0 }, Complete = { r = 0.6, g = 0.6, b = 0.6 },
+    }
+    if opts.fonts then
+      newFont("ObjectiveTrackerLineFont"):SetFont("Fonts\\FRIZQT__.TTF", 12, "")
+      newFont("ObjectiveTrackerHeaderFont"):SetFont("Fonts\\FRIZQT__.TTF", 14, "")
+    end
+  end
   g.CreateColor = function(r, g_, b, a)
     local c = { r = r, g = g_, b = b, a = a }
     function c:GetRGBA() return self.r, self.g, self.b, self.a end
@@ -1147,11 +1304,6 @@ local function newClient(opts)
   g.UiMapPoint = {
     CreateFromCoordinates = function(m, x, y) return { uiMapID = m, x = x, y = y } end,
   }
-  local function vector(x, y)
-    local v = { x = x, y = y }
-    function v:GetXY() return self.x, self.y end
-    return v
-  end
   -- The user waypoint changed: Blizzard's pin provider (opts.waypointPin) redraws its pin.
   local function waypointChanged()
     local p = fake.waypointProvider

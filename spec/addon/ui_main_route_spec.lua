@@ -12,13 +12,7 @@ local ui = require("spec.helpers.ui")
 -- objectives at 52.5, 33.4, 4 Gelkak Gyromast (966, 967), 5 The Lost Mine (1000) at
 -- 60.3, 20.3, 6 Sentinel Shaya (4763 turn in). Its sections: Right Here 4763, 7003; For Your
 -- Next Zone 1010, 1007, 1100; Later 991.
-local function g18(extraLog, extraDone)
-  local log = { [966] = { complete = false } }
-  for k, v in pairs(extraLog or {}) do log[k] = v end
-  local done = { [4762] = true, [965] = true, [4730] = true, [5061] = true }
-  for k, v in pairs(extraDone or {}) do done[k] = v end
-  return ui.with("S18", { log = log, completed = done })
-end
+local g18 = ui.g18
 
 describe("main page: Your route", function()
   local ns, env, fake, Guide

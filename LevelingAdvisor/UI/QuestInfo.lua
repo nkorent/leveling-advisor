@@ -1,7 +1,7 @@
 local _, ns = ...; ns.UI = ns.UI or {}; ns.UI.QuestInfo = ns.UI.QuestInfo or {}
 local QuestInfo = ns.UI.QuestInfo
 local Style = ns.UI.Style
-local call, method = ns.Util.call, ns.Util.method
+local call, method, nonEmpty = ns.Util.call, ns.Util.method, ns.Util.nonEmpty
 local L, Locale = ns.L, ns.Locale
 
 -- Pure helpers shared by the book's quest rows, detail page and search.
@@ -636,10 +636,6 @@ function QuestInfo.miniMap(db, q, state)
     mm.turninUnknown = true
   end
   return mm
-end
-
-local function nonEmpty(s)
-  return type(s) == "string" and s ~= "" and s or nil
 end
 
 -- name and its NPC's ID (nil when the data has none), or nil without a name.

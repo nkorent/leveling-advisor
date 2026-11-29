@@ -112,7 +112,8 @@ The tag column names the GlobalStrings `BaseTag`. "no Blizzard term" means Globa
 | chain | цепочка | from Blizzard's "цепочка заданий" |
 | unlock path | путь к заданию | |
 | map pins (the addon's markers on the map) | значки на карте | Not "метки": that word is the raid target marker. Not "точки": that word is the waypoint. |
-| waypoint box | окно точки маршрута | |
+| the Leveling Advisor section (0.7.0, next to the quest tracker; was the waypoint box) | раздел Leveling Advisor | The addon's name stays English. |
+| the compass (0.7.0, the on-screen arrow to the guide's waypoint) | компас | No Blizzard term. "Show the compass" → "Показывать компас" (the settings' form). |
 | quest tracker | список задач | Blizzard calls the tracker "Задачи". |
 | bookmark tab | закладка | |
 | breadcrumb (not needed) | Не нужно | |

@@ -32,6 +32,9 @@ local _, ns = ...; ns.UI = ns.UI or {}; ns.UI.Guide = ns.UI.Guide or {}
 --     login) stay the guide's.
 --   * A waypoint the player reached (the game clears it on arrival) is not set
 --     again for the same target, not even after a /reload.
+--   * While a Turn-in journey runs (UI/Journey.lua) its current step is the target instead of
+--     the route's, and the route's progress asks wait (the journey moves the waypoint itself);
+--     when it stops, a progress ask re-plans the top zone from where the player stands.
 -- On/off is the per-character setting "guide" (Core/Settings.lua keeps it in
 -- LevelingAdvisorCharDB.settings). The pause, the guide's last waypoint and
 -- the reached target live in LevelingAdvisorCharDB.guideState, made on the
@@ -49,7 +52,8 @@ local LOG_READ_S = 0.25 -- a burst of QUEST_LOG_UPDATE is read once, this long a
 -- auto-tracking, not the player's choice.
 Guide.AUTO_TRACK_S = { QUEST_ACCEPTED = 2, QUEST_TURNED_IN = 2, QUEST_REMOVED = 2, PLAYER_ENTERING_WORLD = 5 }
 
-local WHAT = { pickup = L["pick up"], objective = L["objectives"], turnin = L["turn in"] }
+local WHAT = { pickup = L["pick up"], objective = L["objectives"], turnin = L["turn in"],
+  travel = L["Turn-in journey"] }
 
 local listeners = {}
 local lastKey -- the target set last (per session: a reload sets it again unless the player reached it)
@@ -103,9 +107,16 @@ local function active() return Guide.enabled() and not Guide.paused() end
 
 local function bookShown() return ns.Util.call(ns.Advisor.isShown) == true end
 
--- Progress is followed (and re-plans the top zone) while the guide runs or the book is open.
+-- A Turn-in journey runs: its step is the target (UI/Journey.lua).
+local function journeying()
+  local J = ns.UI.Journey
+  return type(J) == "table" and J.active() == true
+end
+
+-- Progress is followed (and re-plans the top zone) while the guide runs the route or the book is
+-- open.
 local function following()
-  return active() or bookShown()
+  return (active() and not journeying()) or bookShown()
 end
 
 -- The waypoint the guide set last ({ mapID, x, y }, 0-100), kept across reloads.
@@ -131,8 +142,8 @@ local function setReached(key)
   if s then s.reached = key end
 end
 
--- why: "removed", "replaced" or "tracking" (a quest). A new pause says so in chat once (a pause kept
--- from an earlier session does not).
+-- why: "removed", "replaced", "tracking" (a quest) or "menu" (Guide.pause). A new pause says so
+-- in chat once (a pause kept from an earlier session does not).
 local function setPaused(on, why)
   local s = saved(on)
   if not s or (s.paused == true) == on then return end
@@ -161,8 +172,8 @@ local function openActions(step, state, db)
   return out
 end
 
--- cached: read the plan made already, never make one (Advisor.cachedPlan).
-local function findTarget(cached)
+-- The route's target. cached: read the plan made already, never make one (Advisor.cachedPlan).
+local function routeTarget(cached)
   local A = ns.Advisor
   local last = A and A.last
   local top = last and ns.UI.Model.topZone(last.rec)
@@ -184,20 +195,30 @@ local function findTarget(cached)
     questID = questID, kind = kind, objectiveIndex = index, label = label or step.title, actions = open }
 end
 
+-- A running Turn-in journey's step goes first.
+local function findTarget(cached)
+  if journeying() then return ns.UI.Journey.target() end
+  return routeTarget(cached)
+end
+
 -- The next step of the top zone's route: { mapID, x, y, questID, kind, objectiveIndex,
 -- label, actions } (kind "pickup" | "objective" | "turnin"; objectiveIndex the objective's
 -- index for an objective whose point names one, else nil; actions every open action of the
--- step, the target's first), or nil when there is none.
+-- step, the target's first), or nil when there is none. While a Turn-in journey runs, its
+-- current step (Journey.target: a turn-in, or kind "travel" with travel = { kind, to, label }
+-- and no quest).
 function Guide.target()
   return (ns.Util.safe(findTarget, false))
 end
 
 -- The objective index is part of the target: objective 2 at objective 1's place is a new
--- target (its waypoint task changes).
+-- target (its waypoint task changes). So is a journey ride's kind and destination: two rides
+-- from one dock are two targets.
 local function keyOf(t)
   if not t then return nil end
   local key = string.format("%s|%.1f|%.1f|%s|%s", tostring(t.mapID), t.x, t.y, tostring(t.questID), tostring(t.kind))
   if t.objectiveIndex ~= nil then key = key .. "|" .. tostring(t.objectiveIndex) end
+  if type(t.travel) == "table" then key = key .. "|" .. tostring(t.travel.kind) .. "|" .. tostring(t.travel.to) end
   return key
 end
 
@@ -234,10 +255,15 @@ local function place(t)
   -- before the call: the client may report the new waypoint from inside it
   setSpot(t)
   -- the task: every open action of the step (the box shows what is left there), the
-  -- target's first; objectiveIndex puts the target's objective first in the box
-  local entry = { mapID = t.mapID, x = t.x, y = t.y, quests = { { id = t.questID, name = t.label } },
-    task = t.questID and t.kind and { actions = t.actions or { { t.questID, t.kind, t.objectiveIndex } },
-      objectiveIndex = t.objectiveIndex } or nil }
+  -- target's first; objectiveIndex puts the target's objective first in the box. A journey's
+  -- ride is its own task.
+  local task
+  if type(t.travel) == "table" then
+    task = { travel = t.travel }
+  elseif t.questID and t.kind then
+    task = { actions = t.actions or { { t.questID, t.kind, t.objectiveIndex } }, objectiveIndex = t.objectiveIndex }
+  end
+  local entry = { mapID = t.mapID, x = t.x, y = t.y, quests = { { id = t.questID, name = t.label } }, task = task }
   placing = true
   local ok, set = pcall(ns.MapPins.setWaypoint, entry, { quiet = true })
   placing = false
@@ -308,8 +334,16 @@ local function resume()
   setPaused(false)
   lastKey = nil
   local status, t = update(true)
-  progressAsk(bookShown() and keepNow() or nil)
+  -- a Turn-in journey moves the waypoint itself: a route re-plan now would go unused (its stop
+  -- asks for one)
+  if not journeying() then progressAsk(bookShown() and keepNow() or nil) end
   return status, t
+end
+
+-- "Pause guide" (the Leveling Advisor section's menu): the waypoint stays as it is and the guide
+-- stops moving it until continue(). Nothing while the guide is off.
+function Guide.pause()
+  if Guide.enabled() then setPaused(true, "menu") end
 end
 
 -- "Resume guide": clears the pause and sets the current target at
@@ -345,6 +379,8 @@ function Guide.describe()
       return Locale.format("Guide: paused — you removed its waypoint. Type %s to continue.", resume)
     elseif s.why == "tracking" then
       return Locale.format("Guide: paused — you are tracking a quest. Type %s to continue.", resume)
+    elseif s.why == "menu" then
+      return Locale.format("Guide: paused. Type %s to continue.", resume)
     end
     return Locale.format("Guide: paused — another waypoint was set. Type %s to continue.", resume)
   end
@@ -493,11 +529,11 @@ local function keepOf(t)
   return { questID = t.questID, kind = t.kind, objectiveIndex = t.objectiveIndex }
 end
 
--- What a progress re-plan keeps first: the guide's target while it runs, else the route's
--- current first stop as the book shows it (the plan made already; none is made for it).
+-- What a progress re-plan keeps first: the guide's target while it runs the route, else the
+-- route's current first stop as the book shows it (the plan made already; none is made for it).
 function keepNow()
-  if active() then return keepOf(current) end
-  return keepOf(ns.Util.safe(findTarget, true))
+  if active() and not journeying() then return keepOf(current) end
+  return keepOf(ns.Util.safe(routeTarget, true))
 end
 
 -- Calls fn in `wait` seconds; returns whether the timer was set (not without C_Timer).
@@ -540,11 +576,12 @@ local function onProgress(shot)
   armTimer(lastProgressAsk + Guide.PROGRESS_ASK_S - t, progressDue)
 end
 
--- The book opened while the guide is not running: nothing followed the progress (or the walk)
--- made while it was closed, so the open counts as progress: one re-plan from where the player
--- is, rate-limited like any. The running guide followed all along.
+-- The book opened while the guide is not running the route (off, paused, or a Turn-in journey
+-- moving it): nothing followed the progress (or the walk) made while it was closed, so the open
+-- counts as progress: one re-plan from where the player is, rate-limited like any. The guide
+-- running the route followed all along.
 local function onBookShown()
-  if active() then return end
+  if active() and not journeying() then return end
   onProgress()
 end
 
@@ -584,14 +621,32 @@ local function onQuestLog()
 end
 
 -- A result: a progress-driven one has seen the progress waiting for the window's end (the
--- log moved before it was computed), and the log it saw is the new baseline.
+-- log moved before it was computed), and the log it saw is the new baseline. Another one
+-- landing while a read of the log waits (onQuestLog) keeps the baseline that read compares
+-- against: it would hide the progress the read is for.
 ns.Advisor.onUpdate(function(_, last)
   if following() then
-    if type(last) == "table" and last.progressed then progressWaiting = false end
-    logShot = logSnapshot()
+    local progressed = type(last) == "table" and last.progressed == true
+    if progressed then progressWaiting = false end
+    if progressed or not logReadPending then logShot = logSnapshot() end
   end
   update(false)
 end)
+
+-- The Turn-in journey moved on: its step is the target now. Started, it continues the guide
+-- itself (Guide.continue); stopped, the route comes back through a progress ask, which re-plans
+-- the top zone from where the player stands.
+local function onJourney(why)
+  if why == "start" then return end
+  if why == "stop" then
+    if active() then progressAsk(nil) end
+    return
+  end
+  update(false)
+end
+if type(ns.UI.Journey) == "table" and type(ns.UI.Journey.onChange) == "function" then
+  ns.UI.Journey.onChange(onJourney)
+end
 
 ns.Settings.onChange(function(key, value)
   if key ~= "guide" then return end

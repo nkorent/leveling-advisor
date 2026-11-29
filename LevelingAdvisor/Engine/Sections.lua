@@ -59,10 +59,6 @@ function Sections.yards(db, state, q, status)
   return dist(db, state, q.giver)
 end
 
-local function rowYards(db, state, c)
-  return Sections.yards(db, state, c.quest, baseOf(c))
-end
-
 -- A row's tags for quest q: class (the class file given, or nil), elite, group (a group
 -- size of 2 or more) and unverified. No chain numbers: the UI shows the chain position
 -- (Unlock.position) when it renders a row. QuestInfo.row builds its rows' tags here too.
@@ -75,7 +71,7 @@ function Sections.rowTags(q, class)
   }
 end
 
-local function makeRow(db, state, c)
+local function makeRow(c, state, yards)
   local q = c.quest
   local g = q.giver or {}
   local base = baseOf(c)
@@ -94,7 +90,7 @@ local function makeRow(db, state, c)
     xp = c.xp,
     -- name: an object's own name (data place field 6); NPC names are looked up by id
     giver = { mapID = g.mapID, x = g.x, y = g.y, kind = g.kind, id = g.id, name = g.name },
-    yards = rowYards(db, state, c),
+    yards = yards,
     tags = Sections.rowTags(q, q.classQuest and state.classFile or nil),
   }
 end
@@ -193,17 +189,23 @@ function Sections.build(db, state, candidates, zones)
     if z.mapID ~= state.mapID then nextZone = z.mapID; break end
   end
 
-  -- Takes candidates matching pred in order; rows are marked used only if kept.
+  -- Takes candidates matching pred in order; rows are built, and marked used, only for the
+  -- ones kept (the sorters read just what `picked` carries).
   local function take(pred, sorter, limit)
-    local rows = {}
+    local picked = {}
     for _, c in ipairs(candidates) do
       if not used[c.quest.id] and pred(c) then
-        rows[#rows + 1] = makeRow(db, state, c)
+        picked[#picked + 1] = { c = c, questID = c.quest.id, level = c.quest.level, xp = c.xp,
+          yards = Sections.yards(db, state, c.quest, baseOf(c)) }
       end
     end
-    table.sort(rows, sorter)
-    if limit then rows = limited(rows, limit) end
-    for _, r in ipairs(rows) do used[r.questID] = true end
+    table.sort(picked, sorter)
+    if limit then picked = limited(picked, limit) end
+    local rows = {}
+    for i, p in ipairs(picked) do
+      rows[i] = makeRow(p.c, state, p.yards)
+      used[p.questID] = true
+    end
     return rows
   end
 

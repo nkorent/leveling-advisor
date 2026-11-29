@@ -300,8 +300,10 @@ def locate(zones: dict, continent: int, mx: float, my: float, hints: ZoneHints |
            table: str | None = None, names=()) -> tuple[tuple | None, dict | None]:
     """The zone of a continent-normalized point: ((uiMapID, x, y, by), None) or (None, problem).
 
-    zones: {uiMapID: {name, continent, rect, live[, kind]}} (curated.load_zones output). Candidates
-    are the live zones on `continent` whose census rect contains the point (battlegrounds have none).
+    zones: {uiMapID: {name, continent, rect, live[, kind, rect_continent]}} (curated.load_zones
+    output). Candidates are the live zones whose census rect lies on `continent` (rect_continent,
+    else continent: a zone curated without a continent, Riverglades, is still placed by its rect)
+    and contains the point (battlegrounds have none).
     by: "rect" when exactly one zone rect contains it; when two or more do, "hint" when the hints
     (`table`, the entries of `names`) name one of them (the first hinted zone whose rect contains
     the point; a hint beats a city rect), else "city" when one city rect contains it (it wins over
@@ -311,7 +313,8 @@ def locate(zones: dict, continent: int, mx: float, my: float, hints: ZoneHints |
     with its zone coordinates. x, y are 0-100 on the chosen zone's map. A hint counts as used
     only when it chose a point's zone.
     """
-    cands = [m for m in sorted(zones) if zones[m].get("live") and zones[m].get("continent") == continent
+    cands = [m for m in sorted(zones) if zones[m].get("live")
+             and (zones[m].get("rect_continent") or zones[m].get("continent")) == continent
              and zones[m].get("kind") != "battleground" and _rect_ok(zones[m].get("rect"))
              and zones[m]["rect"][0] <= mx <= zones[m]["rect"][1] and zones[m]["rect"][2] <= my <= zones[m]["rect"][3]]
     listing = [{"map": m, "name": zones[m]["name"], **dict(zip("xy", _zone_xy(zones[m]["rect"], mx, my)))}

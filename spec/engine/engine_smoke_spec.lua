@@ -2,21 +2,8 @@
 -- client loads the TOC, and prints zones, the dungeon and the sections. Here its output is
 -- parsed and checked, so a broken data build or engine fails the suite (and the release build).
 -- Skipped when the generated data or luajit is absent.
-local DATA = { "Meta", "Zones", "NPCs", "Dungeons", "Quests" }
+local H = require("spec.helpers.engine")
 local SECTION_KEYS = { turnin = true, here = true, class = true, chains = true, next = true, later = true }
-
-local function exists(p)
-  local f = io.open(p, "r")
-  if f then f:close() end
-  return f ~= nil
-end
-
-local function haveData()
-  for _, f in ipairs(DATA) do
-    if not exists("LevelingAdvisor/Data/" .. f .. ".lua") then return false end
-  end
-  return true
-end
 
 local function haveLuajit()
   local status = os.execute("command -v luajit >/dev/null 2>&1")
@@ -38,7 +25,7 @@ local function lines(s)
   return out
 end
 
--- Parses the report into { files, data, state, zones = {...}, dungeon, sections = {...} }.
+-- Parses the report into { files, data, state, zones = {...}, dungeon, sections = {...}, journey }.
 local function parse(out)
   local r = { zones = {}, sections = {} }
   local section
@@ -70,17 +57,19 @@ local function parse(out)
     end
     local ri, rid = l:match("^    (%d+)%. (%d+) ")
     if ri and section then section.shown[#section.shown + 1] = tonumber(rid) end
+    local jn, js, jk = l:match("^journey: (%d+) steps, (%d+) s, (%d+) skipped$")
+    if jn then r.journey = { steps = tonumber(jn), seconds = tonumber(js), skipped = tonumber(jk) } end
+    local jwhy = l:match("^journey: none %((%a+)%)$")
+    if jwhy then r.journey = { none = jwhy } end
   end
   return r
 end
 
-;((haveData() and haveLuajit()) and describe or pending)("tools/engine-smoke.lua on the shipped data", function()
+;((H.haveData() and haveLuajit()) and describe or pending)("tools/engine-smoke.lua on the shipped data", function()
   local ns
   setup(function()
     ns = {}
-    for _, f in ipairs(DATA) do
-      assert(loadfile("LevelingAdvisor/Data/" .. f .. ".lua"))("LevelingAdvisor", ns)
-    end
+    H.loadData(ns)
   end)
 
   local function count(t)
@@ -97,7 +86,7 @@ end
     assert.is_nil(out:find("engine-smoke:", 1, true), out)
     local r = parse(out)
     -- the TOC lists the five Data files and Core/DB.lua plus the Engine files
-    assert.same({ data = 5, engine = 16 }, r.files)
+    assert.same({ data = 5, engine = 17 }, r.files)
     -- the report counts what the Data files hold
     local D = ns.Data
     assert.same({ quests = count(D.quests), npcs = count(D.npcs), zones = count(D.zones),
@@ -137,6 +126,13 @@ end
       assert.is_true(s.rows >= 1, out)
       assert.equals(math.min(3, s.rows), #s.shown, out)
       for _, id in ipairs(s.shown) do assert.is_truthy(D.quests[id], out) end
+    end
+    -- the Turn-in journey line (0.7.0): the first 8 listed quests turned in, or why not
+    assert.is_table(r.journey, out)
+    if r.journey.none then
+      assert.is_true(r.journey.none == "nothing" or r.journey.none == "nowhere", out)
+    else
+      assert.is_true(r.journey.steps >= 1 and r.journey.seconds > 0 and r.journey.skipped <= 8, out)
     end
     return r
   end

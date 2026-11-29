@@ -85,10 +85,12 @@ end
 function DB.new(data)
   local self = setmetatable({}, DB)
   self.data = data
-  self.cache = {}
+  -- Weak: a compute decodes every quest in reach, and only the candidates it keeps stay in use.
+  self.cache = setmetatable({}, { __mode = "v" })
   self.stubCache = {}
   self.zoneCache = {}
   self.ids = sortedKeys(data.quests)
+  self.zones = sortedKeys(data.zones)
   self.byZone = {}
   for _, id in ipairs(self.ids) do
     local g = data.quests[id][11]
@@ -112,6 +114,12 @@ function DB:quest(id)
   return q
 end
 
+-- A quest's level straight from the data, without decoding it (nil: unknown quest or level).
+function DB:questLevel(id)
+  local r = self.data.quests and self.data.quests[id]
+  return r and r[6]
+end
+
 -- An excluded quest that shipped quests need as a prerequisite (the data's questStubs), or nil.
 function DB:stub(id)
   local s = self.stubCache[id]
@@ -123,9 +131,10 @@ function DB:stub(id)
   return s
 end
 
--- Fresh ascending copy each call (questsInZone too: byZone is filled in id order).
--- Candidates, Route and Travel rely on this and do not sort again.
-function DB:questIDs() return copyList(self.ids) end
+-- Ascending, and not to be changed: questIDs and zoneIDs are the lists built once (Candidates,
+-- Route and Travel rely on the order and do not sort again). questsInZone is a fresh copy
+-- (byZone is filled in id order).
+function DB:questIDs() return self.ids end
 function DB:stubIDs() return sortedKeys(self.data.questStubs) end
 function DB:questsInZone(mapID) return copyList(self.byZone[mapID]) end
 
@@ -145,7 +154,7 @@ function DB:zone(mapID)
   self.zoneCache[mapID] = z
   return z
 end
-function DB:zoneIDs() return sortedKeys(self.data.zones) end
+function DB:zoneIDs() return self.zones end
 function DB:continent(mapID) return self.data.continents and self.data.continents[mapID] end
 function DB:dungeon(key) return self.data.dungeons and self.data.dungeons[key] end
 function DB:dungeonKeys() return sortedKeys(self.data.dungeons) end

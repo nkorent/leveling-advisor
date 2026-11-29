@@ -228,13 +228,19 @@ end
 -- "Guide: On/Paused/Off" and "Resume guide", on their own row right
 -- under the recommendations heading's rule. Labels follow Guide.onChange; hidden
 -- without the guide module. Paused, the toggle still turns the guide off and
--- Resume guide resumes it.
+-- Resume guide resumes it. The journey button is hidden without the journey module
+-- (a new file in 0.7.0: missing after an update followed by a /reload only).
 local function refreshGuide()
   local G = ns.UI.Guide
   local on = G and G.enabled()
   if view.guideToggle then
     view.guideToggle:SetShown(G ~= nil)
     view.guideToggle:SetText(G and G.label() or L["Guide: Off"])
+  end
+  local J = ns.UI.Journey
+  if view.journey then
+    view.journey:SetShown(J ~= nil and J.offered() and true or false)
+    if J then view.journey:SetText(J.label()) end
   end
   if view.guideContinue then
     view.guideContinue:SetShown(G ~= nil)
@@ -273,7 +279,15 @@ function MainView.buildGuideControls(right)
     local G = ns.UI.Guide
     if G then G.setEnabled(not G.enabled()) end
   end)
+  -- "Turn-in journey" / "Stop journey": left of the guide toggle, there while a journey can start or runs
+  view.journey = Style.button(right, L["Turn-in journey"], 110)
+  fitWidth(view.journey, { L["Turn-in journey"], L["Stop journey"] }, 90, 110)
+  view.journey:SetPoint("RIGHT", view.guideToggle, "LEFT", -4, 0)
+  view.journey:SetScript("OnClick", function()
+    if ns.UI.Journey then ns.UI.Journey.toggle() end
+  end)
   if ns.UI.Guide then ns.UI.Guide.onChange(refreshGuide) end
+  if ns.UI.Journey then ns.UI.Journey.onChange(refreshGuide) end
   refreshGuide()
 end
 

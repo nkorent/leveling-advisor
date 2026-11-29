@@ -59,6 +59,28 @@ function Util.safe(fn, ...)
   return settle(pcall(fn, ...))
 end
 
+-- Secret values: the client hides some values from addons. One may be passed on, but never
+-- compared, measured, indexed or used in arithmetic, so it is checked here first.
+-- True when v is secret: issecretvalue says so, or canaccessvalue says the addon cannot read
+-- it. A check that fails or gives no answer counts as secret; without the APIs nothing is.
+function Util.isSecret(v)
+  if type(issecretvalue) == "function" and Util.call(issecretvalue, v) ~= false then return true end
+  if type(canaccessvalue) == "function" and Util.call(canaccessvalue, v) ~= true then return true end
+  return false
+end
+
+-- v, or nil when it is secret.
+function Util.readable(v)
+  if Util.isSecret(v) then return nil end
+  return v
+end
+
+-- v when it is a readable finite number, else nil.
+function Util.readableNumber(v)
+  if Util.isSecret(v) or type(v) ~= "number" or v ~= v or v == math.huge or v == -math.huge then return nil end
+  return v
+end
+
 -- Game names in the client's language (UI/Names.lua), looked up when used and fail-soft:
 -- a file added in an update is not loaded until the client restarts, and some specs load
 -- only a few files. Without it every name is the data name, and the data name counts as
@@ -176,6 +198,11 @@ function Util.npcIDFromGUID(guid)
   local kind, id = guid:match("^(%a+)%-[^-]*%-[^-]*%-[^-]*%-[^-]*%-(%d+)%-")
   if kind ~= "Creature" and kind ~= "Vehicle" then return nil end
   return tonumber(id)
+end
+
+-- The string itself when it has text, else nil.
+function Util.nonEmpty(s)
+  return type(s) == "string" and s ~= "" and s or nil
 end
 
 function Util.say(msg)

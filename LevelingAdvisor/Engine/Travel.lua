@@ -6,14 +6,16 @@ local Travel = {}
 ns.Travel = Travel
 
 -- Zone faction is a questing affinity, not a wall: only the other faction's
--- capital (a city) is closed to a traveller.
+-- capital (a city) is closed to a traveller. Also the Turn-in journey's rule (Journey.lua).
 local function enterable(z, factionID)
   if z == nil or not z.live then return false end
   local enemyCapital = z.kind == "city" and ns.Eligibility.otherFaction(z.faction, factionID)
   return not enemyCapital
 end
+Travel.enterable = enterable
 
--- The point where a traveller lands in `to` after taking a `kind` link from `from`.
+-- The point where a traveller lands in `to` after taking a `kind` link from `from`: the
+-- link back's departure, else the zone's middle. A new { mapID, x, y } each call.
 local function arrivalPoint(db, to, from, kind)
   local z = db:zone(to)
   for _, l in ipairs(z and z.links or {}) do
@@ -21,6 +23,7 @@ local function arrivalPoint(db, to, from, kind)
   end
   return { to, 50, 50 }
 end
+Travel.arrivalPoint = arrivalPoint
 
 function Travel.fromPlayer(db, state)
   local reach = {}
@@ -28,16 +31,16 @@ function Travel.fromPlayer(db, state)
   local T = ns.Tuning
   local factionID = ns.Eligibility.FACTION_ID[state.faction]
 
-  -- The graph's nodes: every zone, plus the player's map when the data has no zone for it.
+  -- The graph's nodes: every zone, plus the player's map when the data has no zone for it
+  -- (a copy then: zoneIDs is shared).
   local nodes = db:zoneIDs()
-  local listed = false
-  for _, id in ipairs(nodes) do
-    if id == state.mapID then listed = true; break end
+  if not db:zone(state.mapID) then
+    nodes = { unpack(nodes) }
+    nodes[#nodes + 1] = state.mapID
   end
-  if not listed then nodes[#nodes + 1] = state.mapID end
 
   reach[state.mapID] = {
-    xp = 0, hops = {},
+    xp = 0,
     arrive = (state.x and state.y) and { state.mapID, state.x, state.y } or { state.mapID, 50, 50 },
   }
 
@@ -62,14 +65,7 @@ function Travel.fromPlayer(db, state)
         local cost = node.xp + (yards or 0) * T.TRAVEL_XP_PER_YD + (T.LINK_XP[l.kind] or 0)
         local existing = reach[l.to]
         if existing == nil or cost < existing.xp then
-          local hops = {}
-          for i, h in ipairs(node.hops) do hops[i] = h end
-          hops[#hops + 1] = l.label
-          reach[l.to] = {
-            xp = cost, hops = hops,
-            arrive = arrivalPoint(db, l.to, cur, l.kind),
-            approx = (node.approx or yards == nil) or nil,
-          }
+          reach[l.to] = { xp = cost, arrive = arrivalPoint(db, l.to, cur, l.kind) }
         end
       end
     end

@@ -42,6 +42,13 @@ function List.new(parent, init)
   return list
 end
 
+-- The pool's widget at slot i, made with make() the first time.
+function List.pooled(list, i, make)
+  local w = list[i]
+  if not w then w = make(); list[i] = w end
+  return w
+end
+
 -- Builds a kind's widgets once per pooled frame (build(frame) -> part with
 -- .root), keeps them in frame["la" .. Kind], and hides the other kinds' roots.
 function List.part(frame, kind, build)

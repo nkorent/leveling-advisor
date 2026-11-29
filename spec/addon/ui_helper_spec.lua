@@ -394,3 +394,15 @@ describe("spec.helpers.ui", function()
     assert.is_table(ns.Events)
   end)
 end)
+
+describe("List.pooled", function()
+  it("makes a widget once per slot and hands the same one back", function()
+    local ns = ui.load({ noData = true })
+    local list, made = {}, 0
+    local function make() made = made + 1; return { n = made } end
+    local a = ns.UI.List.pooled(list, 1, make)
+    assert.equal(a, ns.UI.List.pooled(list, 1, make))
+    assert.equal(2, ns.UI.List.pooled(list, 2, make).n)
+    assert.equal(2, made)
+  end)
+end)

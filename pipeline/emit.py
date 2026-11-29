@@ -245,6 +245,13 @@ def _zone_faction(value):
     return _enum(ZONE_FACTION, value, "zone faction")
 
 
+def _area(a: dict) -> dict:
+    """A zone area (the build's: {rect, landmass, swim}) -> {rect = {left, right, top, bottom} (the
+    zone's 0-100), landmass, swim = false (only when no swim reaches or leaves it)}."""
+    return {"rect": [_coord(v) for v in a["rect"]], "landmass": a["landmass"],
+            "swim": False if a.get("swim") is False else None}
+
+
 def encode_zone(z: dict) -> dict:
     return {
         "name": z.get("name"),
@@ -255,9 +262,12 @@ def encode_zone(z: dict) -> dict:
         "live": bool(z.get("live")),
         "complete": bool(z.get("complete")),
         "yards": list(z["yards"]) if z.get("yards") else None,
-        "rect": list(z["rect"]) if z.get("rect") else None,
+        "rect": list(z["rect"]) if z.get("rect") and z.get("continent") is not None else None,  # on its continent
         "links": [_link(link) for link in z.get("links") or []],
         "kind": z.get("kind") or None,     # "city" | "battleground" | nil (a leveling zone)
+        "landmass": z.get("landmass"),     # a uiMapID naming it (adjacency.landmasses), or nil
+        "swim": False if z.get("swim") is False else None,   # no swim reaches or leaves the landmass
+        "areas": [_area(a) for a in z.get("areas") or []] or None,  # parts that are landmasses of their own
     }
 
 
@@ -326,8 +336,11 @@ def emit_zones(zones: dict[int, dict], continents: dict[int, dict], path: Path) 
     """Data/Zones.lua: ns.Data.zones and ns.Data.continents.
 
     zones: {uiMapID: {name, continent, faction ("Alliance" | "Horde" | "Contested" | "Both" | 1-3),
-    min_level, max_level, live, complete, yards, rect, kind ("city" | "battleground" | absent),
-    links: [{to, kind, x, y, label, faction}]}}.
+    min_level, max_level, live, complete, yards, rect (written only with a continent: it lies on it),
+    kind ("city" | "battleground" | absent), landmass (a uiMapID, or absent), swim (false: no swim
+    reaches or leaves the landmass; written only then), areas ([{rect, landmass, swim}]: parts of the
+    zone that are landmasses of their own, rect [left, right, top, bottom] in its 0-100; written only
+    when there are some), links: [{to, kind, x, y, label, faction}]}}.
     continents: census maps ({uiMapID: {name, mapType, yards, ...}}); only maps with mapType == 2
     (Continent) are written, with their name and yards.
     """

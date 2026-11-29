@@ -5,7 +5,8 @@
 -- Loads the Data\, Core\Locale.lua, Core\DB.lua and Engine\ files listed in LevelingAdvisor.toc,
 -- in TOC order, the way the client does, chunk("LevelingAdvisor", ns), builds
 -- ns.DB.new(ns.Data), runs ns.Engine.compute for one fixed player and prints the zones,
--- each section's title and row count, and its first 3 rows.
+-- each section's title and row count, and its first 3 rows; then one Turn-in journey line
+-- (ns.Journey.plan with the first 8 listed quests complete).
 -- Exits non-zero on any Lua error.
 local ADDON = "LevelingAdvisor"
 local ROOT = ((arg and arg[0]) or ""):match("^(.*)/tools/[^/]*$") or "."
@@ -53,6 +54,9 @@ local STATE = {
   completed = {}, log = {}, ignored = {}, recordedXP = {},
   settings = { elite = true, dungeons = true },
 }
+
+-- The journey line plans the turn-ins of this many quests (see main).
+local JOURNEY_QUESTS = 8
 
 -- Replaces the default player with the one named on the command line (all eight, or none).
 local function applyArgs(args)
@@ -146,6 +150,28 @@ local function main()
         str(r.name), str(r.level), str(r.color), str(r.state), str(r.xp), str(g.id), str(g.mapID), str(g.x),
         str(g.y), r.yards and string.format("%.0f", r.yards) or "-"))
     end
+  end
+
+  -- The Turn-in journey (0.7.0) for this player once the first JOURNEY_QUESTS quests the
+  -- sections list are complete in the log: a copy of the state, so the report above stays as
+  -- it was. At walking speed, with no flight point and no Hearthstone.
+  local log, n = {}, 0
+  for _, s in ipairs(rec.sections or {}) do
+    for _, r in ipairs(s.rows or {}) do
+      if n < JOURNEY_QUESTS and r.questID and not log[r.questID] then
+        log[r.questID] = { complete = true }
+        n = n + 1
+      end
+    end
+  end
+  local journeyState = {}
+  for k, v in pairs(STATE) do journeyState[k] = v end
+  journeyState.log = log
+  local plan, why = ns.Journey.plan(db, journeyState, {})
+  if plan then
+    print(string.format("journey: %d steps, %.0f s, %d skipped", #plan.steps, plan.seconds, #plan.skipped))
+  else
+    print(string.format("journey: none (%s)", str(why)))
   end
 end
 

@@ -50,17 +50,26 @@ end
 describe("Settings", function()
   it("returns defaults when unset", function()
     local ns = setup()
-    for _, k in ipairs({ "elite", "dungeons", "pinsAll", "recorder", "minimap", "giverRibbon", "guide", "taskBox" }) do
+    for _, k in ipairs({ "elite", "dungeons", "pinsAll", "recorder", "minimap", "giverRibbon", "guide", "taskBox",
+        "compass" }) do
       assert.is_true(ns.Settings.get(k))
     end
     assert.equal(7, ns.Settings.get("markerIcon"))
-    assert.is_nil(ns.Settings.get("taskBoxPos"))
+    assert.is_nil(ns.Settings.get("sectionPos"))
+    assert.is_false(ns.Settings.get("sectionCollapsed"))
+    assert.is_nil(ns.Settings.get("compassPos"))
     assert.same({ elite = true, dungeons = true, pinsAll = true, recorder = true, minimap = true,
-      giverRibbon = true, guide = true, markerIcon = 7, taskBox = true,
-      pinScale = 1, fontScale = 1, windowScale = 1 }, ns.Settings.DEFAULTS)
+      giverRibbon = true, guide = true, markerIcon = 7, taskBox = true, sectionCollapsed = false,
+      compass = true, pinScale = 1, fontScale = 1, windowScale = 1 }, ns.Settings.DEFAULTS)
     assert.is_nil(ns.Settings.PER_CHARACTER.markerIcon) -- per account
     assert.is_nil(ns.Settings.PER_CHARACTER.taskBox)
-    assert.is_nil(ns.Settings.PER_CHARACTER.taskBoxPos)
+    assert.is_nil(ns.Settings.PER_CHARACTER.sectionPos)
+    assert.is_nil(ns.Settings.PER_CHARACTER.sectionCollapsed)
+    -- the compass: per account, and no compute when it changes
+    assert.is_nil(ns.Settings.PER_CHARACTER.compass)
+    assert.is_nil(ns.Settings.PER_CHARACTER.compassPos)
+    assert.is_nil(ns.Settings.ENGINE.compass)
+    assert.is_nil(ns.Settings.ENGINE.compassPos)
     for _, k in ipairs({ "pinScale", "fontScale", "windowScale" }) do
       assert.equal(1, ns.Settings.get(k))
       assert.is_nil(ns.Settings.PER_CHARACTER[k])
@@ -113,15 +122,15 @@ describe("Settings", function()
   end)
 
   -- spec 5.9: every data source is credited in the About line (final review).
-  local SOURCES = "data: QuestieDB Forever (GPL-3.0), outof.games, OpenMap (MIT), an in-game census of map sizes"
-    .. " and your own recorder."
+  local SOURCES = "data: QuestieDB Forever (GPL-3.0), outof.games, OpenMap (MIT), Blizzard client tables (wago.tools),"
+    .. " an in-game census of map sizes and your own recorder."
 
   it("aboutLine with and without data meta", function()
     local ns = setup()
-    assert.equals("Leveling Advisor 0.6.1 — GPL-3.0 — " .. SOURCES .. " Game data not built.",
+    assert.equals("Leveling Advisor 0.7.0 — GPL-3.0 — " .. SOURCES .. " Game data not built.",
       ns.Settings.aboutLine())
     ns.Data = { meta = { gameData = "1.60.1" } }
-    assert.equals("Leveling Advisor 0.6.1 — GPL-3.0 — " .. SOURCES .. " Game data 1.60.1.",
+    assert.equals("Leveling Advisor 0.7.0 — GPL-3.0 — " .. SOURCES .. " Game data 1.60.1.",
       ns.Settings.aboutLine())
   end)
 
@@ -130,7 +139,7 @@ describe("Settings", function()
     local readme = f:read("*a")
     f:close()
     local status = readme:match("\nStatus: ([^\n]*)")
-    for _, name in ipairs({ "QuestieDB Forever", "outof.games", "OpenMap", "in-game census" }) do
+    for _, name in ipairs({ "QuestieDB Forever", "outof.games", "OpenMap", "wago.tools", "in-game census" }) do
       assert.truthy(status:find(name, 1, true), name)
     end
     assert.falsy(readme:find("distance to the next", 1, true))
@@ -145,10 +154,11 @@ describe("Settings", function()
       "Show minimap button",
       "Mark recommended quests at quest givers",
       "Guide: set a waypoint to the next step automatically",
-      "Show what to do at the waypoint",
+      "Show the Leveling Advisor section next to the quest tracker",
+      "Show the compass",
     }
 
-    it("uses Settings when present and builds eight labelled checkboxes", function()
+    it("uses Settings when present and builds nine labelled checkboxes", function()
       local registered = {}
       local cat = { GetID = function() return 42 end }
       local ns, _, _, created = setup({
@@ -163,7 +173,7 @@ describe("Settings", function()
       assert.equals(cat, registered.cat)
       assert.equals("Leveling Advisor", registered.name)
       local boxes = checkboxes(created)
-      assert.equals(8, #boxes)
+      assert.equals(9, #boxes)
       for i, b in ipairs(boxes) do assert.equals(LABELS[i], b.Text.text) end
       -- OnShow reflects settings
       registered.frame.scripts.OnShow(registered.frame)
@@ -242,7 +252,7 @@ describe("Settings", function()
         if f.name == "Leveling Advisor" then panels = panels + 1 end
       end
       assert.equals(1, panels)
-      assert.equals(8, #checkboxes(created))
+      assert.equals(9, #checkboxes(created))
     end)
 
     it("registers its panel once", function()
@@ -259,7 +269,7 @@ describe("Settings", function()
       ns.Settings.open()
       assert.equals(cat, ns.Settings.registerPanel())
       assert.equals(1, registered)
-      assert.equals(8, #checkboxes(created))
+      assert.equals(9, #checkboxes(created))
     end)
 
     it("falls back to the legacy opener", function()

@@ -3,6 +3,7 @@ local UnlockPath = ns.UI.UnlockPath
 local UI = ns.UI
 local Style, QuestInfo = UI.Style, UI.QuestInfo
 local method = ns.Util.method
+local pooled = UI.List.pooled
 local L, Locale = ns.L, ns.Locale
 
 -- The Unlock Path section of the quest detail page: the quests to do before this one
@@ -118,12 +119,6 @@ end
 ---------------------------------------------------------------------------
 -- Widgets.
 ---------------------------------------------------------------------------
-local function pooled(list, i, make)
-  local w = list[i]
-  if not w then w = make(); list[i] = w end
-  return w
-end
-
 local function disc(parent, size, layer)
   local t = Style.texture(parent, layer, nil, DISC)
   t:SetSize(size, size)

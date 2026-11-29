@@ -3,21 +3,6 @@
 -- four maps per faction. Skipped when the generated data is absent.
 local H = require("spec.helpers.engine")
 
-local DATA = { "Meta", "Zones", "NPCs", "Dungeons", "Quests" }
-
-local function exists(p)
-  local f = io.open(p, "r")
-  if f then f:close() end
-  return f ~= nil
-end
-
-local function haveData()
-  for _, f in ipairs(DATA) do
-    if not exists("LevelingAdvisor/Data/" .. f .. ".lua") then return false end
-  end
-  return true
-end
-
 local ALLIANCE = {
   races = { { 1, "WARRIOR", 1 }, { 8, "DRUID", 1024 }, { 2 ^ 32, "MAGE", 128 } },
   maps = { 1429, 1439, 1440, 1434 }, -- Elwynn, Darkshore, Ashenvale, Stranglethorn
@@ -50,15 +35,13 @@ local function label(s)
   return string.format("%s race %.0f level %d on %d", s.faction, s.raceMask, s.level, s.mapID)
 end
 
-;(haveData() and describe or pending)("Engine invariants on the shipped data", function()
+;(H.haveData() and describe or pending)("Engine invariants on the shipped data", function()
   local ns, db, T, chars, runs
   local FACTION = { Alliance = 1, Horde = 2 }
 
   setup(function()
     ns = H.load()
-    for _, f in ipairs(DATA) do
-      assert(loadfile("LevelingAdvisor/Data/" .. f .. ".lua"))("LevelingAdvisor", ns)
-    end
+    H.loadData(ns)
     db = ns.DB.new(ns.Data)
     T = ns.Tuning
     chars = characters()
@@ -655,7 +638,7 @@ end)
 -- The dungeon by the owner's rule (0.6.1, design "Owner override"; fix round 1 ruling): the
 -- level fit (Best at = the middle of the range) and the dungeon quests the player can do now,
 -- never travel. Level grids on the shipped data.
-;(haveData() and describe or pending)("The recommended dungeon on the shipped data", function()
+;(H.haveData() and describe or pending)("The recommended dungeon on the shipped data", function()
   local ns, db
   local FACTION = { Alliance = 1, Horde = 2 }
   -- { faction, raceMask, classFile, classMask }: every race, a class each, Skyborne included
@@ -699,9 +682,7 @@ end)
 
   setup(function()
     ns = H.load()
-    for _, f in ipairs(DATA) do
-      assert(loadfile("LevelingAdvisor/Data/" .. f .. ".lua"))("LevelingAdvisor", ns)
-    end
+    H.loadData(ns)
     db = ns.DB.new(ns.Data)
   end)
 

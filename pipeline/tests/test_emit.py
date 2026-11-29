@@ -435,6 +435,11 @@ def test_emit_zones_and_continents(tmp_path):
                          {"to": 1411, "kind": "zeppelin", "x": 1.0, "y": 2.0, "label": "zep", "faction": "Horde"}]},
         1440: {"name": "Ashenvale", "continent": 1414, "faction": "Contested", "live": False, "complete": False,
                "min_level": None, "max_level": None, "yards": None, "rect": None, "links": []},
+        1438: {"name": "Teldrassil", "continent": 1414, "faction": "Alliance", "live": True, "complete": True,
+               "yards": [5000.0, 3300.0], "rect": [0.36, 0.5, 0.04, 0.18], "links": [], "landmass": 1438},
+        2548: {"name": "Riverglades", "continent": None, "faction": "Contested", "live": True, "complete": True,
+               "yards": [4850.0, 3233.3], "rect": [0.51, 0.65, 0.59, 0.73], "rect_continent": 1415, "links": [],
+               "landmass": 2548},
     }
     census_maps = {1414: {"name": "Kalimdor", "mapType": 2, "yards": [36800.0, 24533.3]},
                    947: {"name": "Azeroth", "mapType": 1, "yards": None},
@@ -451,8 +456,39 @@ def test_emit_zones_and_continents(tmp_path):
     a = data.zones[1440]
     assert (a.faction, a.live, a.complete, a.minLevel, a.yards, a.rect) == (3, False, False, None, None, None)
     assert lua_values(a.links) == []
+    # the landmass (a uiMapID naming it) only where it is set
+    assert (data.zones[1438].landmass, d.landmass, a.landmass) == (1438, None, None)
+    # a rect lies on the zone's continent: none is written without one
+    r = data.zones[2548]
+    assert (r.continent, r.rect, r.landmass, lua_values(r.yards)) == (None, None, 2548, [4850, 3233.3])
+    assert lua_values(data.zones[1438].rect) == [0.36, 0.5, 0.04, 0.18]
     assert sorted(data.continents.keys()) == [1414]
     assert data.continents[1414].name == "Kalimdor" and lua_values(data.continents[1414].yards) == [36800, 24533.3]
+
+
+def test_emit_zones_swim_and_areas(tmp_path):
+    """Teldrassil: its landmass takes no swim (written only then), and its Rut'theran Village area is
+    a landmass of its own, its rect in the zone's 0-100 (a build zone: swim and areas as the build sets them)."""
+    base = {"continent": 1414, "faction": "Alliance", "live": True, "complete": True, "links": []}
+    zones = {
+        1438: {**base, "name": "Teldrassil", "landmass": 1438, "swim": False,
+               "areas": [{"area": 702, "name": "Rut'theran Village", "rect": [51.8, 61.44, 86.3, 100],
+                          "landmass": 702, "swim": True}]},
+        1457: {**base, "name": "Darnassus", "landmass": 1438, "swim": False, "areas": []},
+        1439: {**base, "name": "Darkshore", "landmass": 1411, "swim": True},
+        1440: {**base, "name": "Ashenvale", "landmass": 1411, "areas": [{"rect": [0, 10, 0, 10], "landmass": 9,
+                                                                         "swim": False}]},
+    }
+    emit_zones(zones, {}, tmp_path / "Zones.lua")
+    data = load_lua(tmp_path / "Zones.lua").Data
+    tel = data.zones[1438]
+    assert (tel.landmass, tel.swim) == (1438, False)
+    shore = tel.areas[1]
+    assert lua_values(shore.rect) == [51.8, 61.4, 86.3, 100] and shore.landmass == 702
+    assert (shore.swim, shore.name, shore.area, tel.areas[2]) == (None, None, None, None)
+    assert (data.zones[1457].swim, data.zones[1457].areas) == (False, None)
+    assert (data.zones[1439].swim, data.zones[1439].areas) == (None, None)
+    assert data.zones[1440].areas[1].swim is False
 
 
 def test_emit_zones_rejects_unknown_link_kind_and_faction(tmp_path):

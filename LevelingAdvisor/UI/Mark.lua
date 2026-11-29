@@ -90,10 +90,7 @@ function Mark.verdict(name, info)
   return Locale.format("%s is not in sight — try again when you're closer.", name)
 end
 
--- Without issecretvalue nothing is secret.
-local function isSecret(v)
-  return type(issecretvalue) == "function" and call(issecretvalue, v) == true
-end
+local isSecret = ns.Util.isSecret
 
 -- The verdict's info from the live unit APIs. A secret value is never compared.
 local function liveInfo()

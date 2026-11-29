@@ -14,9 +14,6 @@ describe("quest menu, Link to Chat and Ignore", function()
     db, state, Menu = ns.Advisor.db, ns.Advisor.last.state, ns.UI.Menu
   end
   local function labels(e) local t = {} for i, x in ipairs(e) do t[i] = x.label end return t end
-  local function button(label)
-    for _, b in ipairs(fake.menu.buttons) do if b.label == label then return b end end
-  end
 
   it("entries", function()
     load()
@@ -44,7 +41,7 @@ describe("quest menu, Link to Chat and Ignore", function()
     load()
     local spy = ui.spy(ns.UI.Nav, "showQuest", function() return true end)
     Menu.open(fake.newFrame("Frame"), 4763)
-    button("Show on Map").fn()
+    ui.button(fake, "Show on Map").fn()
     assert.equal(4763, spy.calls[1][1])
   end)
 
@@ -52,12 +49,12 @@ describe("quest menu, Link to Chat and Ignore", function()
     load()
     local spy = ui.spy(ns.Advisor.scheduler, "request")
     Menu.open(fake.newFrame("Frame"), 4763)
-    button("Ignore This Quest").fn()
+    ui.button(fake, "Ignore This Quest").fn()
     assert.is_true(ns.chardb.ignored[4763])
     assert.equal("settings", spy.calls[1][2])
     assert.truthy(fake.out[#fake.out]:find("Ignoring The Blackwood Corrupted. Type /advisor unignore 4763 to undo.", 1, true))
     Menu.open(fake.newFrame("Frame"), 4763)
-    button("Stop Ignoring This Quest").fn()
+    ui.button(fake, "Stop Ignoring This Quest").fn()
     assert.is_nil(ns.chardb.ignored[4763])
     assert.equal(2, #spy.calls)
     assert.truthy(fake.out[#fake.out]:find("No longer ignoring The Blackwood Corrupted.", 1, true))

@@ -207,11 +207,6 @@ local function luminance(r, g, b)
   return 0.2126 * r + 0.7152 * g + 0.0722 * b
 end
 
-function Style.isInk(color)
-  if type(color) ~= "table" then return false end
-  return luminance(color[1], color[2], color[3]) < 0.5
-end
-
 -- GameFont* objects carry a black drop shadow meant for dark backgrounds; on
 -- the parchment it smears dark ink. QuestFont and friends have none.
 local function hasFontShadow(fs)
@@ -240,14 +235,14 @@ function Style.setTextColor(fs, r, g, b)
   end
 end
 
--- A left-justified FontString (default QuestFont) at the text size, in `color` when
--- given. fs.laFont is the Blizzard font's name.
-function Style.text(parent, font, color)
+-- A FontString (default QuestFont) at the text size, justified `justify` (default LEFT), in
+-- `color` when given. fs.laFont is the Blizzard font's name.
+function Style.text(parent, font, color, justify)
   font = font or "QuestFont"
   local fs = parent:CreateFontString(nil, "ARTWORK", font)
   fs.laFont = font
   Style.useFont(fs, font)
-  fs:SetJustifyH("LEFT")
+  fs:SetJustifyH(justify or "LEFT")
   if color then Style.setTextColor(fs, color[1], color[2], color[3]) end
   return fs
 end
@@ -327,6 +322,120 @@ function Style.pinButton(parent, onClick)
   end)
   b:SetScript("OnLeave", function() if type(GameTooltip) == "table" then GameTooltip:Hide() end end)
   return b
+end
+
+---------------------------------------------------------------------------
+-- A frame the player drags to a spot of their own: the Leveling Advisor section and the compass.
+-- The dragged spot is a setting ({ point, relPoint, x, y } on UIParent, per account); without
+-- one the frame sits at its default spot. Frames move out of combat only: in combat a move
+-- waits for PLAYER_REGEN_ENABLED, a drag does not start, and a drag under way ends (and is
+-- saved) when the fight starts.
+---------------------------------------------------------------------------
+-- frame: a movable frame on UIParent; key: the setting that keeps the dragged spot;
+-- defaultSpot(): point, relPoint, x, y on UIParent. Made at login (it listens to the combat
+-- events). Returns the mover:
+--   mover.place()   places the frame now: true; in combat false, and it moves after the fight
+--   mover.follow()  the default spot again (it may have moved), unless a spot is saved or a
+--                   drag is on
+--   mover.reset()   forgets the dragged spot and places the frame (place's result)
+--   mover.startDrag(), mover.stopDrag()  the OnDragStart and OnDragStop handlers
+--   mover.where     "saved" or "default": where it was placed last (nil before that)
+function Style.mover(frame, key, defaultSpot)
+  local S, U = ns.Settings, ns.Util
+  local mover = {}
+  local waiting, dragging = false, false
+
+  -- The dragged spot, or nil.
+  local function saved()
+    local p = S.get(key)
+    if type(p) == "table" and type(p.point) == "string" then return p end
+    return nil
+  end
+
+  -- Anchors the frame on UIParent; nothing when it is there already.
+  local function anchor(point, relPoint, x, y)
+    local p, rel, rp, px, py = frame:GetPoint(1)
+    if frame:GetNumPoints() == 1 and p == point and rel == UIParent and rp == relPoint and px == x and py == y then
+      return true
+    end
+    frame:ClearAllPoints()
+    return pcall(frame.SetPoint, frame, point, UIParent, relPoint, x, y)
+  end
+
+  local function apply()
+    local p = saved()
+    if p and anchor(p.point, type(p.relPoint) == "string" and p.relPoint or p.point,
+        tonumber(p.x) or 0, tonumber(p.y) or 0) then
+      mover.where = "saved"
+      return
+    end
+    anchor(defaultSpot())
+    mover.where = "default"
+  end
+
+  function mover.place()
+    if U.inCombat() then
+      waiting = true
+      return false
+    end
+    waiting = false
+    U.safe(apply)
+    return true
+  end
+
+  function mover.follow()
+    if not dragging and not saved() then mover.place() end
+  end
+
+  function mover.reset()
+    S.set(key, nil)
+    return mover.place()
+  end
+
+  function mover.startDrag()
+    if U.inCombat() then return end
+    dragging = true
+    frame:StartMoving()
+  end
+
+  function mover.stopDrag()
+    if not dragging then return end
+    dragging = false
+    frame:StopMovingOrSizing()
+    local point, _, relPoint, x, y = frame:GetPoint(1)
+    if type(point) == "string" then S.set(key, { point = point, relPoint = relPoint, x = x, y = y }) end
+  end
+
+  -- PLAYER_REGEN_DISABLED comes just before the lockdown: a drag can still end then.
+  ns.Events.on("PLAYER_REGEN_DISABLED", function() mover.stopDrag() end)
+  ns.Events.on("PLAYER_REGEN_ENABLED", function()
+    if waiting then mover.place() end
+  end)
+  return mover
+end
+
+-- The addon's name, never translated (the section's headline, a context menu's title).
+Style.TITLE = "Leveling Advisor"
+
+-- A right-click menu on `owner` titled `title`; fill(root) adds its entries. Nothing without
+-- the client's MenuUtil.
+function Style.contextMenu(owner, title, fill)
+  if type(MenuUtil) ~= "table" or type(MenuUtil.CreateContextMenu) ~= "function" then return end
+  ns.Util.safe(MenuUtil.CreateContextMenu, owner, function(_, root)
+    ns.Util.method(root, "CreateTitle", title)
+    fill(root)
+  end)
+end
+
+-- "Reset position" of a frame whose mover (Style.mover) may not exist yet: forgets the dragged
+-- spot kept under `key`. True when the frame moved now, false when the move waits for the end of
+-- the fight, nil without the frame.
+function Style.resetSpot(mover, key)
+  if not mover then
+    ns.Settings.set(key, nil)
+    return nil
+  end
+  return mover.reset()
 end
 
 ---------------------------------------------------------------------------

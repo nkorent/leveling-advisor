@@ -311,29 +311,33 @@ function Model.shownSteps(route)
   return shown, more
 end
 
--- A step whose first open action is an objective says what to do as the task box does
--- ("Kill Young Panther"): the box's first line, that objective's. nil when the box has
--- nothing better than "Go to the waypoint" (its fallback: the quest has no objective data).
-local function objectiveTitle(actions, state, db)
+-- A step's open actions in the task box's words: the box's first line ("Talk to Sentinel
+-- Shaya", "Kill Young Panther"; an objective step's is that objective's). nil when the box has
+-- nothing better than "Go to the waypoint" (its fallback: no usable data). The Leveling Advisor
+-- section words a Turn-in journey's next stops with it too. The second value is the box's model
+-- it read them from (nil when it made none): the compass takes its title when the words are nil.
+local function boxWords(actions, state, db)
   local first = actions[1]
   local TB = ns.UI.TaskBox
-  if not (first and first[2] == "objective" and type(TB) == "table" and type(TB.model) == "function") then
-    return nil
-  end
+  if not (first and type(TB) == "table" and type(TB.model) == "function") then return nil end
   local m = TB.model({ actions = actions, objectiveIndex = first[3] }, db, state, nil, gameName)
-  if type(m) ~= "table" or m.fallback or type(m.lines) ~= "table" then return nil end
+  if type(m) ~= "table" then return nil end
+  if m.fallback or type(m.lines) ~= "table" then return nil, m end
   local line = m.lines[1]
   local text = type(line) == "table" and line.text
-  if type(text) ~= "string" or text == "" then return nil end
-  return text
+  if type(text) ~= "string" or text == "" then return nil, m end
+  return text, m
 end
+Model.boxWords = boxWords
 
 -- plan: Advisor.plan of the top recommended zone, the guide's (the same plan the guide and the
 -- zone page read). The route's open steps from the current one: the first
 -- Tuning.ROUTE_SHOWN_STEPS as the zone page's step models (Model.route; the first is the
--- guide's target, an objective step titled in the task box's words), `more` the open steps
--- after them, `count` all open steps, `quests` every quest with an open action in a shown
--- step (the sections below leave those out). nil without an open step: the section is hidden.
+-- guide's target), each with `words`, what to do there in the task box's words (nil without
+-- them; an objective step is titled in them too, the Leveling Advisor section's "Next:" lines
+-- read them), `more` the open steps after them, `count` all open steps, `quests` every quest
+-- with an open action in a shown step (the sections below leave those out). nil without an open
+-- step: the section is hidden.
 function Model.yourRoute(plan, state, db)
   local route = Model.route(plan, state, db)
   if not (route and route.current) then return nil end
@@ -345,7 +349,9 @@ function Model.yourRoute(plan, state, db)
     for _, q in ipairs(step.quests) do
       if not q.done then out.quests[q.questID] = true end
     end
-    step.title = objectiveTitle(Model.openActions(plan.steps[step.index], state, db), state, db) or step.title
+    local open = Model.openActions(plan.steps[step.index], state, db)
+    step.words = boxWords(open, state, db)
+    if open[1] and open[1][2] == "objective" then step.title = step.words or step.title end
   end
   return out
 end

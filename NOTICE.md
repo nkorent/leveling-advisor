@@ -35,6 +35,13 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## Blizzard's client tables (via wago.tools)
+
+The Deeprun Tram and the Rut'theran Village ↔ Darnassus portal positions are computed from the game
+client's `AreaTrigger` and `UiMapAssignment` tables (build 1.60.1.71139), read from the CSV export
+of wago.tools (https://wago.tools). The tables are Blizzard Entertainment's game data. Only four
+positions, worked out from them, are used.
+
 ## Questie and QuestieDB (GPL-3.0)
 
 The quest database is imported from QuestieDB (https://github.com/Questie/QuestieDB, commit `6c9c712`),

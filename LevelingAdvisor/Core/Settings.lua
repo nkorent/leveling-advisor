@@ -8,11 +8,14 @@ local L, Locale = ns.L, ns.Locale
 local PANEL_NAME = "Leveling Advisor"
 
 -- markerIcon: the raid target marker that Shift+click puts on an NPC (1 Star .. 8 Skull; 7 Cross).
--- taskBox: the waypoint task box (UI/TaskBox.lua); its dragged spot is taskBoxPos (default nil).
+-- taskBox: the Leveling Advisor section next to the quest tracker (UI/Section.lua; the key is the
+-- 0.5.0 task box's, kept); its dragged spot is sectionPos (default nil), its fold sectionCollapsed.
+-- compass: the on-screen compass to the guide's waypoint (UI/Compass.lua); its dragged spot is
+-- compassPos (default nil).
 -- pinScale, fontScale, windowScale: the map icon, text and window sizes (Settings_.RANGES).
 Settings_.DEFAULTS = { elite = true, dungeons = true, pinsAll = true, recorder = true, minimap = true,
-  giverRibbon = true, guide = true, markerIcon = 7, taskBox = true,
-  pinScale = 1, fontScale = 1, windowScale = 1 }
+  giverRibbon = true, guide = true, markerIcon = 7, taskBox = true, sectionCollapsed = false,
+  compass = true, pinScale = 1, fontScale = 1, windowScale = 1 }
 
 -- The sizes, each a factor of the normal size: the world map's pins (UI/MapPins.lua), the
 -- addon's text (UI/Style.lua font objects) and the book window (UI/Window.lua). Their
@@ -35,7 +38,8 @@ local OPTIONS = {
   { key = "minimap", label = L["Show minimap button"] },
   { key = "giverRibbon", label = L["Mark recommended quests at quest givers"] },
   { key = "guide", label = L["Guide: set a waypoint to the next step automatically"] },
-  { key = "taskBox", label = L["Show what to do at the waypoint"] },
+  { key = "taskBox", label = L["Show the Leveling Advisor section next to the quest tracker"] },
+  { key = "compass", label = L["Show the compass"] },
 }
 
 local listeners = {}
@@ -96,7 +100,7 @@ end
 function Settings_.aboutLine()
   local meta = ns.Data and ns.Data.meta
   local game = meta and meta.gameData
-  return Locale.format("Leveling Advisor %s — GPL-3.0 — data: QuestieDB Forever (GPL-3.0), outof.games, OpenMap (MIT), an in-game census of map sizes and your own recorder.",
+  return Locale.format("Leveling Advisor %s — GPL-3.0 — data: QuestieDB Forever (GPL-3.0), outof.games, OpenMap (MIT), Blizzard client tables (wago.tools), an in-game census of map sizes and your own recorder.",
     tostring(ns.VERSION)) .. " "
     .. (game and Locale.format("Game data %s.", tostring(game)) or L["Game data not built."])
 end

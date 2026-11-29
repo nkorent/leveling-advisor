@@ -4,19 +4,7 @@
 -- 31.6, 8.2) start and end at the camp. The guide follows the player from point to point: each
 -- progress event re-plans the zone from where the player stands. Skipped without the data.
 local ui = require("spec.helpers.ui")
-
-local DATA = { "Meta", "Zones", "NPCs", "Dungeons", "Quests" }
-
-local function exists(p)
-  local f = io.open(p, "r")
-  if f then f:close() end
-  return f ~= nil
-end
-
-local have = true
-for _, f in ipairs(DATA) do
-  if not exists("LevelingAdvisor/Data/" .. f .. ".lua") then have = false end
-end
+local H = require("spec.helpers.engine")
 
 local STV, CAMP, BOOTY_BAY = 1434, { 35.6, 10.6 }, { 27.5, 77.4 }
 
@@ -27,7 +15,7 @@ local function copy(t)
   return out
 end
 
-;(have and describe or pending)("Guide on the shipped data: Nesingwary's camp", function()
+;(H.haveData() and describe or pending)("Guide on the shipped data: Nesingwary's camp", function()
   local ns, env, fake, Guide, db
   local state -- what the next snapshot returns
 
@@ -78,9 +66,7 @@ end
 
   local function load(level, ignored)
     ns, env, fake = ui.load({ noData = true, state = false })
-    for _, f in ipairs(DATA) do
-      assert(loadfile("LevelingAdvisor/Data/" .. f .. ".lua"))("LevelingAdvisor", ns)
-    end
+    H.loadData(ns)
     db = ns.DB.new(ns.Data)
     ns.Advisor.db = db
     Guide = ns.UI.Guide

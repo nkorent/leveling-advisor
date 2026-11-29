@@ -131,6 +131,14 @@ def test_point_outside_every_rect_is_a_problem_never_snapped():
         assert place is None and problem == {"type": "no-zone", "candidates": []}
 
 
+def test_zone_curated_without_a_continent_is_placed_by_its_census_rect():
+    """Riverglades: no continent in zones.toml, but its census rect still places OpenMap's points."""
+    zones = {8: {**zone("Offshore", None, [0.6, 0.9, 0.6, 0.9]), "rect_continent": 1414}}
+    place, problem = locate(zones, 1414, 0.75, 0.75)
+    assert problem is None and place == (8, 50.0, 50.0, "rect")
+    assert locate(zones, 1415, 0.75, 0.75)[1]["type"] == "no-zone"
+
+
 def test_not_live_zone_is_no_candidate():
     place, problem = locate(ZONES, 1414, 0.7, 0.7)                     # only Dead's rect
     assert place is None and problem["type"] == "no-zone"

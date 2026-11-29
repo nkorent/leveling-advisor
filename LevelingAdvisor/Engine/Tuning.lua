@@ -40,4 +40,25 @@ ns.Tuning = {
   -- ROUTE_IMPROVE_MAX_MS is what limits in-game time.
   ROUTE_IMPROVE_MAX_EVALUATED = 10000,
   ROUTE_IMPROVE_MIN_GAIN_YD = 1,
+  -- The Turn-in journey (0.7.0), costs in seconds. WALK_YDS: a running player's yards per
+  -- second, the floor of TravelMemory.speed(). A flight costs its straight line times
+  -- FLIGHT_DETOUR at FLIGHT_YDS, plus FLIGHT_OVERHEAD_S (take-off and landing). LINK_S: a zone
+  -- link's ride, the wait included. HEARTH_S: the Hearthstone's cast and loading screen; it is
+  -- used only when it saves at least HEARTH_MIN_GAIN_S. MAX_2OPT_MOVES: the moves one 2-opt
+  -- run may evaluate (a hard stop with no clock). SWIM_YDS: the swim speed when the client
+  -- gives none (an unbuffed character's, GetUnitSpeed's fourth return). SWIM_EFFORT: a swim's
+  -- seconds count this many times when the journey picks its way (time and effort: the owner
+  -- swims only when it is clearly faster); the minutes it says are the swim's own.
+  JOURNEY = {
+    WALK_YDS = 7,
+    FLIGHT_YDS = 32,
+    FLIGHT_DETOUR = 1.25,
+    FLIGHT_OVERHEAD_S = 20,
+    LINK_S = { boat = 300, zeppelin = 300, tram = 90, portal = 10 },
+    HEARTH_S = 25,
+    HEARTH_MIN_GAIN_S = 60,
+    MAX_2OPT_MOVES = 5000,
+    SWIM_YDS = 4.72,
+    SWIM_EFFORT = 1.5,
+  },
 }

@@ -1,4 +1,5 @@
 local ui = require("spec.helpers.ui")
+local H = require("spec.helpers.engine")
 
 local PREFIX = "|cffffd100Leveling Advisor:|r "
 -- The guide (on by default) sets a waypoint on every result: off where a spec
@@ -394,25 +395,13 @@ end)
 -- 0.6.1 final review, on the shipped data: 1098 Deathstalkers in Shadowfang (turned in to NPC 4444,
 -- a record without a spot) complete, and 3446 Into the Depths (the Altar of Hakkar, no spot; no
 -- objective points) in progress. Skipped without the data.
-local DATA = { "Meta", "Zones", "NPCs", "Dungeons", "Quests" }
-local function haveData()
-  for _, f in ipairs(DATA) do
-    local h = io.open("LevelingAdvisor/Data/" .. f .. ".lua", "r")
-    if not h then return false end
-    h:close()
-  end
-  return true
-end
-
-;(haveData() and describe or pending)("turn-in place unknown on the shipped data", function()
+;(H.haveData() and describe or pending)("turn-in place unknown on the shipped data", function()
   local ns, db
   local state = { log = { [1098] = { complete = true }, [3446] = { complete = false } } }
 
   setup(function()
     ns = ui.load({ noData = true, state = false })
-    for _, f in ipairs(DATA) do
-      assert(loadfile("LevelingAdvisor/Data/" .. f .. ".lua"))("LevelingAdvisor", ns)
-    end
+    H.loadData(ns)
     db = ns.DB.new(ns.Data)
   end)
 

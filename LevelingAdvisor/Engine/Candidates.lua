@@ -51,11 +51,13 @@ end
 function Candidates.build(db, state)
   local out = {}
   local eliteOff = state.settings and state.settings.elite == false
-  local ids = db:questIDs()
-  for _, id in ipairs(ids) do
-    local quest = db:quest(id)
-    if quest then
-      local status = ns.Eligibility.logState(state, id)
+  local grey, ceiling = ns.Eligibility.levelWindow(state)
+  for _, id in ipairs(db:questIDs()) do
+    local status = ns.Eligibility.logState(state, id)
+    local level = db:questLevel(id)
+    -- only a quest in the log or in the level window is decoded (Eligibility would drop the rest)
+    if status or (level and level > grey and level <= ceiling) then
+      local quest = db:quest(id)
       if not status then
         status = ns.Eligibility.check(db, quest, state)
         if status and eliteOff and isGroupQuest(quest) and not quest.dungeonQuest then

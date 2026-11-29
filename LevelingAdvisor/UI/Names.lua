@@ -62,9 +62,7 @@ local function english()
   return not ns.Locale or ns.Locale.code == "enUS"
 end
 
-local function isSecret(v)
-  return type(issecretvalue) == "function" and issecretvalue(v) == true
-end
+local isSecret = ns.Util.isSecret
 
 local function now()
   return type(GetTime) == "function" and GetTime() or nil

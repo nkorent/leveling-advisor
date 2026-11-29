@@ -38,7 +38,7 @@ Pick a zone and you get a step-by-step route: where to pick up, what to do, and 
 ### Dungeons
 The dungeon that fits your level, chosen by its level range and the dungeon quests you have left (chains that end inside the dungeon count too), never by how far away it is. You get:
 - its level range and the level it is **best at**;
-- how many of its quests you can do now ("Best at 19 — 4 quests to do"), or **"All quests done"**;
+- how many of its quests you can do now ("Best at 19 — 4 quests to do"), or **"Best at 19 — All quests done"** when none are left;
 - the entrance on the map;
 - a **"Before You Go"** list of the dungeon quests to pick up first.
 
@@ -51,9 +51,13 @@ The dungeon that fits your level, chosen by its level range and the dungeon ques
   - It steps aside when you track a quest yourself or place your own waypoint, and never overrides yours.
   - "Resume guide" brings it back.
   - Turn it on or off from the minimap button's right-click menu, the book, or `/advisor guide`.
-- **What to do at your waypoint.** A small box near the quest tracker (its default spot keeps clear of the minimap) says what to do there, with live counts: "Talk to …", "Turn in to …", "Kill Bloodtusk Raider 3/10", "Collect … — drops from …", "Look for Wanted Poster". Drag it anywhere; `/advisor box reset` puts it back in its default spot.
+- **The Leveling Advisor section.** A section next to the game's quest tracker, left of "All Objectives" with the top edges level, in the tracker's own look. It says what to do at your waypoint, with live counts: "Talk to …", "Turn in to …", "Kill Bloodtusk Raider 3/10", "Collect … — drops from …", "Look for Wanted Poster". Under the step it names the zone and, while the guide runs, the next two steps.
+  - Click the step to set its waypoint again, or to resume a paused guide.
+  - Fold it with its collapse button, and drag its header anywhere. Right-click the header to pause or resume the guide, open the book, reset its position or hide it.
+  - It finds its spot again after Edit Mode; `/advisor tracker reset` puts it back.
+- **The compass.** A small compass at the top of the screen, in the look of the game's own waypoint. It points at your next step from where you face, with the distance and what to do there ("Kill Young Panther", "Take the boat to Wetlands"). It shows as soon as the guide sets a waypoint and hides when you get there. Drag it anywhere; `/advisor compass reset` puts it back, and a setting hides it.
 - **Shift+click to mark the NPC.** Shift+click a quest giver, turn-in or enemy on the map (or on the book's mini map). It sets the waypoint and puts a raid marker over that NPC's head in the same click: X by default, or pick skull, star, moon and the rest in the settings.
-  - The ✖ button in the box does the same once you are near.
+  - Shift+click a line in the Leveling Advisor section, or its ✖ button, to do the same once you are near.
   - Marking works when the NPC is close enough for the game to see it, and not in combat.
 - **Map pins.** Small gold-rimmed shields with **!** (pick up) and **?** (turn in) mark the recommended quests on the world map. Hover one for the quests and XP, click it for a waypoint. Make them bigger or smaller in the settings.
 - **At the quest giver.** When an NPC offers a quest the advisor recommends, a small **"Recommended — take it"** ribbon under the quest window says why and how much XP it gives.
@@ -66,6 +70,18 @@ The dungeon that fits your level, chosen by its level range and the dungeon ques
 
 ---
 
+## The Turn-in journey
+
+Finished quests scattered all over the world? Press **"Turn-in journey"** in the book or in the minimap button's right-click menu, or type `/advisor journey`. Leveling Advisor plans the fastest trip from where you stand to hand in every completed quest, and the guide takes you there step by step.
+- **Every way to travel:** walking or riding at your own speed, boats, zeppelins, the Deeprun Tram, the portal between Rut'theran Village and Darnassus, the flight paths your character knows, and your Hearthstone when it is ready and saves time. It swims only when that is clearly faster.
+- **Learned as you play:** your flight paths when you open a flight master's map, and your Hearthstone's spot when you bind at an innkeeper or after your first hearth.
+- **Step by step:** "Turn in to …", "Take the boat to Wetlands", "Fly to …", "Use your Hearthstone (…)". The waypoint and the compass follow each step, the Leveling Advisor section reads "Turn-in journey · 3 of 9" with the next steps, and a **gold line on the world map** shows the way.
+- **It keeps up:** a quest you turn in or abandon drops its stop, and if you leave the planned path it plans the rest again from where you are.
+- **Turn-ins it can't plan are listed:** a turn-in in the other faction's capital, an unknown turn-in place, or one nothing leads to is listed in chat as "Turn in yourself".
+- `/advisor journey stop`, "Stop journey" or turning the guide off ends it.
+
+---
+
 ## Commands
 
 | Command | What it does |
@@ -73,7 +89,9 @@ The dungeon that fits your level, chosen by its level range and the dungeon ques
 | `/advisor` | Open or close the book |
 | `/advisor summary` | Print the recommendations in chat |
 | `/advisor guide on \| off \| resume` | Switch the guide on or off, or resume it |
-| `/advisor box reset` | Put the waypoint box back in its default spot |
+| `/advisor journey [stop]` | Start the Turn-in journey, or stop it |
+| `/advisor tracker reset` | Put the Leveling Advisor section back in its default spot |
+| `/advisor compass reset` | Put the compass back in its default spot |
 | `/advisor map <questID>` | Show a quest on the world map |
 | `/advisor ignore <questID>` / `unignore` | Hide a quest on this character, or show it again |
 | `/advisor settings` | Open the settings |
@@ -81,7 +99,7 @@ The dungeon that fits your level, chosen by its level range and the dungeon ques
 
 ## Settings
 
-Include elite and group quests · Recommend dungeons · Map pins for all recommended quest givers · Minimap button · "Recommended — take it" at quest givers · The guide (per character) · The waypoint box · The Shift+click marker icon · The local quest recorder · Map icon size · Text size · Window size.
+Include elite and group quests · Recommend dungeons · Map pins for all recommended quest givers · Minimap button · "Recommended — take it" at quest givers · The guide (per character) · The Leveling Advisor section · The compass · The Shift+click marker icon · The local quest recorder · Map icon size · Text size · Window size.
 
 ---
 
@@ -89,6 +107,9 @@ Include elite and group quests · Recommend dungeons · Map pins for all recomme
 
 - **Beta.** The addon is in active development; please report anything that looks wrong.
 - **Restart the game after updating** when the release notes say so (new addon files need a restart; /reload is not enough).
+- **Gamepad players:** the quest pins on the world map use the map's own pin system, which may cause problems with the gamepad interface. The journey's map line doesn't use it.
+- **Another addon in the same spot:** if another addon draws its own section next to the quest tracker where ours sits, drag ours away.
+- **Straight-line walking:** inside one piece of land the Turn-in journey walks in straight lines and doesn't see lakes or mountains, so some walking times are too short.
 - **Languages:** the addon follows your game's language (the launcher's choice): English, German, French, Spanish (Europe and Latin America), Brazilian Portuguese, Russian, Korean and Chinese (Traditional and Simplified). Quest, NPC, zone and reputation faction names come from the game in your language; object names and dungeon names stay English. Shift+click on a non-English client works once the game knows the NPC, usually when you are near it. The translations are machine-made with Blizzard's own terms; corrections are welcome on the project's issue tracker.
 - **Privacy:** the optional quest recorder keeps its data on your computer and never sends anything. `/advisor export` makes a text you can share on purpose to help improve the data. Switch the recorder off in the settings.
 
@@ -98,6 +119,7 @@ The quest data is built from:
 - **QuestieDB** (WoW: Forever data, GPL-3.0);
 - **outof.games** (WoW: Forever quest, NPC and map data);
 - **OpenMap** (MIT: dungeon entrances, travel routes and zone levels);
+- **Blizzard's client tables**, via wago.tools (the Deeprun Tram and the Rut'theran Village portal);
 - an in-game census of zone map sizes.
 
 Leveling Advisor is open source under **GPL-3.0**, and is not affiliated with Questie.

@@ -136,6 +136,24 @@ describe("zone route page", function()
       ns.Advisor.replan(); ns.Advisor.plan(1439); assert.equal(4, calls.n)
     end)
 
+    -- The key depends on one result's state alone: it is worked out once per result, not on
+    -- every plan, cachedPlan or guide read.
+    it("works the plan key out once per advisor result", function()
+      load()
+      ns.Advisor.plan(1439)
+      local reads = 0
+      local last = ns.Advisor.last
+      local state = {}
+      for k, v in pairs(last.state) do state[k] = v end
+      state.settings = setmetatable({}, { __index = function(_, k)
+        if k == "elite" then reads = reads + 1 end
+        return true
+      end })
+      ns.Advisor.last = { state = state, rec = last.rec }
+      ns.Advisor.plan(1439); ns.Advisor.plan(1439); ns.Advisor.cachedPlan(1439)
+      assert.equal(1, reads)
+    end)
+
     it("plan in combat: the stale plan, or nil when there is none", function()
       load()
       fake.combat(true)

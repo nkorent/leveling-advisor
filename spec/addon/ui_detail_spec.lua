@@ -617,18 +617,7 @@ describe("quest detail page", function()
       local NEW_FILES = { "Engine/Unlock.lua", "UI/UnlockPath.lua" }
 
       -- An update applied with /reload only: the client does not load files new in it.
-      local function loadWithout(files)
-        local all, drop, keep = ui.FILES, {}, {}
-        for _, f in ipairs(files) do drop[f] = true end
-        for _, f in ipairs(all) do
-          if not drop[f] then keep[#keep + 1] = f end
-        end
-        assert.equal(#all - #files, #keep) -- the TOC lists them
-        ui.FILES = keep
-        local ok, err = pcall(load)
-        ui.FILES = all
-        if not ok then error(err, 0) end
-      end
+      local function loadWithout(files) ui.withoutFiles(files, load) end
 
       it("a detail page renders without the Unlock Path section", function()
         loadWithout(NEW_FILES)

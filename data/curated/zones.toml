@@ -2,9 +2,23 @@
 # kept-quest faction evidence (a one-off helper, removed in 0.6.1); edit by hand from here.
 # faction: Alliance | Horde | Contested. Optional min_level / max_level override OpenMap levels and the computed
 #   percentiles (none are set: OpenMap Levels.lua supplies them, quest percentiles fill the gaps).
-# continent: the census continent uiMapID; omitted for a zone the census puts on no continent (Zephras Isle).
+# continent: the census continent uiMapID; omitted for a zone the census puts on no continent (Zephras Isle),
+#   and for one no straight line on the continent map may reach (Riverglades). Without it the addon gives
+#   the zone no continent position: no walk, swim, flight point or distance to it from another zone;
+#   only its links reach it. The census rect still places OpenMap's points (pipeline poi).
 # kind: "city" | "battleground"; absent = a leveling zone.
-# links: kind = walk | boat | zeppelin | tram | portal | flight; optional faction = Alliance | Horde.
+# landmass: optional uiMapID naming the zone's landmass (the Turn-in journey walks within one and
+#   swims between two). Absent: the build joins zones whose census rects touch or overlap, per
+#   continent, and names each part by its smallest uiMapID. Set it where the rects get it wrong.
+# swim: optional; false: no swim reaches or leaves the zone's landmass (all of it: every zone the
+#   build joins to it, outside their areas). Only links and the Hearthstone do (Teldrassil's tree top).
+# areas: optional [[zones.N.areas]] tables, parts of the zone that are landmasses of their own (a shore
+#   below a cliff): area = its AreaTable ID (a census area; it names the landmass, and must not be a
+#   zone's uiMapID), rect = [left, right, top, bottom] in the zone's 0-100. A point inside the rect is
+#   on the area's landmass, every other point of the zone on the zone's.
+# links: kind = walk | boat | zeppelin | tram | portal | flight; optional faction = Alliance | Horde;
+#   optional source = where the row came from (default "curated"). The tram and portal rows come from
+#   Blizzard's client tables via wago.tools (data/REFERENCE_SOURCES.md; pipeline/tests/test_transit_links.py).
 # Generated links (links.generated.toml, `python -m pipeline poi`) are added to the zones defined here.
 # A link here with the same (to, kind) replaces them. To drop generated links without replacing
 # them, list them in the source zone: drop_generated = [[to, "kind"], ...], e.g.
@@ -218,6 +232,28 @@ continent = 1414
 faction = "Alliance"
 live = true
 complete = true
+# The tree top (Dolanaar, Shadowglen, Darnassus with it) is reached only by the portal from Rut'theran
+# Village and the Hearthstone: no one walks up the trunk or swims onto it.
+swim = false
+
+# Rut'theran Village, the shore at the foot of the tree: its own landmass, across the strait from
+# Darkshore. Curated: the box around the village's known points, widened by 3 on each side (to the
+# map's edge): the boat dock (54.8, 97.2; OpenMap), the portal (55.9, 89.3; AreaTrigger 542), the
+# flight master Vesprystus (58.4, 94.0) and the quest NPCs (55.2-56.6, 91.5-92.4; outof.games). The
+# tree top's nearest point in the data lies at (53.8, 75.1).
+[[zones.1438.areas]]
+area = 702   # Rut'theran Village
+rect = [51.8, 61.4, 86.3, 100]
+
+# Rut'theran Village: the portal up to Darnassus (AreaTrigger 542)
+[[zones.1438.links]]
+to = 1457
+kind = "portal"
+x = 55.9
+y = 89.3
+label = "portal to Darnassus"
+faction = "Alliance"
+source = "wago.tools DB2 AreaTrigger 542 + UiMapAssignment (Blizzard client tables, build 1.60.1.71139)"
 
 # 74 kept quests; Alliance 74 / Horde 0
 [zones.1439]
@@ -340,6 +376,16 @@ live = true
 complete = true
 kind = "city"
 
+# Deeprun Tram: the portal at the end of the Dwarven District entrance tunnel (AreaTrigger 2173)
+[[zones.1453.links]]
+to = 1455
+kind = "tram"
+x = 69.6
+y = 30.3
+label = "tram to Ironforge"
+faction = "Alliance"
+source = "wago.tools DB2 AreaTrigger 2173 + UiMapAssignment (Blizzard client tables, build 1.60.1.71139)"
+
 # 155 kept quests; Alliance 0 / Horde 155
 [zones.1454]
 name = "Orgrimmar"
@@ -358,6 +404,16 @@ live = true
 complete = true
 kind = "city"
 
+# Deeprun Tram: the Ironforge portal, in Tinker Town (AreaTrigger 2175)
+[[zones.1455.links]]
+to = 1453
+kind = "tram"
+x = 78.0
+y = 51.4
+label = "tram to Stormwind City"
+faction = "Alliance"
+source = "wago.tools DB2 AreaTrigger 2175 + UiMapAssignment (Blizzard client tables, build 1.60.1.71139)"
+
 # 79 kept quests; Alliance 0 / Horde 79
 [zones.1456]
 name = "Thunder Bluff"
@@ -375,6 +431,16 @@ faction = "Alliance"
 live = true
 complete = true
 kind = "city"
+
+# Darnassus: the portal down to Rut'theran Village (AreaTrigger 527)
+[[zones.1457.links]]
+to = 1438
+kind = "portal"
+x = 29.1
+y = 41.2
+label = "portal to Rut'theran Village"
+faction = "Alliance"
+source = "wago.tools DB2 AreaTrigger 527 + UiMapAssignment (Blizzard client tables, build 1.60.1.71139)"
 
 # 138 kept quests; Alliance 0 / Horde 138
 [zones.1458]
@@ -426,6 +492,7 @@ name = "Zephras Isle"
 faction = "Contested"
 live = true
 complete = true
+landmass = 2521   # an island; the census gives it no continent and no rect
 
 # 0 kept quests; Alliance 0 / Horde 0
 [zones.2524]
@@ -438,10 +505,14 @@ complete = false
 # 162 kept quests; Alliance 79 / Horde 62
 [zones.2548]
 name = "Riverglades"
-continent = 1415
 faction = "Contested"
 live = true
 complete = true
+# An island only the Tanaris boat reaches. Its census rect on the Eastern Kingdoms (1415) lies over
+# Badlands, Searing Gorge, Burning Steppes, Redridge and the Swamp of Sorrows: as a place on the
+# continent it would join the mainland, take Morgan's Vigil's flight point and put a short walk or
+# swim next to it. So no continent, and an island of its own, like Zephras Isle.
+landmass = 2548
 
 # 33 kept quests; Alliance 0 / Horde 12; classic expectation Contested
 [zones.2652]

@@ -61,8 +61,10 @@ local ALLOW = {
   { "UI/MapPins.lua", "map pins: ", "/advisor debug line" },
   { "UI/MapPins.lua", "; waypoint: ", "/advisor debug line" },
   { "UI/Mark.lua", "mark: button %s, marker %d, covers %d shown", "/advisor debug line" },
-  { "UI/TaskBox.lua", "box: unavailable", "/advisor debug line" },
-  { "UI/TaskBox.lua", "box: %s, lines %d, covers %d", "/advisor debug line" },
+  { "UI/Section.lua", "section: unavailable", "/advisor debug line" },
+  { "UI/Section.lua", "section: %s, lines %d, covers %d, spot %s, look %s", "/advisor debug line" },
+  { "UI/Compass.lua", "compass: unavailable", "/advisor debug line" },
+  { "UI/Compass.lua", "compass: %s, target %s, continent %s, distance %s, arrow %s, spot %s, look %s", "/advisor debug line" },
   -- /advisor tab: the tab's anchor diagnostics (frame names and positions), English
   -- like /advisor debug
   { "UI/QuestLogTab.lua", "unnamed ", "/advisor tab diagnostics" },
@@ -77,6 +79,8 @@ local ALLOW = {
   -- code, never shown
   { "Core/Slash.lua", "Guide", "a module name (ns.UI.Guide)" },
   { "Core/Slash.lua", "Mark", "a module name (ns.UI.Mark)" },
+  { "Core/Slash.lua", "Section", "a module name (ns.UI.Section)" },
+  { "Core/Slash.lua", "Compass", "a module name (ns.UI.Compass)" },
   { "UI/QuestLogTab.lua", "Logo", "a texture file name" },
   { "Engine/Unlock.lua", "stub", "an Unlock reason code" },
   { "Engine/ZoneScore.lua", "^walk (%a+)$", "reads the pipeline's walk link label (English data)" },
@@ -498,6 +502,15 @@ describe("Locale files", function()
       end
       table.sort(problems)
       assert(#problems == 0, path .. ":\n" .. table.concat(problems, "\n"))
+    end
+  end)
+
+  -- Lines a player must tell apart read differently in every language (final review A1 M3:
+  -- German said "Abgabereise beendet." for both).
+  it("keeps a stopped journey apart from a finished one", function()
+    for _, path in ipairs(localeFiles()) do
+      local t = loadLocale(path, path:match("([^/]+)%.lua$"))
+      assert.are_not.equal(t["Turn-in journey stopped."], t["Turn-in journey done."], path)
     end
   end)
 end)

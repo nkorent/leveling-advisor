@@ -2,6 +2,7 @@ local _, ns = ...; ns.UI = ns.UI or {}; ns.UI.Menu = ns.UI.Menu or {}
 local Menu = ns.UI.Menu
 local method = ns.Util.method
 local say = ns.Util.say
+local Style = ns.UI.Style
 local L, Locale = ns.L, ns.Locale
 
 -- The quest right-click menu, Link to Chat and Ignore.
@@ -109,10 +110,8 @@ local ACTIONS = {
 }
 
 function Menu.open(owner, questID)
-  if type(MenuUtil) ~= "table" or type(MenuUtil.CreateContextMenu) ~= "function" then return end
   local entries = Menu.entries(questID)
-  MenuUtil.CreateContextMenu(owner, function(_, root)
-    method(root, "CreateTitle", questName(questID))
+  Style.contextMenu(owner, questName(questID), function(root)
     for _, e in ipairs(entries) do
       if e.action == "cancel" then method(root, "CreateDivider") end
       method(root, "CreateButton", e.label, function() ACTIONS[e.action](questID) end)
@@ -141,10 +140,8 @@ end
 -- Resume guide (greyed out while the guide is off) and Settings.
 -- Fail-soft: no MenuUtil means no menu; no guide module means Settings only.
 function Menu.openGuide(owner)
-  if type(MenuUtil) ~= "table" or type(MenuUtil.CreateContextMenu) ~= "function" then return end
   local Guide = ns.UI.Guide
-  MenuUtil.CreateContextMenu(owner, function(_, root)
-    method(root, "CreateTitle", "Leveling Advisor")
+  Style.contextMenu(owner, Style.TITLE, function(root)
     if Guide then
       local on = Guide.enabled()
       method(root, "CreateButton", Guide.label(), function() Guide.setEnabled(not on) end)
@@ -153,6 +150,8 @@ function Menu.openGuide(owner)
       end)
       if not on then method(item, "SetEnabled", false) end
     end
+    local J = ns.UI.Journey
+    if J and J.offered() then method(root, "CreateButton", J.label(), J.toggle) end
     method(root, "CreateButton", L["Settings"], function() ns.Settings.open() end)
   end)
 end

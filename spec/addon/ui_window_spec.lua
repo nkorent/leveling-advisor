@@ -550,7 +550,7 @@ describe("book window", function()
       assert.same({
         "UI\\Names.lua", "UI\\Mark.lua", "UI\\MapPins.lua", "UI\\MapPins.xml", "UI\\Style.lua", "UI\\Templates.xml", "UI\\Window.lua",
         "UI\\List.lua", "UI\\ZoneArt.lua", "UI\\QuestInfo.lua", "UI\\Model.lua", "UI\\Nav.lua",
-        "UI\\Guide.lua", "UI\\TaskBox.lua", "UI\\Items.lua", "UI\\Menu.lua", "UI\\QuestRow.lua", "UI\\MiniMap.lua", "UI\\UnlockPath.lua",
+        "UI\\Journey.lua", "UI\\JourneyMap.lua", "UI\\Guide.lua", "UI\\TaskBox.lua", "UI\\Section.lua", "UI\\Compass.lua", "UI\\Items.lua", "UI\\Menu.lua", "UI\\QuestRow.lua", "UI\\MiniMap.lua", "UI\\UnlockPath.lua",
         "UI\\QuestDetail.lua",
         "UI\\MainView.lua", "UI\\RouteView.lua", "UI\\Search.lua", "UI\\QuestLogTab.lua",
         "UI\\MinimapButton.lua", "UI\\GiverRibbon.lua",

@@ -572,9 +572,9 @@ describe("game names at the display sites", function()
     assert.same({}, env.errors)
   end)
 
-  it("the task box: the German name with [✖] once known; prefetched when the waypoint changes", function()
+  it("the section: the German name with [✖] once known; prefetched when the waypoint changes", function()
     local ns, env, fake = load()
-    local Mark, box = ns.UI.Mark, ns.UI.TaskBox.frame
+    local Mark, box = ns.UI.Mark, ns.UI.Section.frame
     assert.is_true(ns.MapPins.setWaypoint({ mapID = 1439, x = 37.4, y = 40.1, quests = {},
       task = { actions = { { 4763, "pickup" } } } }, { quiet = true }))
     local asks = fake.npcAsks
@@ -600,7 +600,7 @@ describe("game names at the display sites", function()
     assert.same({}, env.errors)
   end)
 
-  it("the task box asks for no names while its setting is off", function()
+  it("the section asks for no names while its setting is off", function()
     local ns, env, fake = load()
     ns.Settings.set("taskBox", false)
     fake.flush()
@@ -611,13 +611,13 @@ describe("game names at the display sites", function()
     assert.equal(asks, fake.npcAsks)
     assert.is_false(has(fake.questRequests, 4763))
     assert.is_false(ns.UI.Names.watcher:IsShown())
-    assert.is_false(ns.UI.TaskBox.frame:IsShown())
+    assert.is_false(ns.UI.Section.frame:IsShown())
     -- turned on: the box asks for its names and shows
     ns.Settings.set("taskBox", true)
     assert.is_true(fake.npcAsks > asks)
     assert.is_true(ns.UI.Names.watcher:IsShown())
     fake.flush()
-    assert.is_true(ns.UI.TaskBox.frame:IsShown())
+    assert.is_true(ns.UI.Section.frame:IsShown())
     assert.same({}, env.errors)
   end)
 
@@ -650,17 +650,17 @@ describe("game names at the display sites", function()
   end)
 
   -- Fix round 1, M3: the box refreshes even when the prefetch fails.
-  it("the task box refreshes on a waypoint change even if the prefetch fails", function()
+  it("the section refreshes on a waypoint change even if the prefetch fails", function()
     local ns, env, fake = load()
     ui.spy(ns.Util, "prefetchName", function() error("boom") end)
-    local refresh = ui.spy(ns.UI.TaskBox, "refresh")
+    local refresh = ui.spy(ns.UI.Section, "refresh")
     -- a tracked quest: only the waypoint listeners hear of it (no waypoint event)
     fake.superTrackedQuest = 4763
     ns.MapPins.setTrackedTask(4763, { actions = { { 4763, "pickup" } } })
     assert.equal(1, refresh.n)
     fake.flush()
-    assert.is_true(ns.UI.TaskBox.frame:IsShown())
-    assert.equal(ns.Locale.format("Talk to %s", SHAYA), ns.UI.TaskBox.frame.lines[1].text:GetText())
+    assert.is_true(ns.UI.Section.frame:IsShown())
+    assert.equal(ns.Locale.format("Talk to %s", SHAYA), ns.UI.Section.frame.lines[1].text:GetText())
     assert.same({}, env.errors)
   end)
 
@@ -867,15 +867,11 @@ describe("game names at the display sites", function()
     local ns, env, fake, out = load()
     fake.questTitles[4763] = BLACKWOOD_DE
     fake.zoneNames[1439] = "Dunkelküste"
-    local function said(text)
-      for _, l in ipairs(out) do if l:find(text, 1, true) then return true end end
-      return false
-    end
     ns.UI.Menu.ignore(4763)
     assert.truthy(out[#out]:find(BLACKWOOD_DE, 1, true))
     ns.UI.Menu.unignore(4763)
     ns.UI.Nav.showQuest(4763)
-    assert.is_true(said(ns.Locale.format("Waypoint set: %s (%s %.1f, %.1f)", BLACKWOOD_DE, "Dunkelküste", 37.4, 40.1)))
+    assert.is_true(ui.said(out, ns.Locale.format("Waypoint set: %s (%s %.1f, %.1f)", BLACKWOOD_DE, "Dunkelküste", 37.4, 40.1)))
     local summary = table.concat(ns.Advisor.summaryLines(ns.Advisor.last.rec), "\n")
     assert.truthy(summary:find("] " .. BLACKWOOD_DE, 1, true))
     assert.truthy(summary:find("Dunkelküste", 1, true))

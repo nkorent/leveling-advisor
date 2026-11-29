@@ -50,6 +50,14 @@ local function done(state, id)
   return (state.completed and state.completed[id]) or Eligibility.logState(state, id) ~= nil
 end
 
+-- The levels a quest can be offered at: above the player's grey level (the game's, else the
+-- formula's) and at most MAX_LEVELS_ABOVE above the player. Returns grey, ceiling; a quest
+-- in the log is exempt.
+function Eligibility.levelWindow(state)
+  return state.greyAtOrBelow or ns.Difficulty.greyAtOrBelow(state.level),
+    state.level + ns.Tuning.MAX_LEVELS_ABOVE
+end
+
 function Eligibility.check(db, quest, state)
   local id = quest.id
   local completed = state.completed or {}
@@ -102,9 +110,8 @@ function Eligibility.check(db, quest, state)
 
   -- ceiling: Classic has quests 10+ levels above their required level, and Forever's book
   -- turn-ins are r1/q45; never offer one the player is far too low for
-  if quest.level > state.level + ns.Tuning.MAX_LEVELS_ABOVE then return nil, "too-high" end
-
-  local grey = state.greyAtOrBelow or ns.Difficulty.greyAtOrBelow(state.level)
+  local grey, ceiling = Eligibility.levelWindow(state)
+  if quest.level > ceiling then return nil, "too-high" end
   if quest.level <= grey then return nil, "grey" end
 
   if quest.requiredLevel > state.level then return "soon" end

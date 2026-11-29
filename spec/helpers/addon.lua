@@ -21,6 +21,7 @@ function M.env(extra)
     CreateFrame = function()
       local f = { events = {} }
       function f:RegisterEvent(e) self.events[e] = true end
+      function f:RegisterUnitEvent(e, unit) self.unitEvents = self.unitEvents or {}; self.unitEvents[e] = unit end
       function f:UnregisterEvent(e) self.events[e] = nil end
       function f:SetScript(name, fn) self[name == "OnEvent" and "onEvent" or name] = fn end
       frames[#frames + 1] = f
