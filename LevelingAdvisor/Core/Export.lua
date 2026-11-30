@@ -183,6 +183,9 @@ local function build()
   method(f, "RegisterForDrag", "LeftButton")
   method(f, "SetScript", "OnDragStart", function(self) method(self, "StartMoving") end)
   method(f, "SetScript", "OnDragStop", function(self) method(self, "StopMovingOrSizing") end)
+  -- the template's close button says what it does (UI/Style.lua has loaded by the time it opens)
+  local Style = ns.UI and ns.UI.Style
+  call(Style and Style.tooltip, f.CloseButton, L["Close"], L["Closes this window."])
 
   local title = method(f, "CreateFontString", nil, "OVERLAY", "GameFontNormal")
   if title then

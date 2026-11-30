@@ -14,7 +14,10 @@
 -- else next to the map's close button. /advisor tab <dx> <dy> nudges it.
 local addonName, ns = ...; ns.UI = ns.UI or {}; ns.UI.QuestLogTab = ns.UI.QuestLogTab or {}
 local QuestLogTab = ns.UI.QuestLogTab
+local Style = ns.UI.Style
 local L = ns.L
+-- What a click on the side tab or the addon compartment's entry does (their tooltip).
+local TOGGLE_TIP = L["Opens or closes the leveling book."]
 
 -- QuestMapFrame is the quest log on this client; QuestLogFrame is only a
 -- fallback for a client without it (never both).
@@ -505,13 +508,6 @@ local function setSelected(tab, on)
   if tab.laSelected then tab.laSelected:SetShown(on) end
 end
 
-local function showTooltip(self)
-  GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-  GameTooltip:SetText("Leveling Advisor")
-  GameTooltip:AddLine(L["Open the leveling book"], 1, 1, 1)
-  GameTooltip:Show()
-end
-
 local function nudge(tab, x, y)
   local icon = tab.laIcon
   if icon then pcall(function() icon:AdjustPointsOffset(x, y) end) end
@@ -521,12 +517,11 @@ end
 local function setScripts(tab)
   tab:SetScript("OnMouseDown", function(self) nudge(self, 1, -1) end)
   tab:SetScript("OnMouseUp", function(self) nudge(self, -1, 1) end)
-  tab:SetScript("OnEnter", showTooltip)
-  tab:SetScript("OnLeave", function() GameTooltip:Hide() end)
   tab:SetScript("OnClick", function()
     ns.UI.toggle()
     QuestLogTab.update()
   end)
+  Style.tooltip(tab, Style.TITLE, TOGGLE_TIP)
 end
 
 -- Re-anchor (and re-sync the select glow) after the quest log switches
@@ -633,6 +628,19 @@ function QuestLogTab.update()
   for _, tab in pairs(tabs) do setSelected(tab, open) end
 end
 
+-- The compartment's row is Blizzard's menu button: no Style.tooltip on it (that would hook its
+-- scripts and keep our texts on a pooled frame). Its funcOnEnter and funcOnLeave (the forever
+-- branch's AddonCompartment.lua passes them to the row's SetOnEnter and SetOnLeave, which call them
+-- with the row's frame) draw the side tab's tooltip with Style.showTip, left of the row: the menu
+-- opens at the screen's right edge.
+function QuestLogTab.compartmentEnter(row)
+  Style.showTip(row, Style.TITLE, TOGGLE_TIP, Style.TIP_LEFT)
+end
+
+function QuestLogTab.compartmentLeave(row)
+  Style.hideTooltipOf(row)
+end
+
 function QuestLogTab.registerCompartment()
   local c = _G.AddonCompartmentFrame
   if type(c) ~= "table" or type(c.RegisterAddon) ~= "function" then return false end
@@ -644,6 +652,8 @@ function QuestLogTab.registerCompartment()
       ns.UI.toggle()
       QuestLogTab.update()
     end,
+    funcOnEnter = QuestLogTab.compartmentEnter,
+    funcOnLeave = QuestLogTab.compartmentLeave,
   })
   return ok
 end

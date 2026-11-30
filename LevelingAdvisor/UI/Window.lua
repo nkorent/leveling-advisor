@@ -53,23 +53,8 @@ local skipRender = false -- UI.show opens a closed book without rendering the ol
 local report = ns.Util.report
 
 ---------------------------------------------------------------------------
--- Tooltips.
+-- Tooltips: each control's is Style.tooltip's; a closing book takes the one on show along.
 ---------------------------------------------------------------------------
--- lines: { {text, r, g, b}, ... }; the first line is the tooltip's title.
-local function showTooltip(owner, anchor, lines)
-  local tip = GameTooltip
-  if type(tip) ~= "table" then return end
-  method(tip, "SetOwner", owner, anchor)
-  for i, l in ipairs(lines) do
-    if i == 1 then
-      method(tip, "SetText", l[1], l[2], l[3], l[4])
-    else
-      method(tip, "AddLine", l[1], l[2], l[3], l[4], true)
-    end
-  end
-  method(tip, "Show")
-end
-
 local function hideTooltip()
   if type(GameTooltip) == "table" then method(GameTooltip, "Hide") end
 end
@@ -248,6 +233,7 @@ local function buildGrip(f)
   end)
   grip:SetScript("OnMouseUp", finish)
   f:HookScript("OnHide", finish) -- closed mid-drag: the size so far is kept
+  Style.tooltip(grip, L["Window size"], ns.Settings.tip("windowScale"))
   f.laGrip = grip
 end
 
@@ -356,6 +342,7 @@ local function buildFooter(f)
     cb:SetScript("OnClick", function(self)
       ns.Settings.set(opt.key, self:GetChecked() and true or false)
     end)
+    Style.tooltip(cb, opt.label, ns.Settings.tip(opt.key))
     toggles[opt.key] = cb
   end
   syncToggles()
@@ -369,13 +356,7 @@ local function buildFooter(f)
   ver:SetText(versionText())
   ver:SetSize((tonumber(method(ver, "GetTextWidth")) or 150) + 4, 18)
   ver:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -16, 9)
-  ver:SetScript("OnEnter", function(self)
-    showTooltip(self, "ANCHOR_TOPRIGHT", {
-      { TITLE, Style.GOLD[1], Style.GOLD[2], Style.GOLD[3] },
-      { ns.Settings.aboutLine(), 1, 1, 1 },
-    })
-  end)
-  ver:SetScript("OnLeave", hideTooltip)
+  Style.tooltip(ver, TITLE, ns.Settings.aboutLine())
 end
 
 local function buildGear(f)
@@ -391,11 +372,15 @@ local function buildGear(f)
   gear:SetHighlightTexture(HIGHLIGHT_FILE, "ADD")
   -- Settings.open refuses in combat with its own message.
   gear:SetScript("OnClick", function() ns.Settings.open() end)
-  gear:SetScript("OnEnter", function(self)
-    showTooltip(self, "ANCHOR_BOTTOM", { { L["Settings"], 1, 1, 1 } })
-  end)
-  gear:SetScript("OnLeave", hideTooltip)
+  Style.tooltip(gear, L["Settings"], Style.TIP_SETTINGS)
   f.laGear = gear
+end
+
+-- The template's close button (the frame's X).
+local function closeTip(f)
+  if type(f.CloseButton) == "table" then
+    Style.tooltip(f.CloseButton, L["Close"], L["Closes the leveling book."])
+  end
 end
 
 ---------------------------------------------------------------------------
@@ -513,6 +498,7 @@ local function build()
   buildFooter(f)
   buildGear(f)
   buildGrip(f)
+  closeTip(f)
 
   f:HookScript("OnShow", function(self)
     self:Raise()

@@ -13,6 +13,7 @@ local L, Locale = ns.L, ns.Locale
 MiniMap.W, MiniMap.H = 300, 200
 
 local SHIELD = "Interface\\AddOns\\" .. tostring(addonName) .. "\\Media\\PinShield"
+local GREY = 0.62 -- the click line, as the objective dots' and the world map pins' have it
 local DISC = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
 local CAPTION_H = 16
 
@@ -43,9 +44,10 @@ local function markTarget(point)
   return name, npcID
 end
 
--- The marker's tooltip, owned by owner: the marker, or the cover over it. A
--- markable marker's tooltip ends with the Shift+click line. Returns markTarget's name
--- and NPC ID (nil, nil without a tooltip).
+-- The marker's tooltip, owned by owner: the marker, or the cover over it. A giver's or
+-- turn-in's shield says what a click does under its label (an objective dot's last line
+-- does: QuestInfo.objectiveTooltip). A markable marker's tooltip ends with the Shift+click
+-- line. Returns markTarget's name and NPC ID (nil, nil without a tooltip).
 local function showTooltip(mm, b, owner)
   if type(GameTooltip) ~= "table" or not b.point then return nil, nil end
   GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
@@ -57,6 +59,7 @@ local function showTooltip(mm, b, owner)
     end
   else
     GameTooltip:SetText(b.point.label .. " " .. Style.coords(b.point.x, b.point.y), 1, 1, 1)
+    GameTooltip:AddLine(L["Click: set waypoint"], GREY, GREY, GREY)
   end
   local name, npcID = markTarget(b.point)
   if name then GameTooltip:AddLine(markApi().tooltipLine(name)) end

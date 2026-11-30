@@ -217,6 +217,7 @@ UI.onBuild(function(frame)
     self:ClearFocus()
   end)
   box:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+  Style.tooltip(box, L["Search quests"], L["Type part of a quest's name to find it. Enter opens the first result."])
   function Search.clearBox()
     if (box:GetText() or "") ~= "" then box:SetText("") end
   end

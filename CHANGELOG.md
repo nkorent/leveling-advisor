@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.8.0 (beta), 2026-11-30
+
+- **Two clear guide modes**, the same pair in the book's main page, the minimap button's menu and the section's menu:
+  - **"Turn in finished quests"** starts the Turn-in route. While it runs the button is greyed out and its tooltip reads "Turn-in route · 2 of 9"; while the guide is paused in the middle of a route it reads "Continue turn-in route".
+  - **"Resume leveling guide"** stops a running Turn-in route, turns the guide on if it is off, and resumes it if it is paused.
+  - **Fix:** "Resume" used to carry on with the Turn-in route instead of going back to leveling.
+  - "Guide: On/Off" moved up to the heading line. The wording is "Turn-in route" everywhere.
+- **A tooltip on every button, menu item and setting**, saying what happens when you use it. The addon's entry in the minimap's Addons menu shows one too.
+- **A clickable section.** The icons are bigger (20 px), and a line or the title lights up when you hover it. Click one to open the world map at that place, with a pulsing gold ring that goes away when the map closes. An objective line shows the objective's own place. Your waypoint is unchanged. Shift+click still marks the NPC; in combat it does nothing.
+- **"Recalculate route" is gone.** The guide re-plans on its own.
+- **Restart the game after updating:** there is a new file (UI/MapPulse.lua), and /reload is not enough.
+- Under the hood: one shared tooltip path for buttons and menu items, the guide and the Turn-in route now share one set of mode actions, and new specs cover the modes, the tooltips and the section click.
+
 ## 0.7.1 (beta), 2026-11-29
 
 - **Map pins show as soon as the world map opens**, with no zoom needed, and they sit on the top layer: above the quest and POI icons, below your waypoint and the player arrow. Tooltips, click to set the waypoint and Shift+click to mark still work on them.

@@ -90,6 +90,8 @@ The "Source" column names the GlobalStrings tag (or `QuestInfo:<id>`). "no Blizz
 | The leveling book (the addon window) | 레벨업 안내서 / 안내서 | no Blizzard term | |
 | The Leveling Advisor section (0.7.0, next to the quest tracker) | Leveling Advisor 섹션 | no Blizzard term | The addon's name stays English. |
 | The compass (0.7.0, the on-screen arrow to the guide's waypoint) | 나침반 | no Blizzard term | "Show the compass" → "나침반 표시". |
+| the two guide modes (0.8.0): "Turn in finished quests" / "Resume leveling guide"; the running one is the "Turn-in route"; paused while it runs, "Continue turn-in route" | 완료한 퀘스트 제출 / 레벨업 길 안내 재개; 퀘스트 제출 경로; 퀘스트 제출 경로 계속 | no Blizzard term | Was "퀘스트 제출 여정" (0.7.0). |
+| Tooltips (0.8.0): one or two sentences on what a click does; "Close" | 동작은 "…합니다" ("레벨업 안내서를 엽니다."), 끌기는 "끌어서 …"; a checkbox's starts "선택하면 …"; 닫기 | `CLOSE` | |
 | The advisor's data | 애드온 데이터 | no Blizzard term | |
 
 ## Conventions

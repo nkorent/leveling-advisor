@@ -25,6 +25,7 @@ local SINKS = {
   say = true, print = true, AddMessage = true, SetTitle = true,
   CreateButton = true, CreateTitle = true, -- MenuUtil's root:CreateButton / CreateTitle
   heading = true, button = true, -- Style.heading(parent, label), Style.button(parent, label)
+  tooltip = true, -- Style.tooltip(owner, title, text)
 }
 -- Fields (in model tables, StaticPopup dialogs and assignments) that hold shown text.
 local FIELDS = {
@@ -507,10 +508,10 @@ describe("Locale files", function()
 
   -- Lines a player must tell apart read differently in every language (final review A1 M3:
   -- German said "Abgabereise beendet." for both).
-  it("keeps a stopped journey apart from a finished one", function()
+  it("keeps a stopped turn-in route apart from a finished one", function()
     for _, path in ipairs(localeFiles()) do
       local t = loadLocale(path, path:match("([^/]+)%.lua$"))
-      assert.are_not.equal(t["Turn-in journey stopped."], t["Turn-in journey done."], path)
+      assert.are_not.equal(t["Turn-in route stopped."], t["Turn-in route done."], path)
     end
   end)
 end)

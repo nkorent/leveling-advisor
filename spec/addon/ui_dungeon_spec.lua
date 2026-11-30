@@ -330,6 +330,9 @@ describe("dungeon page", function()
       assert.equal("Start: The Stagnant Oasis", questRow(C).laQuest.sub:GetText())
     end)
 
+    -- 0.8.0: the last line says what a click does; the badge passes its click to the row
+    local CLICK = "Shows this quest's details. Shift+click links it in chat; right-click shows more options."
+
     it("the tooltip lines", function()
       show()
       local function lines(id)
@@ -339,12 +342,13 @@ describe("dungeon page", function()
         return out, fake.tooltip
       end
       local l, tip = lines(C)
-      assert.same({ "Chain quest", "4 earlier quests to do first" }, l)
+      assert.same({ "Chain quest", "4 earlier quests to do first", CLICK }, l)
+      assert.same({ 1, 0.82, 0 }, { tip.lines[3][2], tip.lines[3][3], tip.lines[3][4] })
       assert.equal("ANCHOR_RIGHT", tip.anchor)
       assert.is_true(tip.shown)
-      assert.same({ "Chain quest", "Earlier quests done" }, (lines(R)))
+      assert.same({ "Chain quest", "Earlier quests done", CLICK }, (lines(R)))
       local bl, btip = lines(B)
-      assert.same({ "Chain quest", "Not available to your character" }, bl)
+      assert.same({ "Chain quest", "Not available to your character", CLICK }, bl)
       assert.same({ 1, 0.2, 0.2 }, { btip.lines[2][2], btip.lines[2][3], btip.lines[2][4] })
       fake.leave(badgeOf(B).frame)
       assert.is_false(fake.tooltip.shown)

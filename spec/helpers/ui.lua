@@ -24,7 +24,8 @@
 --   ui.said(out, text)       a printed line (of the `out` list ui.load returns) contains text
 --   ui.saidExactly(out, line) a printed line is exactly `line`
 --   ui.labels(fake)          the labels of the context menu the fake last opened (fake.menu)
---   ui.button(fake, label)   that menu's button with that label, or nil
+--   ui.button(fake, label)   that menu's button with that label, or nil: { label, fn, enabled,
+--                            tooltip = { title, text } (SetTitleAndTextTooltip), or nil }
 --   ui.boxModel(ns[, state])  the task box's model of our waypoint's task, built as the box
 --                            builds it (TaskBox.model with the advisor's db and state, or
 --                            `state`, the live objectives and the client's names)
@@ -92,8 +93,8 @@
 --                button's atlas (w.collapsed keeps c);
 --              ObjectiveTrackerLineTemplate: Dash (text QUEST_DASH) and Text, both
 --                ObjectiveTrackerLineFont.
---            Also QUEST_DASH ("- ") and OBJECTIVE_TRACKER_COLOR (Normal, Header, HeaderHighlight,
---            Complete), and with fonts the font objects ObjectiveTrackerLineFont (12) and
+--            Also QUEST_DASH ("- ") and OBJECTIVE_TRACKER_COLOR (Normal, NormalHighlight, Header,
+--            HeaderHighlight, Complete), and with fonts the font objects ObjectiveTrackerLineFont (12) and
 --            ObjectiveTrackerHeaderFont (14). Without it CreateFrame ignores those template names.
 --
 -- fake (see the Plan 4b Task 1 brief for the full list):
@@ -108,7 +109,8 @@
 --                 for a button (args: button or "LeftButton", down = false)
 --   enter(w), leave(w)  run OnEnter / OnLeave; the mouse is over w (w:IsMouseOver()) from
 --                 enter until leave or w:Hide(), and hiding w under the mouse runs its
---                 OnLeave, as the client does
+--                 OnLeave, as the client does. As on the client, a disabled button runs neither
+--                 script unless SetMotionScriptsWhileDisabled(true) was called on it
 --   type(editBox, s)
 --   flush()       runs queued C_Timer callbacks
 --   combat(bool)  the InCombatLockdown result
@@ -175,6 +177,8 @@
 -- ScrollBox lists hand their row frames back in reversed order on every
 -- SetDataProvider (a pool gives no order guarantee), so stale per-frame state
 -- shows up.
+-- CreateAnimationGroup (any widget) gives a strict AnimationGroup with Scale and Alpha
+-- animations that record their settings; Play / Stop set group.playing (see "Animations").
 --
 -- Secure frames: a frame made with a template list that names
 -- SecureActionButtonTemplate is protected: IsProtected() returns true, true (other
@@ -616,6 +620,53 @@ function W:GetBlendMode() return self.blend end
 function W:SetDrawLayer(layer, sub) self.layer, self.sublevel = layer, sub end
 function W:GetDrawLayer() return self.layer, self.sublevel end
 
+-- Animations (SimpleAnimGroupAPI, SimpleAnimAPI, forever branch). CreateAnimationGroup gives a
+-- strict group: only the methods below resolve. group:CreateAnimation("Scale" | "Alpha") gives a
+-- strict animation that keeps what each setter was given (anim.set.SetDuration = { 0.75 }, ...).
+-- Play and Stop set group.playing; no time passes in the fake, so nothing moves. A widget's groups
+-- are w.animGroups, in creation order (GetAnimationGroups); StopAnimating stops them all.
+local ANIM_SETTERS = { "SetDuration", "SetOrder", "SetSmoothing", "SetStartDelay", "SetEndDelay",
+  "SetTarget", "SetChildKey" }
+local ANIM_KINDS = { Scale = { "SetScaleFrom", "SetScaleTo", "SetOrigin" }, Alpha = { "SetFromAlpha", "SetToAlpha" } }
+local ANIM_MT = {}
+for kind, own in pairs(ANIM_KINDS) do
+  local methods = {}
+  for _, list in ipairs({ ANIM_SETTERS, own }) do
+    for _, name in ipairs(list) do
+      methods[name] = function(self, ...) self.set[name] = { ... } end
+    end
+  end
+  function methods:GetObjectType() return self.kind end
+  function methods:GetParent() return self.group end
+  ANIM_MT[kind] = { __index = methods }
+end
+local ANIM_GROUP = {}
+function ANIM_GROUP:CreateAnimation(kind)
+  local mt = assert(ANIM_MT[kind], "the fake client has no animation type " .. tostring(kind))
+  local a = setmetatable({ kind = kind, group = self, set = {} }, mt)
+  self.anims[#self.anims + 1] = a
+  return a
+end
+function ANIM_GROUP:SetLooping(v) self.looping = v end
+function ANIM_GROUP:GetLooping() return self.looping or "NONE" end
+function ANIM_GROUP:Play() self.playing = true end
+function ANIM_GROUP:Stop() self.playing = false end
+function ANIM_GROUP:IsPlaying() return self.playing end
+function ANIM_GROUP:GetParent() return self.parent end
+function ANIM_GROUP:GetAnimations() return unpack(self.anims) end
+local ANIM_GROUP_MT = { __index = ANIM_GROUP }
+function W:CreateAnimationGroup()
+  local g = setmetatable({ parent = self, anims = {}, playing = false }, ANIM_GROUP_MT)
+  local list = rawget(self, "animGroups")
+  if not list then list = {}; rawset(self, "animGroups", list) end
+  list[#list + 1] = g
+  return g
+end
+function W:GetAnimationGroups() return unpack(rawget(self, "animGroups") or {}) end
+function W:StopAnimating()
+  for _, g in ipairs(rawget(self, "animGroups") or {}) do g:Stop() end
+end
+
 -- Frame state.
 function W:SetAlpha(a) self.alpha = a end
 function W:GetAlpha() return self.alpha or 1 end
@@ -640,12 +691,19 @@ function W:Raise() self.raised = (self.raised or 0) + 1 end
 -- Mouse and moving.
 function W:SetMovable(v) self.movable = v end
 function W:EnableMouse(v) self.mouse = v end
+function W:SetMotionScriptsWhileDisabled(v) self.motionWhileDisabled = v and true or false end
 function W:SetPropagateMouseClicks(v) self.propagateClicks = v end
 function W:RegisterForDrag(...) self.drag = { ... } end
 function W:RegisterForClicks(...) self.clicks = { ... } end
 function W:StartMoving() self.moving = true end
 function W:StopMovingOrSizing() self.moving = false end
 function W:SetClampedToScreen(v) self.clamped = v end
+-- The mouse area's insets from the frame's edges (negative: it reaches past them).
+function W:SetHitRectInsets(l, r, t, b) self.hitInsets = { l, r, t, b } end
+function W:GetHitRectInsets()
+  local i = self.hitInsets or { 0, 0, 0, 0 }
+  return i[1], i[2], i[3], i[4]
+end
 function W:SetClipsChildren(v) self.clips = v end
 
 -- Button and bar parts.
@@ -1134,13 +1192,15 @@ local function newClient(opts)
     run(w, "PostClick", button, false)
   end
   function fake.slide(slider, v) slide(slider, v, true) end
+  -- a disabled button sends no OnEnter / OnLeave unless told to (SetMotionScriptsWhileDisabled)
+  local function motion(w) return w.enabled ~= false or w.motionWhileDisabled == true end
   function fake.enter(w)
     rawset(w, "mouseOver", true)
-    run(w, "OnEnter", false)
+    if motion(w) then run(w, "OnEnter", false) end
   end
   function fake.leave(w)
     rawset(w, "mouseOver", nil)
-    run(w, "OnLeave", false)
+    if motion(w) then run(w, "OnLeave", false) end
   end
   -- Typing changes the text without SetText and reports user input.
   function fake.type(box, s)
@@ -1254,8 +1314,9 @@ local function newClient(opts)
     end }
     g.QUEST_DASH = "- "
     g.OBJECTIVE_TRACKER_COLOR = {
-      Normal = { r = 0.8, g = 0.8, b = 0.8 }, Header = { r = 0.75, g = 0.61, b = 0 },
-      HeaderHighlight = { r = 1, g = 0.82, b = 0 }, Complete = { r = 0.6, g = 0.6, b = 0.6 },
+      Normal = { r = 0.8, g = 0.8, b = 0.8 }, NormalHighlight = { r = 1, g = 1, b = 1 },
+      Header = { r = 0.75, g = 0.61, b = 0 }, HeaderHighlight = { r = 1, g = 0.82, b = 0 },
+      Complete = { r = 0.6, g = 0.6, b = 0.6 },
     }
     if opts.fonts then
       newFont("ObjectiveTrackerLineFont"):SetFont("Fonts\\FRIZQT__.TTF", 12, "")
@@ -1506,7 +1567,11 @@ local function newClient(opts)
     function root:CreateButton(label, fn)
       local entry = { label = label, fn = fn, enabled = true } -- a client button starts enabled
       m.buttons[#m.buttons + 1] = entry
-      return { SetEnabled = function(_, v) entry.enabled = v and true or false end }
+      -- the element description: SetEnabled, and the menu's own title-and-text tooltip
+      return {
+        SetEnabled = function(_, v) entry.enabled = v and true or false end,
+        SetTitleAndTextTooltip = function(_, title, text) entry.tooltip = { title = title, text = text } end,
+      }
     end
     function root:CreateDivider() end
     gen(owner, root)

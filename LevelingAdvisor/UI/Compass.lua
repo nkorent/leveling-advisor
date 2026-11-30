@@ -371,8 +371,9 @@ end
 -- Reset position, Hide the compass. Without MenuUtil there is no menu.
 local function openMenu(owner)
   Style.contextMenu(owner, Style.TITLE, function(root)
-    method(root, "CreateButton", L["Reset position"], resetFromMenu)
-    method(root, "CreateButton", L["Hide the compass"], hideCompass)
+    Style.menuButton(root, L["Reset position"], resetFromMenu, L["Moves the compass back to the top of the screen."])
+    Style.menuButton(root, L["Hide the compass"], hideCompass,
+      L["Turns the compass off. You can turn it back on in the settings."])
   end)
 end
 
@@ -458,6 +459,7 @@ local function build()
   f:SetScript("OnMouseUp", function(self, button)
     if button == "RightButton" then openMenu(self) end
   end)
+  Style.tooltip(f, nil, L["Drag to move the compass. Right-click opens its menu."])
   f.icon = f:CreateTexture(nil, "ARTWORK")
   f.arrow = f:CreateTexture(nil, "OVERLAY")
   paint(f.icon, f.arrow)

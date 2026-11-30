@@ -245,10 +245,6 @@ function Advisor.cachedPlan(mapID)
   return plan
 end
 
-function Advisor.replan(mapID)
-  if mapID == nil then plans = {} else plans[mapID] = nil end
-end
-
 -- deps (optional, for tests): api, after, inCombat
 function Advisor.init(deps)
   if inited then return end

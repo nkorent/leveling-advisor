@@ -91,4 +91,6 @@ The tag column names the GlobalStrings `BaseTag`. "no Blizzard term" means Globa
 | Leveling | Ganho / subida de nível | `CLUB_FINDER_FOCUS_SOCIAL_LEVELING` ("Social e ganho de nível") | "leveling book" → "livro de subida de nível" |
 | the Leveling Advisor section (0.7.0, next to the quest tracker) | seção Leveling Advisor | no Blizzard term | The addon's name stays English. |
 | the compass (0.7.0, the on-screen arrow to the guide's waypoint) | bússola (a bússola) | no Blizzard term | "Show the compass" → "Mostrar a bússola". |
+| the two guide modes (0.8.0): "Turn in finished quests" / "Resume leveling guide"; the running one is the "Turn-in route"; paused while it runs, "Continue turn-in route" | "Entregar missões concluídas" / "Voltar a subir de nível"; "Rota de entregas"; "Seguir a rota de entregas" | no Blizzard term | Button labels: keep them short, they share one row of the book. |
+| tooltips (0.8.0): one or two sentences on what a click does; "Close" | Third person for what happens ("Abre o livro de subida de nível."), the imperative for what to do ("Arraste para …"); a checkbox's starts "Quando marcada, …"; "Fechar" | `CLOSE` | Enter is "Enter". |
 | the advisor (the addon) | o addon | no Blizzard term | "advisor's data" → "dados do addon" |

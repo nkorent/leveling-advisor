@@ -35,6 +35,9 @@ local _, ns = ...; ns.UI = ns.UI or {}; ns.UI.Guide = ns.UI.Guide or {}
 --   * While a Turn-in journey runs (UI/Journey.lua) its current step is the target instead of
 --     the route's, and the route's progress asks wait (the journey moves the waypoint itself);
 --     when it stops, a progress ask re-plans the top zone from where the player stands.
+--   * The two modes (0.8.0): "Turn in finished quests" starts a Turn-in journey (paused while
+--     one runs, the entry is "Continue turn-in route": Guide.continue, the journey kept);
+--     "Resume leveling guide" (Guide.resumeLeveling) goes back to the leveling route.
 -- On/off is the per-character setting "guide" (Core/Settings.lua keeps it in
 -- LevelingAdvisorCharDB.settings). The pause, the guide's last waypoint and
 -- the reached target live in LevelingAdvisorCharDB.guideState, made on the
@@ -53,7 +56,7 @@ local LOG_READ_S = 0.25 -- a burst of QUEST_LOG_UPDATE is read once, this long a
 Guide.AUTO_TRACK_S = { QUEST_ACCEPTED = 2, QUEST_TURNED_IN = 2, QUEST_REMOVED = 2, PLAYER_ENTERING_WORLD = 5 }
 
 local WHAT = { pickup = L["pick up"], objective = L["objectives"], turnin = L["turn in"],
-  travel = L["Turn-in journey"] }
+  travel = L["Turn-in route"] }
 
 local listeners = {}
 local lastKey -- the target set last (per session: a reload sets it again unless the player reached it)
@@ -113,6 +116,12 @@ local function journeying()
   return type(J) == "table" and J.active() == true
 end
 
+-- A Turn-in journey runs, or is saved as running and waits to be planned again after a reload.
+local function journeyRunning()
+  local J = ns.UI.Journey
+  return type(J) == "table" and J.running() == true
+end
+
 -- Progress is followed (and re-plans the top zone) while the guide runs the route or the book is
 -- open.
 local function following()
@@ -143,7 +152,8 @@ local function setReached(key)
 end
 
 -- why: "removed", "replaced", "tracking" (a quest) or "menu" (Guide.pause). A new pause says so
--- in chat once (a pause kept from an earlier session does not).
+-- in chat once (a pause kept from an earlier session does not), with the way on: while a Turn-in
+-- journey runs, both "Continue turn-in route" and "Resume leveling guide".
 local function setPaused(on, why)
   local s = saved(on)
   if not s or (s.paused == true) == on then return end
@@ -153,7 +163,13 @@ local function setPaused(on, why)
     pending, pendingForce = false, false
     dropBaseline()
     setSpot(nil)
-    ns.Util.say(Locale.format("guide paused — click %s to continue.", L["Resume guide"]))
+    if journeyRunning() then
+      ns.Util.say(Locale.format(
+        "guide paused — click %s to go on with the turn-in route, or %s to go back to your leveling quests.",
+        L["Continue turn-in route"], L["Resume leveling guide"]))
+    else
+      ns.Util.say(Locale.format("guide paused — click %s to continue.", L["Resume leveling guide"]))
+    end
   end
   notify("paused")
 end
@@ -346,9 +362,9 @@ function Guide.pause()
   if Guide.enabled() then setPaused(true, "menu") end
 end
 
--- "Resume guide": clears the pause and sets the current target at
--- once (after the fight in combat), even over the player's own waypoint.
--- Returns the status ("set", "combat", "none", "off", "failed") and the target.
+-- Resumes a paused guide: clears the pause and sets the current target at once (after the
+-- fight in combat), even over the player's own waypoint. Returns the status ("set", "combat",
+-- "none", "off", "failed") and the target.
 function Guide.continue()
   if not Guide.enabled() then return "off" end
   return resume()
@@ -365,6 +381,44 @@ end
 function Guide.label()
   if not Guide.enabled() then return L["Guide: Off"] end
   return Guide.paused() and L["Guide: Paused"] or L["Guide: On"]
+end
+
+-- The tooltip of the guide switch (the book's button, the minimap menu's item): its label and
+-- what a click does (Style.tooltip).
+function Guide.toggleTip()
+  if Guide.enabled() then
+    return Guide.label(), L["Turns the guide off. The waypoint no longer moves to your next step on its own."]
+  end
+  return Guide.label(), L["Turns the guide on. The waypoint moves to your next step on its own."]
+end
+
+---------------------------------------------------------------------------
+-- "Resume leveling guide", the second of the two modes (the first, "Turn in finished quests",
+-- starts a Turn-in journey: UI/Journey.lua). The book, the minimap menu, the section's menu and
+-- /advisor journey stop all end up here.
+---------------------------------------------------------------------------
+-- "Resume leveling guide" is offered: it would change something (a journey runs, or the guide
+-- is paused or off).
+function Guide.resumable()
+  return journeyRunning() or not active()
+end
+
+-- Back to the leveling route: a running Turn-in journey stops ("Turn-in route stopped."; its stop
+-- re-plans the top zone from where the player stands), then the guide is turned on when it is
+-- off (on resumes it) and resumed when it is paused. Its target is the route's again.
+function Guide.resumeLeveling()
+  if journeyRunning() then ns.UI.Journey.stop("manual") end
+  if not Guide.enabled() then
+    Guide.setEnabled(true)
+  elseif Guide.paused() then
+    resume()
+  end
+end
+
+-- The tooltip of "Resume leveling guide": title, text (Style.tooltip).
+function Guide.resumeTip()
+  return L["Resume leveling guide"],
+    L["The waypoint leads to your next leveling quest again. A running turn-in route stops."]
 end
 
 ---------------------------------------------------------------------------

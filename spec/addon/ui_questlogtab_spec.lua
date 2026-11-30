@@ -442,7 +442,7 @@ describe("quest log side tab", function()
       assert.equal(t, fake.tooltip.owner)
       assert.equal("ANCHOR_RIGHT", fake.tooltip.anchor)
       local lines = fake.tooltip.lines
-      assert.same({ "Leveling Advisor", "Open the leveling book" }, { lines[1][1], lines[2][1] })
+      assert.same({ "Leveling Advisor", "Opens or closes the leveling book." }, { lines[1][1], lines[2][1] })
       assert.is_true(fake.tooltip.shown)
       fake.leave(t)
       assert.is_false(fake.tooltip.shown)

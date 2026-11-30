@@ -32,7 +32,8 @@ local CHAIN_BLOCKED = { 1, 0.2, 0.2 }
 local NOT_AVAILABLE = L["Not available to your character"]
 
 -- The chain badge: a link icon (a Frame, so it can show a tooltip) and, while earlier
--- quests are left, their count.
+-- quests are left, their count. Its tooltip says where the chain stands, then what a click does:
+-- the row's click, which the badge passes on (Style.TIP_QUEST, as the row's own tooltip).
 function QuestRow.buildBadge(root)
   local b = { frame = CreateFrame("Frame", nil, root) }
   b.frame:SetSize(CHAIN_SIZE, CHAIN_SIZE)
@@ -67,6 +68,7 @@ function QuestRow.buildBadge(root)
     else
       GameTooltip:AddLine(L["Earlier quests done"], 1, 1, 1)
     end
+    GameTooltip:AddLine(Style.TIP_QUEST, Style.GOLD[1], Style.GOLD[2], Style.GOLD[3], true)
     GameTooltip:Show()
   end)
   b.frame:SetScript("OnLeave", function()
@@ -299,5 +301,6 @@ function QuestRow.render(frame, row, opts)
   if type(hl) == "table" then method(hl, "SetVertexColor", 1, 1, 1, 0.08) end
   frame:RegisterForClicks("LeftButtonUp", "RightButtonUp")
   frame:SetScript("OnClick", onRowClick)
+  Style.tooltip(frame, nil, Style.TIP_QUEST)
   return p
 end

@@ -49,15 +49,16 @@ The dungeon that fits your level, chosen by its level range and the dungeon ques
 - **The book.** A two-page window with your zones and dungeon on the left and the quests on the right. Open it with `/advisor`, a key binding, the minimap button, or the Leveling Advisor bookmark on the Map & Quest Log. Drag the grip at its corner to make it bigger or smaller.
 - **The guide (automatic waypoint).** The game's waypoint arrow always points at your next step: the next quest giver, objective area or turn-in. It moves on by itself as you quest, even with the book closed: finish one objective and it points at the next. The book's "Your route" always starts where the guide points.
   - It steps aside when you track a quest yourself or place your own waypoint, and never overrides yours.
-  - "Resume guide" brings it back.
-  - Turn it on or off from the minimap button's right-click menu, the book, or `/advisor guide`.
+  - Two clear modes, the same in the book, the minimap button's menu and the section's menu: **"Turn in finished quests"** (the Turn-in route) and **"Resume leveling guide"** (stops a running route, turns the guide on if it is off, and resumes it if it is paused).
+  - "Guide: On/Off" is on the book's heading line, and `/advisor guide` works too.
+  - Every button, menu item and setting has a tooltip that says what it does.
 - **The Leveling Advisor section.** A section next to the game's quest tracker, left of "All Objectives" with the top edges level, in the tracker's own look. It says what to do at your waypoint, with live counts: "Talk to …", "Turn in to …", "Kill Bloodtusk Raider 3/10", "Collect … — drops from …", "Look for Wanted Poster". Under the step it names the zone and, while the guide runs, the next two steps.
-  - Click the step to set its waypoint again, or to resume a paused guide.
-  - Fold it with its collapse button, and drag its header anywhere. Right-click the header to pause or resume the guide, open the book, reset its position or hide it.
+  - Hover a line or the title to light it up, then click to open the world map at that place. A pulsing gold ring shows the spot and goes away when the map closes. An objective line opens its own place, and your waypoint stays as it is.
+  - Fold it with its collapse button, and drag its header anywhere. Right-click the header for Pause guide, the two modes, Open the book, reset its position or hide it.
   - It finds its spot again after Edit Mode; `/advisor tracker reset` puts it back.
 - **The compass.** A small compass at the top of the screen, in the look of the game's own waypoint. It points at your next step from where you face, with the distance and what to do there ("Kill Young Panther", "Take the boat to Wetlands"). It shows as soon as the guide sets a waypoint and hides when you get there. Drag it anywhere; `/advisor compass reset` puts it back, and a setting hides it.
 - **Shift+click to mark the NPC.** Shift+click a quest giver, turn-in or enemy on the map (or on the book's mini map). It sets the waypoint and puts a raid marker over that NPC's head in the same click: X by default, or pick skull, star, moon and the rest in the settings.
-  - Shift+click a line in the Leveling Advisor section, or its ✖ button, to do the same once you are near.
+  - Shift+click a line in the Leveling Advisor section, or its ✖ button, to mark the NPC once you are near (your waypoint stays as it is).
   - Marking works when the NPC is close enough for the game to see it, and not in combat.
 - **Map pins.** Small gold-rimmed shields with **!** (pick up) and **?** (turn in) mark the recommended quests on the world map. Hover one for the quests and XP, click it for a waypoint. Make them bigger or smaller in the settings.
 - **At the quest giver.** When an NPC offers a quest the advisor recommends, a small **"Recommended — take it"** ribbon under the quest window says why and how much XP it gives.
@@ -70,15 +71,15 @@ The dungeon that fits your level, chosen by its level range and the dungeon ques
 
 ---
 
-## The Turn-in journey
+## The Turn-in route
 
-Finished quests scattered all over the world? Press **"Turn-in journey"** in the book or in the minimap button's right-click menu, or type `/advisor journey`. Leveling Advisor plans the fastest trip from where you stand to hand in every completed quest, and the guide takes you there step by step.
+Finished quests scattered all over the world? Press **"Turn in finished quests"** in the book or in the minimap button's right-click menu, or type `/advisor journey`. Leveling Advisor plans the fastest trip from where you stand to hand in every completed quest, and the guide takes you there step by step.
 - **Every way to travel:** walking or riding at your own speed, boats, zeppelins, the Deeprun Tram, the portal between Rut'theran Village and Darnassus, the flight paths your character knows, and your Hearthstone when it is ready and saves time. It swims only when that is clearly faster.
 - **Learned as you play:** your flight paths when you open a flight master's map, and your Hearthstone's spot when you bind at an innkeeper or after your first hearth.
-- **Step by step:** "Turn in to …", "Take the boat to Wetlands", "Fly to …", "Use your Hearthstone (…)". The waypoint and the compass follow each step, the Leveling Advisor section reads "Turn-in journey · 3 of 9" with the next steps, and a **gold line on the world map** shows the way.
+- **Step by step:** "Turn in to …", "Take the boat to Wetlands", "Fly to …", "Use your Hearthstone (…)". The waypoint and the compass follow each step, the Leveling Advisor section reads "Turn-in route · 3 of 9" with the next steps, and a **gold line on the world map** shows the way.
 - **It keeps up:** a quest you turn in or abandon drops its stop, and if you leave the planned path it plans the rest again from where you are.
 - **Turn-ins it can't plan are listed:** a turn-in in the other faction's capital, an unknown turn-in place, or one nothing leads to is listed in chat as "Turn in yourself".
-- `/advisor journey stop`, "Stop journey" or turning the guide off ends it.
+- `/advisor journey stop`, "Resume leveling guide" or turning the guide off ends it.
 
 ---
 
@@ -89,7 +90,7 @@ Finished quests scattered all over the world? Press **"Turn-in journey"** in the
 | `/advisor` | Open or close the book |
 | `/advisor summary` | Print the recommendations in chat |
 | `/advisor guide on \| off \| resume` | Switch the guide on or off, or resume it |
-| `/advisor journey [stop]` | Start the Turn-in journey, or stop it |
+| `/advisor journey [stop]` | Start the Turn-in route, or stop it (Resume leveling guide) |
 | `/advisor tracker reset` | Put the Leveling Advisor section back in its default spot |
 | `/advisor compass reset` | Put the compass back in its default spot |
 | `/advisor map <questID>` | Show a quest on the world map |
@@ -107,9 +108,9 @@ Include elite and group quests · Recommend dungeons · Map pins for all recomme
 
 - **Beta.** The addon is in active development; please report anything that looks wrong.
 - **Restart the game after updating** when the release notes say so (new addon files need a restart; /reload is not enough).
-- **Gamepad players:** the quest pins on the world map use the map's own pin system, which may cause problems with the gamepad interface. The journey's map line doesn't use it.
+- **Gamepad players:** the quest pins on the world map use the map's own pin system, which may cause problems with the gamepad interface. The journey's map line and the map ring don't use it.
 - **Another addon in the same spot:** if another addon draws its own section next to the quest tracker where ours sits, drag ours away.
-- **Straight-line walking:** inside one piece of land the Turn-in journey walks in straight lines and doesn't see lakes or mountains, so some walking times are too short.
+- **Straight-line walking:** inside one piece of land the Turn-in route walks in straight lines and doesn't see lakes or mountains, so some walking times are too short.
 - **Languages:** the addon follows your game's language (the launcher's choice): English, German, French, Spanish (Europe and Latin America), Brazilian Portuguese, Russian, Korean and Chinese (Traditional and Simplified). Quest, NPC, zone and reputation faction names come from the game in your language; object names and dungeon names stay English. Shift+click on a non-English client works once the game knows the NPC, usually when you are near it. The translations are machine-made with Blizzard's own terms; corrections are welcome on the project's issue tracker.
 - **Privacy:** the optional quest recorder keeps its data on your computer and never sends anything. `/advisor export` makes a text you can share on purpose to help improve the data. Switch the recorder off in the settings.
 

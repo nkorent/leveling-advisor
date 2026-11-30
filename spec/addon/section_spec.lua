@@ -51,6 +51,19 @@ describe("the Leveling Advisor section", function()
   local KILL = "Marine Tidehunter"
   local GIVER = "Sentinel Shaya" -- quest 4763's giver
   local EVENTS = { "QUEST_LOG_UPDATE", "QUEST_ACCEPTED", "QUEST_TURNED_IN", "QUEST_REMOVED" }
+  -- a line's tooltip (0.8.0): what a click does, with or without Shift+click
+  local STEP_TIP = "Click: show on the map."
+  local MARK_TIP = "Click: show on the map. Shift+click: mark the NPC."
+  local COMBAT_TIP = "Click: show on the map. Shift+click marking is off in combat."
+  -- a part under the mouse brightens (0.8.0): halfway to white, or the tracker's highlight colour
+  local function lit(c) return { c[1] + (1 - c[1]) / 2, c[2] + (1 - c[2]) / 2, c[3] + (1 - c[3]) / 2 } end
+
+  -- the tooltip's lines as { text, r, g, b }
+  local function tipLines(fake)
+    local out = {}
+    for i, l in ipairs(fake.tooltip.lines) do out[i] = { l[1], l[2], l[3], l[4] } end
+    return out
+  end
 
   -- Quest 966 (in the S18 log) gets one kill objective: 10 Marine Tidehunters.
   local function withKill(data)
@@ -156,10 +169,10 @@ describe("the Leveling Advisor section", function()
     assert.is_true(line.dash:IsVisible())
     assert.equal("GameFontHighlightSmall", line.text:GetFontObject())
     assert.same(LIGHT, { line.text:GetTextColor() })
-    -- the NPC's [✖]: the chosen marker's icon, 14 px, with a cover over it
+    -- the NPC's [✖]: the chosen marker's icon, 20 px (0.8.0), with a cover over it
     assert.is_true(line.icon:IsVisible())
     assert.equal(ns.UI.Mark.icon(7), line.icon:GetTexture())
-    assert.same({ 14, 14 }, { line.iconFrame:GetSize() })
+    assert.same({ 20, 20 }, { line.iconFrame:GetSize() })
     local cover = ns.UI.Mark.covering(line.icon)
     assert.is_truthy(cover)
     assert.equal(ns.UI.Mark.macro(GIVER), cover:GetAttribute("macrotext1"))
@@ -200,7 +213,7 @@ describe("the Leveling Advisor section", function()
     fake.flush()
     assert.is_false(Section.frame:IsShown())
     -- the header and Next lines alone never show it
-    Section.setHeader("Turn-in journey · 5 of 12")
+    Section.setHeader("Turn-in route · 5 of 12")
     Section.setNext({ "Turn in Panther Mastery" })
     fake.flush()
     assert.is_false(Section.frame:IsShown())
@@ -430,6 +443,14 @@ describe("the Leveling Advisor section", function()
       assert.same({ 0.75, 0.61, 0 }, { f.title:GetTextColor() })
       assert.same({ 0.8, 0.8, 0.8 }, { line.text:GetTextColor() })
       assert.same({ 0.6, 0.6, 0.6 }, { f.place:GetTextColor() })
+      -- under the mouse: the tracker's own highlight colours (HeaderHighlight, NormalHighlight)
+      fake.enter(f.block)
+      assert.same({ 1, 0.82, 0 }, { f.title:GetTextColor() })
+      fake.leave(f.block)
+      fake.enter(line)
+      assert.same({ 1, 1, 1 }, { line.text:GetTextColor() })
+      fake.leave(line)
+      assert.same({ 0.8, 0.8, 0.8 }, { line.text:GetTextColor() })
       ns.Settings.set("fontScale", 1.25)
       fake.flush()
       assert.equal(12 * 1.25, line.text:GetFontObject():GetFontHeight())
@@ -523,23 +544,23 @@ describe("the Leveling Advisor section", function()
     killWaypoint(ns, fake, 3)
     local f = Section.frame
     local h0 = f:GetHeight()
-    Section.setHeader("Turn-in journey · 5 of 12")
+    Section.setHeader("Turn-in route · 5 of 12")
     fake.flush()
-    assert.equal("Turn-in journey · 5 of 12", f.header.Text:GetText())
+    assert.equal("Turn-in route · 5 of 12", f.header.Text:GetText())
     assert.is_nil(fake.text("Leveling Advisor"))
     assert.equal(h0, f:GetHeight()) -- on the bar: no line more
     -- in sight with the section folded
     fake.click(f.header.MinimizeButton)
     fake.flush()
     assert.is_true(fake.visible(f.header.Text))
-    assert.equal("Turn-in journey · 5 of 12", f.header.Text:GetText())
+    assert.equal("Turn-in route · 5 of 12", f.header.Text:GetText())
     Section.setHeader(nil)
     assert.equal("Leveling Advisor", f.header.Text:GetText())
     -- set before the section is built (a reload during a journey): the bar starts with it
     local ns2, env2, fake2, _, Section2 = load({ trackerTemplates = true })
-    Section2.setHeader("Turn-in journey · 1 of 3")
+    Section2.setHeader("Turn-in route · 1 of 3")
     killWaypoint(ns2, fake2, 3)
-    assert.equal("Turn-in journey · 1 of 3", Section2.frame.header.Text:GetText())
+    assert.equal("Turn-in route · 1 of 3", Section2.frame.header.Text:GetText())
     assert.same({}, env.errors)
     assert.same({}, env2.errors)
   end)
@@ -626,49 +647,272 @@ describe("the Leveling Advisor section", function()
     assert.same({}, env.errors)
   end)
 
+  it("the [✖] icon is 20 px and grows with the text size; the line's text makes room for it", function()
+    local ns, env, fake, _, Section = load()
+    killWaypoint(ns, fake, 3)
+    local line = Section.frame.lines[1]
+    assert.same({ 20, 20 }, { line.iconFrame:GetSize() })
+    -- centred on the line's first row of text (12 px): raised by half of the difference
+    assert.same({ "TOPRIGHT", line, "TOPRIGHT", 0, 4 }, { line.iconFrame:GetPoint(1) })
+    assert.is_true(line:GetHeight() >= 16)
+    local width = line.text:GetWidth()
+    ns.Settings.set("fontScale", 1.25)
+    fake.flush()
+    assert.same({ 25, 25 }, { line.iconFrame:GetSize() })
+    assert.same({ "TOPRIGHT", line, "TOPRIGHT", 0, 5 }, { line.iconFrame:GetPoint(1) })
+    assert.equal(width - 5, line.text:GetWidth())
+    -- the count sits left of the icon, PAD apart
+    assert.same({ "TOPRIGHT", line, "TOPRIGHT", -(25 + 4), 0 }, { line.progress:GetPoint(1) })
+    assert.same({}, env.errors)
+  end)
+
+  it("a line's mouse area reaches down to the next line: moving down the lines never passes over the block", function()
+    local ns, env, fake, _, Section = load()
+    killWaypoint(ns, fake, 3)
+    ns.UI.TaskBox.model = function()
+      return { title = "Hunt", lines = { { text = "Kill " .. KILL, progress = "3/10", done = false },
+        { text = "Explore the cave", done = false } } }
+    end
+    Section.refresh()
+    fake.flush()
+    local a, b = Section.frame.lines[1], Section.frame.lines[2]
+    assert.is_true(fake.visible(b))
+    for _, r in ipairs({ a, b }) do assert.same({ 0, 0, 0, -4 }, { r:GetHitRectInsets() }) end -- LINE_GAP
+    -- the gap below the first line ends where the second begins
+    local top1, top2 = select(5, a:GetPoint(1)), select(5, b:GetPoint(1))
+    assert.equal(top2, top1 - a:GetHeight() - 4)
+    assert.same({}, env.errors)
+  end)
+
+  it("the part under the mouse brightens like a tracker line: the title and place, a line, a \"Next:\" line", function()
+    local ns, env, fake, _, Section = load()
+    killWaypoint(ns, fake, 3)
+    Section.setNext({ "Turn in Panther Mastery" }, { { mapID = 1439, x = 40, y = 40 } })
+    fake.flush()
+    local f = Section.frame
+    local line = f.lines[1]
+    -- the block: its title and its place
+    fake.enter(f.block)
+    assert.same(lit(GOLD), { f.title:GetTextColor() })
+    assert.same(lit(GREY), { f.place:GetTextColor() })
+    assert.same(LIGHT, { line.text:GetTextColor() }) -- a line is a part of its own
+    fake.leave(f.block)
+    assert.same(GOLD, { f.title:GetTextColor() })
+    assert.same(GREY, { f.place:GetTextColor() })
+    -- a line: its dash, text and count
+    fake.enter(line)
+    for _, fs in ipairs({ line.dash, line.text, line.progress }) do assert.same(lit(LIGHT), { fs:GetTextColor() }) end
+    assert.same(GOLD, { f.title:GetTextColor() })
+    -- a refresh under the mouse keeps it bright
+    Section.refresh()
+    fake.flush()
+    assert.same(lit(LIGHT), { line.text:GetTextColor() })
+    fake.leave(line)
+    for _, fs in ipairs({ line.dash, line.text, line.progress }) do assert.same(LIGHT, { fs:GetTextColor() }) end
+    -- its [✖] (and the cover over it) is part of the line
+    local cover = ns.UI.Mark.covering(line.icon)
+    for _, w in ipairs({ line.iconFrame, cover }) do
+      fake.enter(w)
+      assert.same(lit(LIGHT), { line.text:GetTextColor() })
+      fake.leave(w)
+      assert.same(LIGHT, { line.text:GetTextColor() })
+    end
+    -- a done line brightens from its green, and back
+    ns.UI.TaskBox.model = function()
+      return { title = "Hunt", lines = { { text = "Kill " .. KILL, progress = "10/10", done = true } } }
+    end
+    Section.refresh()
+    fake.flush()
+    fake.enter(line)
+    assert.same(lit(DONE), { line.text:GetTextColor() })
+    fake.leave(line)
+    assert.same(DONE, { line.text:GetTextColor() })
+    -- a "Next:" line
+    local hit = f.nextHits[1]
+    fake.enter(hit)
+    assert.same(lit(GREY), { f.next[1]:GetTextColor() })
+    assert.same(GREY, { f.nextLabel:GetTextColor() })
+    fake.leave(hit)
+    assert.same(GREY, { f.next[1]:GetTextColor() })
+    -- each part says what a click does
+    for _, w in ipairs({ f.block, line, hit }) do
+      fake.enter(w)
+      assert.equal(STEP_TIP, fake.tooltip.lines[1][1])
+      assert.equal("ANCHOR_LEFT", fake.tooltip.anchor)
+      fake.leave(w)
+    end
+    assert.same({}, env.errors)
+  end)
+
   -----------------------------------------------------------------------------
   -- Using it.
   -----------------------------------------------------------------------------
-  it("a left click on the step points the waypoint at the task's place", function()
-    local ns, env, fake, _, Section = load()
-    killWaypoint(ns, fake, 3)
+  -- 0.8.0: a click shows a place on the map with the pulsing ring (MapPulse.show; the ring itself:
+  -- spec/addon/mappulse_spec.lua). Quest 966 with three objectives and points that name them:
+  -- the kill at 70, 30 and 57, 27 on Darkshore and at 56, 26 in Ashenvale (1440: the step's very
+  -- numbers, on another map), the crate only in Ashenvale, the tower with no point; one more point
+  -- names no objective.
+  local function withPoints(data)
+    local q = data.quests[966]
+    q[26] = { { 1, 3371, KILL, 10 }, { 2, 777, "Old Crate", 1 }, { 4, 0, "Explore the tower" } }
+    q[13] = { { 1440, 56.0, 26.0, 1 }, { 1439, 70.0, 30.0, 1 }, { 1439, 57.0, 27.0, 1 }, { 1440, 20.0, 20.0, 2 },
+      { 1439, 30.0, 30.0 } }
+  end
+
+  -- The places MapPulse.show was asked for: { mapID, x, y } each.
+  local function shown(spy)
+    local out = {}
+    for i, c in ipairs(spy.calls) do out[i] = { c[1], c[2], c[3] } end
+    return out
+  end
+
+  it("a left click shows the place on the map: the title the step's, an objective line its own, else the step's", function()
+    local ns, env, fake, _, Section = load({ patch = withPoints })
+    killWaypoint(ns, fake, 3) -- 966's objectives at 56, 26
     local f = Section.frame
-    local set = ui.spy(ns.MapPins, "setWaypoint")
+    local show = ui.spy(ns.UI.MapPulse, "show", function() end)
+    assert.same({ "Kill " .. KILL, "Look for Old Crate", "Explore the tower" },
+      { f.lines[1].text:GetText(), f.lines[2].text:GetText(), f.lines[3].text:GetText() })
     leftClick(f.block)
-    assert.equal(1, set.n)
-    local entry, opts = set.calls[1][1], set.calls[1][2]
-    assert.same({ 1439, 56.0, 26.0 }, { entry.mapID, entry.x, entry.y })
-    assert.same({ actions = { { 966, "objective" } } }, entry.task)
-    assert.is_true(opts.quiet)
-    leftClick(f.lines[1]) -- a line is the step too
-    assert.equal(2, set.n)
+    leftClick(f.lines[1]) -- the kill's point nearest the step on the step's own map, not its first
+    leftClick(f.lines[2]) -- the crate's own point, on another map
+    leftClick(f.lines[3]) -- no point of its own: the step's place
     rightClick(f.block)
-    assert.equal(2, set.n)
+    rightClick(f.lines[1])
+    assert.same({ { 1439, 56.0, 26.0 }, { 1439, 57.0, 27.0 }, { 1440, 20.0, 20.0 }, { 1439, 56.0, 26.0 } }, shown(show))
+    -- a pickup's line: the step's place
+    waypoint(ns, { { 4763, "pickup" } }, 37.4, 40.1)
+    fake.flush()
+    assert.equal("Talk to " .. GIVER, f.lines[1].text:GetText())
+    leftClick(f.lines[1])
+    assert.same({ 1439, 37.4, 40.1 }, shown(show)[5])
     -- a quest tracked on the map (no waypoint of ours): its place
     fake.superTrackedQuest = 4763
     ns.MapPins.setTrackedTask(4763, { actions = { { 4763, "pickup" } } })
     fake.flush()
     leftClick(f.block)
-    local e = set.calls[3][1]
-    assert.same({ 1439, 37.4, 40.1 }, { e.mapID, e.x, e.y })
-    assert.same({ actions = { { 4763, "pickup" } } }, e.task)
+    assert.same({ 1439, 37.4, 40.1 }, shown(show)[6])
     assert.same({}, env.errors)
   end)
 
-  it("a left click on the step resumes the paused guide", function()
+  it("a click on a \"Next:\" line shows its step's place; one without a place does nothing", function()
+    local ns, env, fake, _, Section = load({ chardb = {} }) -- the guide's route (see above)
+    local f = Section.frame
+    local show = ui.spy(ns.UI.MapPulse, "show", function() end)
+    assert.equal("Talk to " .. GIVER, f.next[1]:GetText())
+    leftClick(f.nextHits[1])
+    leftClick(f.nextHits[2])
+    assert.same({ { 1439, 37.4, 40.1 }, { 1439, 40.0, 40.0 } }, shown(show))
+    -- setNext's places: a line without one gets no click area (no click, highlight or tooltip)
+    Section.setNext({ "Turn in Panther Mastery", "Kill Young Panther" }, { { mapID = 1440, x = 10, y = 20 } })
+    fake.flush()
+    leftClick(f.nextHits[1])
+    assert.same({ 1440, 10, 20 }, shown(show)[3])
+    assert.is_true(fake.visible(f.next[2]))
+    assert.is_false(fake.visible(f.nextHits[2]))
+    -- the hit areas follow their lines: hidden with them
+    Section.setNext({ "Turn in Panther Mastery" }, { { mapID = 1440, x = 10, y = 20 }, { mapID = 1440, x = 5, y = 5 } })
+    fake.flush()
+    assert.is_true(fake.visible(f.nextHits[1]))
+    assert.is_false(fake.visible(f.nextHits[2]))
+    assert.same({}, env.errors)
+  end)
+
+  it("with no place to show, the block and its lines neither brighten nor offer a click", function()
+    local ns, env, fake, _, Section = load()
+    killWaypoint(ns, fake, 3)
+    local f = Section.frame
+    local show = ui.spy(ns.UI.MapPulse, "show", function() end)
+    -- a task the data has no place for (quest 42), and no waypoint spot of ours
+    ns.MapPins.task = function() return { actions = { { 42, "pickup" } } } end
+    ns.MapPins.taskPlace = function() return nil end
+    ns.UI.TaskBox.model = function()
+      return { title = "Quest", lines = { { text = "Go to the waypoint", done = false },
+        { text = "Kill " .. KILL, mark = KILL, markID = 3371, done = false } } }
+    end
+    Section.refresh()
+    fake.flush()
+    assert.is_true(f:IsShown())
+    assert.is_false(fake.visible(f.place))
+    local plain, npc = f.lines[1], f.lines[2]
+    fake.enter(f.block)
+    assert.same(GOLD, { f.title:GetTextColor() })
+    assert.is_false(fake.tooltip:IsShown())
+    fake.leave(f.block)
+    fake.enter(plain)
+    assert.same(LIGHT, { plain.text:GetTextColor() })
+    assert.is_false(fake.tooltip:IsShown())
+    fake.leave(plain)
+    -- a line naming an NPC still says what Shift+click does, and nothing about the map
+    fake.enter(npc)
+    assert.same(LIGHT, { npc.text:GetTextColor() })
+    assert.equal(ns.UI.Mark.tooltipLine(KILL), fake.tooltip.lines[1][1])
+    fake.leave(npc)
+    leftClick(f.block)
+    leftClick(plain)
+    leftClick(npc)
+    assert.equal(0, show.n)
+    -- a place again: the click, the highlight and the tooltip come back
+    ns.MapPins.taskPlace = function() return { mapID = 1439, x = 56.0, y = 26.0 } end
+    Section.refresh()
+    fake.flush()
+    fake.enter(f.block)
+    assert.same(lit(GOLD), { f.title:GetTextColor() })
+    assert.equal(STEP_TIP, fake.tooltip.lines[1][1])
+    fake.leave(f.block)
+    leftClick(plain)
+    assert.same({ { 1439, 56.0, 26.0 } }, shown(show))
+    assert.same({}, env.errors)
+  end)
+
+  it("in combat a Shift+click on an NPC line does nothing; a plain click opens the map after the fight", function()
+    local ns, env, fake, out, Section = load()
+    killWaypoint(ns, fake, 3)
+    local line = Section.frame.lines[1]
+    assert.is_truthy(line.markName)
+    ns.Events.dispatch("PLAYER_REGEN_DISABLED")
+    fake.combat(true)
+    fake.shift = true
+    leftClick(line) -- no cover in combat: the click reaches the line
+    assert.is_false(ui.said(out, "The map opens after the fight."))
+    fake.combat(false)
+    ns.Events.dispatch("PLAYER_REGEN_ENABLED")
+    assert.same({}, fake.openedMaps)
+    -- a plain click in combat follows Nav.openMap: the map waits for the end of the fight
+    ns.Events.dispatch("PLAYER_REGEN_DISABLED")
+    fake.combat(true)
+    fake.shift = false
+    leftClick(line)
+    assert.is_true(ui.said(out, "The map opens after the fight."))
+    assert.same({}, fake.openedMaps)
+    fake.combat(false)
+    ns.Events.dispatch("PLAYER_REGEN_ENABLED")
+    assert.same({ 1439 }, fake.openedMaps)
+    -- Shift held on a line without an NPC is a plain click
+    fake.shift = true
+    leftClick(Section.frame.block)
+    assert.same({ 1439, 1439 }, fake.openedMaps)
+    assert.same({}, env.errors)
+  end)
+
+  it("a click changes neither the waypoint nor the guide: a paused guide stays paused", function()
     local ns, env, fake, _, Section = load({ chardb = {}, state = G18 })
     local Guide = ns.UI.Guide
     Guide.pause()
-    assert.is_true(Guide.paused())
     fake.flush()
     assert.is_true(Section.frame:IsShown()) -- a pause keeps the waypoint
     local continue = ui.spy(Guide, "continue")
     local set = ui.spy(ns.MapPins, "setWaypoint")
+    local show = ui.spy(ns.UI.MapPulse, "show", function() end)
+    local wp, task = fake.userWaypoint, ns.MapPins.task()
     leftClick(Section.frame.block)
-    assert.equal(1, continue.n)
-    assert.is_false(Guide.paused())
-    assert.equal(1, set.n) -- the guide's own waypoint, set again
-    assert.same({ 1439, 37.4, 40.1 }, { set.calls[1][1].mapID, set.calls[1][1].x, set.calls[1][1].y })
+    leftClick(Section.frame.lines[1])
+    assert.equal(2, show.n)
+    assert.equal(0, continue.n)
+    assert.equal(0, set.n)
+    assert.is_true(Guide.paused())
+    assert.equal(wp, fake.userWaypoint)
+    assert.equal(task, ns.MapPins.task())
     assert.same({}, env.errors)
   end)
 
@@ -677,34 +921,46 @@ describe("the Leveling Advisor section", function()
     local Mark = ns.UI.Mark
     killWaypoint(ns, fake, 3)
     local line = Section.frame.lines[1]
-    -- without Shift the line keeps the mouse
+    -- without Shift the line keeps the mouse; its tooltip (0.8.0) says what a click and
+    -- Shift+click do, left of the section
     fake.enter(line)
     assert.is_nil(Mark.covering(line))
-    assert.equal("Kill " .. KILL, fake.tooltip.lines[1][1])
-    assert.equal(Mark.tooltipLine(KILL), fake.tooltip.lines[2][1])
+    assert.same({ { MARK_TIP, GOLD[1], GOLD[2], GOLD[3] } }, tipLines(fake))
+    assert.equal(line, fake.tooltip:GetOwner())
+    assert.equal("ANCHOR_LEFT", fake.tooltip.anchor)
     fake.leave(line)
     assert.is_false(fake.tooltip:IsShown())
-    -- with Shift: Mark's cover
+    -- with Shift: Mark's cover, which names the line and the NPC it marks
     fake.shift = true
     fake.enter(line)
     local cover = Mark.covering(line)
     assert.is_truthy(cover)
     assert.equal(Mark.macro(KILL), cover:GetAttribute("*macrotext1"))
-    -- its click is the step's click too
+    fake.enter(cover)
+    assert.equal(cover, fake.tooltip:GetOwner())
+    assert.equal("Kill " .. KILL, fake.tooltip.lines[1][1])
+    assert.equal(Mark.tooltipLine(KILL), fake.tooltip.lines[2][1])
+    -- its click marks (the macro above) and does nothing else: no map, no waypoint (0.8.0)
     local set = ui.spy(ns.MapPins, "setWaypoint")
+    local show = ui.spy(ns.UI.MapPulse, "show", function() end)
     fake.click(cover)
-    assert.equal(1, set.n)
+    assert.equal(0, set.n)
+    assert.equal(0, show.n)
+    assert.same({}, fake.openedMaps)
+    -- the line stays bright under its cover
+    assert.same(lit(LIGHT), { line.text:GetTextColor() })
     fake.leave(cover)
     fake.leave(line)
     assert.is_nil(Mark.covering(line))
-    -- a line without an NPC gets no cover
+    -- a line without an NPC gets no cover; its tooltip says what a click does
     ns.UI.TaskBox.model = function() return { title = "Hunt", lines = { { text = "Explore the cave", done = false } } } end
     Section.refresh()
     fake.flush()
     fake.enter(line)
     assert.is_nil(Mark.covering(line))
-    assert.is_false(fake.tooltip:IsShown())
+    assert.same({ { STEP_TIP, GOLD[1], GOLD[2], GOLD[3] } }, tipLines(fake))
     fake.leave(line)
+    assert.is_false(fake.tooltip:IsShown())
     assert.same({}, env.errors)
   end)
 
@@ -718,9 +974,17 @@ describe("the Leveling Advisor section", function()
     fake.shift = true
     fake.enter(line)
     assert.is_nil(Mark.covering(line))
-    assert.equal("Shift+click marking is off in combat", fake.tooltip.lines[2][1])
+    assert.equal(COMBAT_TIP, fake.tooltip.lines[1][1])
     fake.leave(line)
     assert.equal(0, #fake.blocked)
+    -- the fight is over: Shift+click marks again
+    fake.combat(false)
+    ns.Events.dispatch("PLAYER_REGEN_ENABLED")
+    fake.flush()
+    fake.shift = false
+    fake.enter(line)
+    assert.equal(MARK_TIP, fake.tooltip.lines[1][1])
+    fake.leave(line)
     assert.same({}, env.errors)
   end)
 
@@ -736,12 +1000,12 @@ describe("the Leveling Advisor section", function()
       assert.same({ "Pause guide", "Open the book", "Reset position", "Hide this section" }, ui.labels(fake))
       ui.button(fake, "Pause guide").fn()
       assert.is_true(Guide.paused())
-      assert.equal(PREFIX .. "guide paused — click Resume guide to continue.", out[#out])
+      assert.equal(PREFIX .. "guide paused — click Resume leveling guide to continue.", out[#out])
       assert.equal("Guide: paused. Type /advisor guide resume to continue.", Guide.describe())
       rightClick(f.header)
-      assert.same({ "Resume guide", "Open the book", "Reset position", "Hide this section" }, ui.labels(fake))
-      assert.is_true(ui.button(fake, "Resume guide").enabled)
-      ui.button(fake, "Resume guide").fn()
+      assert.same({ "Resume leveling guide", "Open the book", "Reset position", "Hide this section" }, ui.labels(fake))
+      assert.is_true(ui.button(fake, "Resume leveling guide").enabled)
+      ui.button(fake, "Resume leveling guide").fn()
       assert.is_false(Guide.paused())
       rightClick(f.header)
       ui.button(fake, "Open the book").fn()
@@ -759,17 +1023,18 @@ describe("the Leveling Advisor section", function()
       assert.same({}, env.errors)
     end)
 
-    it("with the guide off Resume guide is greyed out; a left click opens no menu", function()
+    it("with the guide off Resume leveling guide turns it on; a left click opens no menu", function()
       local ns, env, fake, _, Section = load()
       killWaypoint(ns, fake, 3)
       local h = Section.frame.header
       leftClick(h)
       assert.is_nil(fake.menu)
       rightClick(h)
-      assert.same({ "Resume guide", "Open the book", "Reset position", "Hide this section" }, ui.labels(fake))
-      assert.is_false(ui.button(fake, "Resume guide").enabled)
-      ui.button(fake, "Resume guide").fn()
-      assert.is_false(ns.UI.Guide.enabled())
+      assert.same({ "Turn in finished quests", "Resume leveling guide", "Open the book", "Reset position",
+        "Hide this section" }, ui.labels(fake))
+      assert.is_true(ui.button(fake, "Resume leveling guide").enabled)
+      ui.button(fake, "Resume leveling guide").fn()
+      assert.is_true(ns.UI.Guide.enabled())
       assert.same({}, env.errors)
     end)
 
@@ -1035,7 +1300,7 @@ describe("the Leveling Advisor section", function()
       assert.equal("Kill " .. KILL, Section.frame.lines[1].text:GetText())
       assert.equal("3/10", Section.frame.lines[1].progress:GetText())
       assert.is_nil(fake.text("Talk to " .. GIVER))
-      -- Resume guide sets its waypoint again: the client tracks it instead of the quest
+      -- resuming sets its waypoint again: the client tracks it instead of the quest
       assert.equal("set", ns.UI.Guide.continue())
       fake.flush()
       assert.equal(0, env.C_SuperTrack.GetSuperTrackedQuestID())
@@ -1061,7 +1326,7 @@ describe("the Leveling Advisor section", function()
       fake.flush()
     end
 
-    it("keeps the task with live counts until the task is done; a click points the waypoint again", function()
+    it("keeps the task with live counts until the task is done; a click shows its place on the map", function()
       local ns, env, fake, _, Section = load()
       local computes = ns.Advisor.computes
       killWaypoint(ns, fake, 3) -- at 56.0, 26.0
@@ -1070,10 +1335,11 @@ describe("the Leveling Advisor section", function()
       assert.is_true(Section.frame:IsShown())
       assert.same({ actions = { { 966, "objective" } } }, ns.MapPins.task())
       assert.equal("3/10", Section.frame.lines[1].progress:GetText())
+      -- the reached spot, on the map; no waypoint comes back (0.8.0)
+      local show = ui.spy(ns.UI.MapPulse, "show", function() end)
       leftClick(Section.frame.block)
-      assert.is_true(ns.MapPins.isOurWaypoint())
-      assert.same({ 1439, 0.56, 0.26 }, { fake.userWaypoint.uiMapID, fake.userWaypoint.position:GetXY() })
-      cleared(ns, fake)
+      assert.same({ 1439, 56.0, 26.0 }, { show.calls[1][1], show.calls[1][2], show.calls[1][3] })
+      assert.is_nil(fake.userWaypoint)
       kills(fake, 4)
       ns.Events.dispatch("QUEST_LOG_UPDATE")
       fake.flush()

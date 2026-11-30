@@ -17,14 +17,16 @@ local function questName(questID)
   return q and q.name and ns.Util.name("quest", questID, q.name) or Locale.format("quest %s", tostring(questID))
 end
 
+-- The quest menu's entries: label, action and tip (what a click does, its tooltip).
 function Menu.entries(questID)
   local ignored = ns.chardb and ns.chardb.ignored and ns.chardb.ignored[questID]
   return {
-    { label = L["Show on Map"], action = "show" },
-    { label = L["Link to Chat"], action = "link" },
-    ignored and { label = L["Stop Ignoring This Quest"], action = "unignore" }
-      or { label = L["Ignore This Quest"], action = "ignore" },
-    { label = L["Cancel"], action = "cancel" },
+    { label = L["Show on Map"], action = "show", tip = Style.TIP_MAP },
+    { label = L["Link to Chat"], action = "link", tip = L["Puts a link to this quest in the chat box."] },
+    ignored and { label = L["Stop Ignoring This Quest"], action = "unignore",
+      tip = L["The advisor recommends this quest again."] }
+      or { label = L["Ignore This Quest"], action = "ignore", tip = L["The advisor stops recommending this quest."] },
+    { label = L["Cancel"], action = "cancel", tip = L["Closes this menu."] },
   }
 end
 
@@ -114,7 +116,7 @@ function Menu.open(owner, questID)
   Style.contextMenu(owner, questName(questID), function(root)
     for _, e in ipairs(entries) do
       if e.action == "cancel" then method(root, "CreateDivider") end
-      method(root, "CreateButton", e.label, function() ACTIONS[e.action](questID) end)
+      Style.menuButton(root, e.label, function() ACTIONS[e.action](questID) end, e.tip)
     end
   end)
 end
@@ -135,23 +137,61 @@ function Menu.handleClick(owner, questID, button)
   return false
 end
 
--- The minimap button's right-click menu: the guide switch ("Guide: On",
--- "Guide: Paused" or "Guide: Off"; on or paused, it turns the guide off),
--- Resume guide (greyed out while the guide is off) and Settings.
--- Fail-soft: no MenuUtil means no menu; no guide module means Settings only.
+-- The two modes' clicks, shared by the menus' items and the book's buttons (UI/MainView.lua).
+-- The modules are looked up when clicked (Journey is a 0.7.0 file: missing after an update
+-- followed by a /reload only), and nothing is returned: a menu reads a callback's return as its
+-- response. The turn-in entry starts a Turn-in journey, or with the guide paused while one runs
+-- ("Continue turn-in route") resumes the guide on it. Greyed out while one runs (Journey.entry),
+-- it does nothing: the client sends a disabled button no click, and a click that comes anyway
+-- starts no second route.
+function Menu.turnIn()
+  local J = ns.UI.Journey
+  if type(J) ~= "table" then return end
+  if J.continuable() then
+    ns.UI.Guide.continue()
+  elseif not J.running() then
+    J.start()
+  end
+end
+
+function Menu.resumeLeveling()
+  local G = ns.UI.Guide
+  if type(G) == "table" then G.resumeLeveling() end
+end
+
+-- The two guide modes (0.8.0), as the book shows them, each with its tooltip: the turn-in entry
+-- while a Turn-in journey could start or runs (Journey.offered; Journey.entry gives its label,
+-- state and tooltip), and "Resume leveling guide" while a journey runs or the guide is paused or
+-- off (Guide.resumable). The minimap button's menu and the Leveling Advisor section's menu share
+-- them. Every item goes through Style.menuButton.
+function Menu.addModes(root)
+  local G, J = ns.UI.Guide, ns.UI.Journey
+  if type(J) == "table" and J.offered() then
+    local label, enabled, title, text = J.entry()
+    local item = Style.menuButton(root, label, Menu.turnIn, text, title)
+    if not enabled then method(item, "SetEnabled", false) end
+  end
+  if type(G) == "table" and G.resumable() then
+    local label, text = G.resumeTip()
+    Style.menuButton(root, label, Menu.resumeLeveling, text)
+  end
+end
+
+local function openSettings() ns.Settings.open() end
+
+-- The minimap button's right-click menu: the guide switch ("Guide: On", "Guide: Paused" or
+-- "Guide: Off"; on or paused, it turns the guide off), the two modes (Menu.addModes) and
+-- Settings, each with its tooltip. Fail-soft: no MenuUtil means no menu; no guide module means
+-- no switch.
 function Menu.openGuide(owner)
   local Guide = ns.UI.Guide
   Style.contextMenu(owner, Style.TITLE, function(root)
     if Guide then
       local on = Guide.enabled()
-      method(root, "CreateButton", Guide.label(), function() Guide.setEnabled(not on) end)
-      local item = method(root, "CreateButton", L["Resume guide"], function()
-        if Guide.enabled() then Guide.continue() end
-      end)
-      if not on then method(item, "SetEnabled", false) end
+      local label, text = Guide.toggleTip()
+      Style.menuButton(root, label, function() Guide.setEnabled(not on) end, text)
     end
-    local J = ns.UI.Journey
-    if J and J.offered() then method(root, "CreateButton", J.label(), J.toggle) end
-    method(root, "CreateButton", L["Settings"], function() ns.Settings.open() end)
+    Menu.addModes(root)
+    Style.menuButton(root, L["Settings"], openSettings, Style.TIP_SETTINGS)
   end)
 end

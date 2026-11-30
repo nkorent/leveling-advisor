@@ -114,6 +114,8 @@ The tag column names the GlobalStrings `BaseTag`. "no Blizzard term" means Globa
 | map pins (the addon's markers on the map) | значки на карте | Not "метки": that word is the raid target marker. Not "точки": that word is the waypoint. |
 | the Leveling Advisor section (0.7.0, next to the quest tracker; was the waypoint box) | раздел Leveling Advisor | The addon's name stays English. |
 | the compass (0.7.0, the on-screen arrow to the guide's waypoint) | компас | No Blizzard term. "Show the compass" → "Показывать компас" (the settings' form). |
+| the two guide modes (0.8.0): "Turn in finished quests" / "Resume leveling guide"; the running one is the "Turn-in route"; paused while it runs, "Continue turn-in route" | "Сдать выполненные задания" / "Вернуться к прокачке"; "Сдача заданий"; "Продолжить сдачу заданий" | Leveling is "прокачка". Button labels: keep them short, they share one row of the book. |
+| tooltips (0.8.0): one or two sentences on what a click does; "Close" | Third person for what happens ("Открывает книгу советника."), the вы imperative for what to do ("Перетащите, чтобы …"); a checkbox's starts "Если включено, …"; "Закрыть" | `CLOSE` "Закрыть". Clicks are ЛКМ / ПКМ / Shift+ЛКМ, as in the keys' labels. |
 | quest tracker | список задач | Blizzard calls the tracker "Задачи". |
 | bookmark tab | закладка | |
 | breadcrumb (not needed) | Не нужно | |

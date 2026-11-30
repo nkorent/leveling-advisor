@@ -1,5 +1,6 @@
 local _, ns = ...; ns.UI = ns.UI or {}
 local QuestLogTab = ns.UI.QuestLogTab -- UI/QuestLogTab.lua: the logo (ICON), the tab's glow (update)
+local Style = ns.UI.Style
 local L = ns.L
 
 -- Minimap button (ns.UI.MinimapButton): a LibDBIcon-style round button on the
@@ -85,15 +86,6 @@ local function dragUpdate()
   MB.reposition()
 end
 
-local function mmTooltip(self)
-  GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-  GameTooltip:SetText("Leveling Advisor")
-  GameTooltip:AddLine(L["Click: open the book"], 0.7, 0.7, 0.7)
-  GameTooltip:AddLine(L["Right-click: guide and settings"], 0.7, 0.7, 0.7)
-  GameTooltip:AddLine(L["Drag: move"], 0.7, 0.7, 0.7)
-  GameTooltip:Show()
-end
-
 -- Always builds a new button; attach() is the idempotent entry point.
 function MB.build()
   local mm = minimap()
@@ -127,8 +119,6 @@ function MB.build()
 
   btn:SetScript("OnMouseDown", function() icon:SetPoint("CENTER", btn, "CENTER", 2, -2) end)
   btn:SetScript("OnMouseUp", function() icon:SetPoint("CENTER", btn, "CENTER", 1, -1) end)
-  btn:SetScript("OnEnter", mmTooltip)
-  btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
   btn:SetScript("OnClick", function(_, button)
     if button == "RightButton" then
       ns.UI.Menu.openGuide(btn)
@@ -139,6 +129,10 @@ function MB.build()
   end)
   btn:SetScript("OnDragStart", function(self) self:SetScript("OnUpdate", dragUpdate) end)
   btn:SetScript("OnDragStop", function(self) self:SetScript("OnUpdate", nil) end)
+  -- left of the button: the minimap sits at the screen's right edge
+  Style.tooltip(btn, Style.TITLE,
+    L["Opens or closes the leveling book. Right-click shows the guide and settings; drag to move this button."],
+    Style.TIP_LEFT)
 
   mmButton = btn
   MB.reposition()

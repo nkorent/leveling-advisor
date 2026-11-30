@@ -1,6 +1,6 @@
 -- The guide (0.3.0): a waypoint to the next step of the top zone's route, set
 -- quietly on each advisor result when the target changes. It pauses when the
--- player removes or replaces its waypoint, and "Resume guide" continues it.
+-- player removes or replaces its waypoint, and "Resume leveling guide" continues it.
 local ui = require("spec.helpers.ui")
 
 local vector, said = ui.vector, ui.said
@@ -79,7 +79,7 @@ describe("Guide", function()
         travel = { kind = "boat", to = 1432, label = "Loch Modan" } }, t)
       assert.is_nil(t.questID)
       at(fake.waypoints[#fake.waypoints], 1439, 0.32, 0.44)
-      assert.equal("Guide: on — next: Take the boat to Loch Modan (Turn-in journey), Darkshore (32.0, 44.0).",
+      assert.equal("Guide: on — next: Take the boat to Loch Modan (Turn-in route), Darkshore (32.0, 44.0).",
         Guide.describe())
       assert.is_truthy(Guide.debugLine():find("nil travel 1439 32.0,44.0", 1, true))
       assert.same({}, env.errors)
@@ -318,7 +318,7 @@ describe("Guide", function()
 
     it("says once in chat that it paused, and how to resume", function()
       load()
-      local line = "|cffffd100Leveling Advisor:|r guide paused — click Resume guide to continue."
+      local line = "|cffffd100Leveling Advisor:|r guide paused — click Resume leveling guide to continue."
       local function count()
         local n = 0
         for _, l in ipairs(out) do if l == line then n = n + 1 end end
@@ -832,8 +832,10 @@ describe("Guide", function()
         { text = "Grell slain: 0/6", type = "monster", finished = false, numFulfilled = 0, numRequired = 6 } } })
       assert.same({ actions = { { 9201, "objective", 1 } }, objectiveIndex = 1 }, ns.MapPins.task())
       assert.same({ title = "Two Places", lines = {
-        { text = "Kill Thistle Boar", progress = "3/8", mark = "Thistle Boar", markID = 601, done = false },
-        { text = "Kill Grell", progress = "0/6", mark = "Grell", markID = 602, done = false } } }, ui.boxModel(ns))
+        { text = "Kill Thistle Boar", progress = "3/8", mark = "Thistle Boar", markID = 601, done = false,
+          questID = 9201, objectiveIndex = 1 },
+        { text = "Kill Grell", progress = "0/6", mark = "Grell", markID = 602, done = false,
+          questID = 9201, objectiveIndex = 2 } } }, ui.boxModel(ns))
       -- objective 1 finished: the guide moves to objective 2, and the box shows what is left
       fake.setLog(9201, { complete = false, objectives = {
         { text = "Thistle Boar slain: 8/8", type = "monster", finished = true, numFulfilled = 8, numRequired = 8 },
@@ -841,7 +843,8 @@ describe("Guide", function()
       fake.setState(ui.g18({ [9201] = { complete = false, objectives = FIRST } }))
       assert.same({ actions = { { 9201, "objective", 2 } }, objectiveIndex = 2 }, ns.MapPins.task())
       assert.same({ title = "Two Places", lines = {
-        { text = "Kill Grell", progress = "0/6", mark = "Grell", markID = 602, done = false } } }, ui.boxModel(ns))
+        { text = "Kill Grell", progress = "0/6", mark = "Grell", markID = 602, done = false,
+          questID = 9201, objectiveIndex = 2 } } }, ui.boxModel(ns))
     end)
 
     it("finishing objective 1 moves the guide to objective 2's place, the quest still open", function()
@@ -1567,7 +1570,7 @@ end)
 
 describe("Guide and a super-tracked quest", function()
   local ns, env, fake, out, Guide
-  local LINE = "|cffffd100Leveling Advisor:|r guide paused — click Resume guide to continue."
+  local LINE = "|cffffd100Leveling Advisor:|r guide paused — click Resume leveling guide to continue."
 
   local function count()
     local n = 0

@@ -8,9 +8,9 @@ local _, ns = ...; ns.UI = ns.UI or {}; ns.UI.JourneyMap = ns.UI.JourneyMap or {
 --     (line and underline) per segment, positioned in canvas units.
 -- Forever's gamepad interface runs the map's Lua from secure code and walks the map's data
 -- providers and pins (Blizzard_MapCanvas.lua:1245), so the line adds neither: no data provider,
--- no pin, no overlay frame, no hook, and nothing is written to the map's frames. Our frame is
--- made with no parent, then put under the canvas with all its points on it and the mouse off
--- (no click, no tooltip).
+-- no pin, no overlay frame, no hook, and nothing is written to the map's frames. Our frame
+-- (Style.mapFrame) is made with no parent, then put under the canvas with all its points on it
+-- and the mouse off (no click, no tooltip).
 -- Redraws come from an OnUpdate on our frame, which the client runs only while the frame is
 -- visible: the map open and a journey running (no journey: the frame is hidden). It compares
 -- the shown map, the canvas size and its scale (the zoom), and reads the player's spot every
@@ -22,16 +22,16 @@ local _, ns = ...; ns.UI = ns.UI or {}; ns.UI.JourneyMap = ns.UI.JourneyMap or {
 -- Without CreateLine, WorldMapFrame or its canvas nothing is drawn and nothing errors.
 local JourneyMap = ns.UI.JourneyMap
 local Journey = ns.UI.Journey
+local Style = ns.UI.Style
 local TM = ns.TravelMemory
 local call, method = ns.Util.call, ns.Util.method
-local number = ns.Util.readableNumber
 
 -- Regions cannot be destroyed: the pool never holds more segments than this (two Lines each).
 JourneyMap.MAX_SEGMENTS = 128
 local SPOT_S = 0.25 -- the player's spot is read this often while the line shows
 local MIN_PX = 4    -- a segment shorter than this on screen is left out (a Line drops a sliver)
 local LINE_PX, UNDER_PX = 3, 5 -- the widths on screen: a zoom keeps them
-local GOLD = ns.UI.Style.GOLD
+local GOLD = Style.GOLD
 local GOLD_ALPHA = 0.9
 local UNDER = { 0.10, 0.07, 0.03, 0.8 }
 local LEVEL_TYPE = "PIN_FRAME_LEVEL_QUEST_BLOB" -- over the map's art and fog, under its pins
@@ -41,25 +41,9 @@ local TELEPORT = { hearth = true, portal = true }
 ---------------------------------------------------------------------------
 -- The points.
 ---------------------------------------------------------------------------
--- Point (m, x, y: 0-100 on zone m) on the shown map mapID -> nx, ny (0-1), or nil: on the zone's
--- own map; on the continent the zone lies on (Geo.continentPoint: its rect there; a zone without
--- a continent is on none); and for a capital (kind "city") on a zone map of its continent where it
--- lands inside that map (Orgrimmar on Durotar). Only capitals: zone rects are bounding boxes that
--- overlap, so a neighbour's point can land inside a zone's rect.
-local function place(db, mapID, m, x, y)
-  if m == nil or type(x) ~= "number" or type(y) ~= "number" then return nil end
-  if m == mapID then return x / 100, y / 100 end
-  if type(db) ~= "table" then return nil end
-  local c, cx, cy = ns.Geo.continentPoint(db, m, x, y)
-  if c == nil then return nil end
-  if c == mapID then return cx, cy end
-  if db:zone(m).kind ~= "city" then return nil end
-  local shown = db:zone(mapID)
-  if not (shown and shown.continent == c) then return nil end
-  local zx, zy = ns.Geo.fromContinent(db, mapID, cx, cy)
-  if zx and zx >= 0 and zx <= 100 and zy >= 0 and zy <= 100 then return zx / 100, zy / 100 end
-  return nil
-end
+-- A point of zone m on the shown map mapID (Geo.mapPoint): its own map, its continent, and a
+-- capital on the zone map it lies in.
+local place = ns.Geo.mapPoint
 
 -- The journey on the shown map mapID -> { { nx, ny, gap = true|nil }, ... } (0-1 on that map):
 -- the player ({ mapID, x, y } or { mapID =, x =, y = }; nil or without a position: left out),
@@ -126,9 +110,7 @@ end
 -- Our frame over the map's art and fog of war and under its pins, at the level the map's own
 -- level manager gives (read only).
 local function level()
-  local levels = method(WorldMapFrame, "GetPinFrameLevelsManager")
-  local l = number(method(levels, "GetValidFrameLevel", LEVEL_TYPE))
-  if l and l ~= method(frame, "GetFrameLevel") then frame:SetFrameLevel(l) end
+  Style.mapLevel(frame, LEVEL_TYPE)
 end
 
 local function newLine(layer)
@@ -214,11 +196,7 @@ local function moved(mapID)
 end
 
 local function update(elapsed)
-  local map = WorldMapFrame
-  local mapID = number(method(map, "GetMapID"))
-  local w, h = number(method(canvas, "GetWidth")), number(method(canvas, "GetHeight"))
-  local scale = number(method(map, "GetCanvasScale"))
-  if not scale or scale <= 0 then scale = 1 end
+  local mapID, w, h, scale = Style.mapView(canvas)
   if stale or mapID ~= view.mapID then
     readSpot()
     recompute(mapID)
@@ -226,7 +204,7 @@ local function update(elapsed)
     return
   end
   local again = w ~= view.w or h ~= view.h or scale ~= view.scale
-  waited = waited + (number(elapsed) or 0)
+  waited = waited + (ns.Util.readableNumber(elapsed) or 0)
   if waited >= SPOT_S and readSpot() and moved(mapID) then again = true end
   if again then layout(w, h, scale) end
 end
@@ -246,32 +224,20 @@ local function onUpdate(self, elapsed)
   ns.Util.report(err)
 end
 
--- Our frame, placed under the canvas on first use -> the frame, or nil (no map or canvas yet, in
--- combat, or no Line API).
+local function hasLines(f) return type(f.CreateLine) == "function" end
+
+-- Our frame, placed under the canvas on first use (Style.mapFrame) -> the frame, or nil (no map
+-- or canvas yet, in combat, or no Line API).
 local function install()
   if frame ~= nil then return frame or nil end
-  local c = method(WorldMapFrame, "GetCanvas")
-  if type(c) ~= "table" or type(CreateFrame) ~= "function" then return nil end
-  if ns.Util.inCombat() then
-    pending = true
+  local f, c = Style.mapFrame(LEVEL_TYPE, hasLines)
+  if not f then
+    if c == "combat" then pending = true elseif c == "unusable" then frame = false end
     return nil
   end
-  local f = call(CreateFrame, "Frame")
-  if type(f) ~= "table" then return nil end
-  f:Hide()
-  if type(f.CreateLine) ~= "function" then
-    frame = false
-    return nil
-  end
-  f:SetParent(c)
-  f:SetAllPoints(c)
-  f:EnableMouse(false)
   f:SetScript("OnUpdate", onUpdate)
   frame, canvas = f, c
-  level()
-  if type(EventRegistry) == "table" and type(EventRegistry.RegisterCallback) == "function" then
-    pcall(EventRegistry.RegisterCallback, EventRegistry, "WorldMapOnShow", onMapShow, JourneyMap)
-  end
+  Style.onMapEvent("WorldMapOnShow", onMapShow, JourneyMap)
   return f
 end
 

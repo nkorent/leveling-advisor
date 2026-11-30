@@ -22,6 +22,7 @@ local CHECK = "Interface\\Buttons\\UI-CheckBox-Check"
 local WHITE = "Interface\\Buttons\\WHITE8X8"
 local RED, GREEN = { 0.62, 0.12, 0.09 }, { 0.24, 0.35, 0.12 }
 local NO_PLAN = L["Your route is worked out after combat."]
+local BACK_TIP = L["Goes back to the page you came from."]
 -- A step's title row, quest lines and sub line, px at text size 1 (Style.fit): Model's, which
 -- works out a step element's height (Model.stepHeight).
 local LINE_H, HEAD_H, DISC_SIZE = Model.STEP_LINE_H, Model.STEP_HEAD_H, 26
@@ -55,7 +56,7 @@ local function newLine(p, i, handlers)
     if button and button ~= "LeftButton" then return end
     if self.questID and p.handlers.onQuest then p.handlers.onQuest(self.questID, p.arg) end
   end)
-  return line
+  return Style.tooltip(line, nil, Style.TIP_QUEST)
 end
 
 local function buildStep(frame)
@@ -94,7 +95,9 @@ end
 function RouteView.stepElement(frame, step, handlers, arg)
   local p = List.part(frame, "step", buildStep)
   p.step, p.handlers, p.arg = step, handlers or {}, arg
+  -- a pooled frame: the step itself takes no click (its quest lines and pin do), and no tooltip
   frame:SetScript("OnClick", nil)
+  Style.tooltip(frame, nil, nil)
   local ring, disc = Style.GOLD, Style.LEATHER
   if step.done then
     ring, disc = GREEN, GREEN
@@ -155,6 +158,7 @@ local function build(leftParent, rightParent)
   view.back = Style.button(left, L["Back"], 80)
   view.back:SetPoint("TOPLEFT", left, "TOPLEFT", 0, 0)
   view.back:SetScript("OnClick", function() UI.back() end)
+  Style.tooltip(view.back, L["Back"], BACK_TIP)
   view.heading = Style.text(left, "QuestTitleFont", Style.INK)
   view.heading:SetPoint("TOPLEFT", left, "TOPLEFT", 0, -34)
   view.heading:SetWidth(W)
@@ -169,17 +173,10 @@ local function build(leftParent, rightParent)
   view.list = List.new(left, initRow)
   if view.list then
     view.list.box:SetPoint("TOPLEFT", left, "TOPLEFT", 0, -84)
-    view.list.box:SetPoint("BOTTOMRIGHT", left, "BOTTOMRIGHT", -20, 30)
+    view.list.box:SetPoint("BOTTOMRIGHT", left, "BOTTOMRIGHT", -20, 0)
     view.list.bar:SetPoint("TOPLEFT", view.list.box, "TOPRIGHT", 4, 0)
     view.list.bar:SetPoint("BOTTOMLEFT", view.list.box, "BOTTOMRIGHT", 4, 0)
   end
-  view.recalc = Style.button(left, L["Recalculate route"], 140)
-  view.recalc:SetPoint("BOTTOMLEFT", left, "BOTTOMLEFT", 0, 0)
-  view.recalc:SetScript("OnClick", function()
-    local v = UI.current()
-    if ns.Advisor and ns.Advisor.replan and v then ns.Advisor.replan(v.mapID) end
-    UI.refresh()
-  end)
 
   view.detail = QuestDetail.new(right)
   RouteView.detail = view.detail
@@ -314,6 +311,7 @@ local function buildDungeon(leftParent, rightParent)
   dv.back = Style.button(left, L["Back"], 80)
   dv.back:SetPoint("TOPLEFT", left, "TOPLEFT", 0, 0)
   dv.back:SetScript("OnClick", function() UI.back() end)
+  Style.tooltip(dv.back, L["Back"], BACK_TIP)
   dv.notRecommended = Style.text(left, "QuestFont", Style.INK_SOFT)
   dv.notRecommended:SetPoint("TOPLEFT", left, "TOPLEFT", 0, -40)
   dv.notRecommended:SetWidth(W)
@@ -362,6 +360,7 @@ local function buildDungeon(leftParent, rightParent)
   dv.mapButton = Style.button(dv.info, L["Show Entrance on Map"], 180)
   dv.mapButton:SetPoint("BOTTOMLEFT", dv.info, "BOTTOMLEFT", 0, 0)
   dv.mapButton:SetScript("OnClick", showEntrance)
+  Style.tooltip(dv.mapButton, L["Show Entrance on Map"], Style.TIP_MAP)
 
   -- right page, a quest selected
   dv.detailBox = CreateFrame("Frame", nil, right)
@@ -372,6 +371,7 @@ local function buildDungeon(leftParent, rightParent)
   ns.Util.method(dv.backToDungeon, "SetNormalFontObject", "GameFontNormal")
   ns.Util.method(dv.backToDungeon, "SetHighlightFontObject", "GameFontHighlight")
   dv.backToDungeon:SetScript("OnClick", function() UI.select(nil) end)
+  Style.tooltip(dv.backToDungeon, nil, L["Goes back to the dungeon's page."])
   local holder = CreateFrame("Frame", nil, dv.detailBox)
   holder:SetPoint("TOPLEFT", dv.detailBox, "TOPLEFT", 0, -28)
   holder:SetPoint("BOTTOMRIGHT", dv.detailBox, "BOTTOMRIGHT", 0, 0)

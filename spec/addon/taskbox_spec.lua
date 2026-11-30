@@ -85,10 +85,12 @@ describe("task box model", function()
       { index = 4, kind = 4, name = "Explore the cave" },
     }) }, NPCS)
     assert.same({ title = "Hunt", lines = {
-      { text = "Kill Bloodtusk Raider", progress = "0/10", mark = "Bloodtusk Raider", markID = 200, done = false },
-      { text = "Collect Snuff", progress = "0/15", sub = "Drops from: Gnoll Boss", mark = "Gnoll Boss", done = false },
-      { text = "Look for Old Crate", done = false },
-      { text = "Explore the cave", done = false } } },
+      { text = "Kill Bloodtusk Raider", progress = "0/10", mark = "Bloodtusk Raider", markID = 200, done = false,
+        questID = 1, objectiveIndex = 1 },
+      { text = "Collect Snuff", progress = "0/15", sub = "Drops from: Gnoll Boss", mark = "Gnoll Boss", done = false,
+        questID = 1, objectiveIndex = 2 },
+      { text = "Look for Old Crate", done = false, questID = 1, objectiveIndex = 3 },
+      { text = "Explore the cave", done = false, questID = 1, objectiveIndex = 4 } } },
       model(task({ 1, "objective" }), db))
   end)
 
@@ -100,11 +102,12 @@ describe("task box model", function()
     local live = function() return { { text = "Bloodtusk Raider slain: 3/10", numFulfilled = 3, numRequired = 10, finished = false } } end
     -- Old Crate is not in the live list: no count (the data's 0/1 would be a guess)
     assert.same({ title = "Hunt", lines = {
-      { text = "Kill Bloodtusk Raider", progress = "3/10", mark = "Bloodtusk Raider", markID = 200, done = false },
-      { text = "Look for Old Crate", done = false } } },
+      { text = "Kill Bloodtusk Raider", progress = "3/10", mark = "Bloodtusk Raider", markID = 200, done = false,
+        questID = 1, objectiveIndex = 1 },
+      { text = "Look for Old Crate", done = false, questID = 1, objectiveIndex = 2 } } },
       model(task({ 1, "objective" }), db, nil, live))
     local fin = function() return { { text = "Bloodtusk Raider slain: 10/10", numFulfilled = 10, numRequired = 10, finished = true } } end
-    assert.same({ title = "Hunt", lines = { { text = "Look for Old Crate", done = false } } },
+    assert.same({ title = "Hunt", lines = { { text = "Look for Old Crate", done = false, questID = 1, objectiveIndex = 2 } } },
       model(task({ 1, "objective" }), db, nil, fin))
   end)
 
@@ -115,8 +118,9 @@ describe("task box model", function()
     }) }, NPCS)
     local live = function() return { { text = "Bloodtusk Raider slain: 4/10" }, { text = "7/15 Snuff" } } end
     assert.same({ title = "Hunt", lines = {
-      { text = "Kill Bloodtusk Raider", progress = "4/10", mark = "Bloodtusk Raider", markID = 200, done = false },
-      { text = "Collect Snuff", progress = "7/15", done = false } } },
+      { text = "Kill Bloodtusk Raider", progress = "4/10", mark = "Bloodtusk Raider", markID = 200, done = false,
+        questID = 1, objectiveIndex = 1 },
+      { text = "Collect Snuff", progress = "7/15", done = false, questID = 1, objectiveIndex = 2 } } },
       model(task({ 1, "objective" }), db, nil, live))
   end)
 
@@ -125,8 +129,9 @@ describe("task box model", function()
       { index = 1, kind = 1, id = 200, name = "Bloodtusk Raider", count = 10 },
       { index = 2, kind = 2, id = 7, name = "Old Crate" },
     }) }, NPCS)
-    local kill = { text = "Kill Bloodtusk Raider", progress = "0/10", mark = "Bloodtusk Raider", markID = 200, done = false }
-    local crate = { text = "Look for Old Crate", done = false }
+    local kill = { text = "Kill Bloodtusk Raider", progress = "0/10", mark = "Bloodtusk Raider", markID = 200, done = false,
+      questID = 1, objectiveIndex = 1 }
+    local crate = { text = "Look for Old Crate", done = false, questID = 1, objectiveIndex = 2 }
     assert.same({ title = "Hunt", lines = { crate, kill } },
       model({ actions = { { 1, "objective" } }, objectiveIndex = 2 }, db))
     -- an index no objective has keeps the data's order
@@ -151,8 +156,9 @@ describe("task box model", function()
     }) }, NPCS)
     local state = { log = { [1] = { complete = false, objectives = { [2] = { have = 1, need = 1, finished = true } } } } }
     -- the lines come from the live list (none here), so both objectives show while the box stays
-    local kill = { text = "Kill Bloodtusk Raider", progress = "0/10", mark = "Bloodtusk Raider", markID = 200, done = false }
-    local crate = { text = "Look for Old Crate", done = false }
+    local kill = { text = "Kill Bloodtusk Raider", progress = "0/10", mark = "Bloodtusk Raider", markID = 200, done = false,
+      questID = 1, objectiveIndex = 1 }
+    local crate = { text = "Look for Old Crate", done = false, questID = 1, objectiveIndex = 2 }
     assert.is_nil(model({ actions = { { 1, "objective", 2 } } }, db, state))
     assert.same({ title = "Hunt", lines = { kill, crate } }, model({ actions = { { 1, "objective", 1 } } }, db, state))
     assert.same({ title = "Hunt", lines = { crate, kill } },
@@ -194,7 +200,8 @@ describe("task box model", function()
   it("11. a talk-to objective", function()
     local db = mkdb({ [1] = objq({ { index = 1, kind = 1, id = 100, name = "Marshal Dughan" } },
       { text = "Speak with Marshal Dughan." }) }, NPCS)
-    assert.same({ title = "Hunt", lines = { { text = "Talk to Marshal Dughan", mark = "Marshal Dughan", markID = 100, done = false } } },
+    assert.same({ title = "Hunt", lines = { { text = "Talk to Marshal Dughan", mark = "Marshal Dughan", markID = 100, done = false,
+      questID = 1, objectiveIndex = 1 } } },
       model(task({ 1, "objective" }), db))
   end)
 
@@ -223,16 +230,16 @@ describe("task box model", function()
   -- Design section 4: "Kind 4 gives the live objective text, or else the objective name."
   it("13. a kind-4 objective shows the live objective text, else its name", function()
     local db = mkdb({ [1] = objq({ { index = 1, kind = 4, id = 5, name = "Peons Awoken" } }) }, NPCS)
-    assert.same({ title = "Hunt", lines = { { text = "Peons Awoken", done = false } } },
+    assert.same({ title = "Hunt", lines = { { text = "Peons Awoken", done = false, questID = 1, objectiveIndex = 1 } } },
       model(task({ 1, "objective" }), db))
     local live = function()
       return { { text = "Peons Awoken: 3/5", type = "event", numFulfilled = 3, numRequired = 5, finished = false } }
     end
-    assert.same({ title = "Hunt", lines = { { text = "Peons Awoken: 3/5", done = false } } },
+    assert.same({ title = "Hunt", lines = { { text = "Peons Awoken: 3/5", done = false, questID = 1, objectiveIndex = 1 } } },
       model(task({ 1, "objective" }), db, nil, live))
     -- a live list without it, or a live entry without text: the name
     local other = function() return { { text = "Something else: 1/4", numFulfilled = 1, numRequired = 4 } } end
-    assert.same({ title = "Hunt", lines = { { text = "Peons Awoken", done = false } } },
+    assert.same({ title = "Hunt", lines = { { text = "Peons Awoken", done = false, questID = 1, objectiveIndex = 1 } } },
       model(task({ 1, "objective" }), db, nil, other))
     -- done: left out, as every objective
     local done = function()

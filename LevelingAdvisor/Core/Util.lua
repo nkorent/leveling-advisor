@@ -177,6 +177,13 @@ Util.COMBAT_MSG = L["Not in combat: try again after the fight."]
 -- obj[name]; under pcall in Util.method (an index can raise), with no closure per call.
 local function field(obj, name) return obj[name] end
 
+-- Whether obj:name is a function (read fail-soft, as Util.method reads it).
+function Util.hasMethod(obj, name)
+  if type(obj) ~= "table" then return false end
+  local ok, fn = pcall(field, obj, name)
+  return ok and type(fn) == "function"
+end
+
 -- Calls obj:name(...) fail-soft.
 function Util.method(obj, name, ...)
   if type(obj) ~= "table" then return nil end

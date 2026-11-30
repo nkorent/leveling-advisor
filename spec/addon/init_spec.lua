@@ -238,6 +238,17 @@ describe("Util", function()
     assert.is_nil(U.method(nil, "get"))
   end)
 
+  it("hasMethod: whether obj:name is a function, read fail-soft", function()
+    local obj = { get = function() end, v = 1 }
+    assert.is_true(U.hasMethod(obj, "get"))
+    assert.is_false(U.hasMethod(obj, "v"))
+    assert.is_false(U.hasMethod(obj, "missing"))
+    assert.is_false(U.hasMethod(nil, "get"))
+    assert.is_false(U.hasMethod("text", "len"))
+    -- a table that refuses the index
+    assert.is_false(U.hasMethod(setmetatable({}, { __index = function() error("no") end }), "get"))
+  end)
+
   it("report sends an error to the error handler, fail-soft", function()
     local ns, env = addon.load({ "Core/Util.lua" })
     ns.Util.report("broke")

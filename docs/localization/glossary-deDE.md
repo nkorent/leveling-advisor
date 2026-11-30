@@ -101,6 +101,8 @@ settings) use the infinitive, as Blizzard's buttons do ("Quest teilen", "Diesen 
 | bookmark tab | Lesezeichen-Reiter | "Reiter" comes from `NARRATION_OBJECT_TAB`. |
 | the Leveling Advisor section (0.7.0, next to the quest tracker; was the waypoint box) | Abschnitt Leveling Advisor | The addon's name stays English. "Hide this section" → "Diesen Abschnitt ausblenden". |
 | the compass (0.7.0, the on-screen arrow to the guide's waypoint) | Kompass (der Kompass) | No Blizzard term. "Show the compass" → "Kompass anzeigen", "Hide the compass" → "Kompass ausblenden". |
+| the two guide modes (0.8.0): "Turn in finished quests" / "Resume leveling guide"; the running one is the "Turn-in route"; paused while it runs, "Continue turn-in route" | "Fertige Quests abgeben" / "Leveling-Guide fortsetzen"; "Abgaberoute"; "Abgaberoute fortsetzen" | Was "Abgabereise" (0.7.0). Button labels: keep them short, they share one row of the book. |
+| tooltips (0.8.0): one or two sentences on what a click does; "Close" | Third person for what happens ("Öffnet das Levelbuch."), the Ihr imperative for what to do ("Zieht, um …"); a checkbox's starts "Wenn aktiviert, …"; "Schließen" | `CLOSE` "Schließen". Enter is "Eingabetaste". |
 | minimap button | Minikartensymbol | |
 | map pins (the addon's) | Markierungen | |
 | recorder | Aufzeichnungen / aufzeichnen | |

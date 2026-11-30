@@ -676,9 +676,10 @@ describe("game names at the display sites", function()
     local function names(kind, id, fallback) return DEUTSCH[kind] and DEUTSCH[kind][id] or fallback end
     local m = ns.UI.TaskBox.model({ actions = { { 1, "objective" } } }, db, {}, function() end, names)
     assert.same({ title = "Jagd", lines = {
-      { text = ns.Locale.format("Kill %s", "Plünderer"), progress = "0/10", mark = "Plünderer", markID = 200, done = false },
+      { text = ns.Locale.format("Kill %s", "Plünderer"), progress = "0/10", mark = "Plünderer", markID = 200, done = false,
+        questID = 1, objectiveIndex = 1 },
       { text = ns.Locale.format("Collect %s", "Schnupf"), progress = "0/5", sub = ns.Locale.format("Drops from: %s", "Boss"),
-        mark = "Boss", done = false } } }, m)
+        mark = "Boss", done = false, questID = 1, objectiveIndex = 2 } } }, m)
     local p = ns.UI.TaskBox.model({ actions = { { 1, "pickup" } } }, db, {}, function() end, names)
     assert.same({ title = "Jagd", lines = { { text = ns.Locale.format("Talk to %s", "Dughan (de)"), mark = "Dughan (de)",
       markID = 100, done = false } } }, p)

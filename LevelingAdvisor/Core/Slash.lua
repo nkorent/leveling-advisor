@@ -183,14 +183,17 @@ local function guideCmd(arg)
   end
 end
 
+-- /advisor journey: "Turn in finished quests"; /advisor journey stop: "Resume leveling guide"
+-- (Guide.resumeLeveling), which also says when no turn-in route was running.
 local function journeyCmd(arg)
   local J = ns.UI and ns.UI.Journey
-  if not J then say(L["The turn-in journey is not available."]); return end
+  if not J then say(L["The turn-in route is not available."]); return end
   arg = arg:lower()
   if arg == "" then
     J.start()
   elseif arg == "stop" then
-    if J.running() then J.stop("manual") else say(L["No turn-in journey is running."]) end
+    if not J.running() then say(L["No turn-in route is running."]) end
+    ns.UI.Guide.resumeLeveling()
   else
     say(Locale.format("Usage: %s", "/advisor journey [stop]"))
   end
@@ -250,7 +253,8 @@ local function help()
     { "/advisor tab [dx dy|reset]", L["nudge the quest-log bookmark tab"] },
     { "/advisor minimap", L["show or hide the minimap button"] },
     { "/advisor guide [on|off|resume]", L["a waypoint to your next step"] },
-    { "/advisor journey [stop]", L["hand in your completed quests, stop by stop"] },
+    { "/advisor journey", L["Turn in finished quests"] },
+    { "/advisor journey stop", L["Resume leveling guide"] },
     { "/advisor tracker reset", L["put the Leveling Advisor section back in its default spot"] },
     { "/advisor compass reset", L["put the compass back in its default spot"] },
     { "/advisor debug", L["diagnostics"] },

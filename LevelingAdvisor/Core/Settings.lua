@@ -34,6 +34,36 @@ Settings_.RANGES = {
 -- every other key is per account (LevelingAdvisorDB.settings).
 Settings_.PER_CHARACTER = { guide = true }
 
+-- What each setting does: the tooltip of its control on the Options page, and of the book's footer
+-- toggles and resize grip (UI/Window.lua; Settings_.tip).
+local TIPS = {
+  elite = L["When checked, the advisor recommends elite and group quests too."],
+  dungeons = L["When checked, the advisor recommends dungeons and their quests too."],
+  pinsAll = L["When checked, the world map shows a pin at every quest giver the advisor recommends."],
+  recorder = L["When checked, the addon records the quests you meet as you play. The record stays on your computer."],
+  minimap = L["Shows the Leveling Advisor button on the minimap."],
+  giverRibbon = L["When checked, a quest giver's window says when the advisor recommends the quest."],
+  guide = L["When checked, the waypoint moves to your next step on its own."],
+  taskBox = L["Shows what to do at the waypoint next to the quest tracker."],
+  compass = L["Shows an arrow at the top of the screen that points to your waypoint."],
+  pinScale = L["Drag to change the size of the addon's pins on the world map."],
+  fontScale = L["Drag to change the size of the addon's text."],
+  windowScale = L["Drag to make the leveling book bigger or smaller."],
+  compassScale = L["Drag to change the size of the compass."],
+}
+
+-- The tooltip text of setting `key`'s control, or nil.
+function Settings_.tip(key)
+  return TIPS[key]
+end
+
+-- The tooltip of an Options control (UI/Style.lua loads after this file and before the panel is
+-- built; nothing without it).
+local function tooltip(owner, title, text)
+  local Style = ns.UI and ns.UI.Style
+  ns.Util.call(Style and Style.tooltip, owner, title, text)
+end
+
 local OPTIONS = {
   { key = "elite", label = L["Include elite and group quests"] },
   { key = "dungeons", label = L["Recommend dungeons and their quests"] },
@@ -119,6 +149,7 @@ local function addCheckbox(frame, index, opt)
     local on = self:GetChecked() and true or false
     Settings_.set(opt.key, on)
   end)
+  tooltip(cb, opt.label, TIPS[opt.key])
   return cb
 end
 
@@ -126,6 +157,13 @@ end
 -- (Mark.marker) highlighted; a click picks markerIcon.
 local MARKER_SIZE, MARKER_GAP = 20, 8
 local MARKER_LABEL_H = 20 -- the label above the icons
+local MARKER_TIP = L["Uses this marker when you Shift+click an NPC."]
+
+-- The client's name of raid target marker i ("Skull"), or nil.
+local function markerName(i)
+  local name = _G["RAID_TARGET_" .. i]
+  return type(name) == "string" and name or nil
+end
 
 -- Built under the checkboxes at y = top. Returns the row (row:refresh() moves the
 -- highlight) and the height it takes; nothing without UI/Mark.lua.
@@ -147,6 +185,7 @@ local function addMarkerRow(frame, top)
     b:SetNormalTexture(Mark.icon(i))
     b:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
     b:SetScript("OnClick", function() Settings_.set("markerIcon", i) end)
+    tooltip(b, markerName(i), MARKER_TIP)
     row.buttons[i] = b
   end
   function row:refresh()
@@ -237,6 +276,7 @@ local function addSlider(frame, top, opt)
     value:SetText(percent(v))
   end
   s:laRefresh()
+  tooltip(s, opt.label, TIPS[opt.key])
   return s
 end
 

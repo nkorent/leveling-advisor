@@ -58,8 +58,9 @@ end
 
 -- `live` is the quest's live objective list, or nil when it has none (not in the log).
 -- Live entries are matched by the data or client name, else by position among the
--- quest's objectives `objs` (QuestInfo.liveProgress).
-local function objectiveLine(o, objectiveText, live, names, objs)
+-- quest's objectives `objs` (QuestInfo.liveProgress). The line names its quest and objective
+-- (questID, objectiveIndex): a click on it in the section shows that objective's place.
+local function objectiveLine(q, o, live, names, objs)
   local QI = ns.UI.QuestInfo
   if not nonEmpty(o.name) then return nil end
   local name = nonEmpty(QI.objectiveName(o, names)) or o.name
@@ -74,9 +75,9 @@ local function objectiveLine(o, objectiveText, live, names, objs)
     need = tonumber(o.count)
   end
   if need and need <= 0 then need = nil end
-  local line = { done = false }
+  local line = { done = false, questID = q.id, objectiveIndex = o.index }
   if o.kind == 1 then
-    line.text = QI.isTalkTo(o, objectiveText) and Locale.format("Talk to %s", name) or Locale.format("Kill %s", name)
+    line.text = QI.isTalkTo(o, q.objectiveText) and Locale.format("Talk to %s", name) or Locale.format("Kill %s", name)
   elseif o.kind == 3 then
     line.text = Locale.format("Collect %s", name)
     line.sub = QI.objectiveSources(o, names)
@@ -111,7 +112,7 @@ local function objectivesModel(q, qname, task, liveFor, names)
   end
   local lines = {}
   for _, o in ipairs(ordered) do
-    lines[#lines + 1] = objectiveLine(o, q.objectiveText, live, names, objs)
+    lines[#lines + 1] = objectiveLine(q, o, live, names, objs)
   end
   if #lines == 0 then return waypointModel(qname) end
   return { title = qname, lines = lines }
@@ -173,10 +174,11 @@ end
 -- `liveFor(questID)` gives the quest's live objectives or nil; `names` (optional) is
 -- names(kind, id, fallback) -> the name to show (kind "quest", "npc", "item" or "zone"), the
 -- data names without it. Returns the model { title, lines = { {text, progress, done,
--- mark, markID, sub}, ... }, fallback }, or nil when there is no task or every action is done
--- (fallback: true for the single "Go to the waypoint" line of a quest with no usable data).
--- markID is the marked NPC's ID, set with mark (nil for a drop source of data without
--- fromIds), with or without `names`.
+-- mark, markID, sub, questID, objectiveIndex}, ... }, fallback }, or nil when there is no task or
+-- every action is done (fallback: true for the single "Go to the waypoint" line of a quest with
+-- no usable data). markID is the marked NPC's ID, set with mark (nil for a drop source of data
+-- without fromIds), with or without `names`. questID and objectiveIndex: an objective's line
+-- names its quest and the objective's index (data field 26), else both are nil.
 function TaskBox.model(task, db, state, liveFor, names)
   names = type(names) == "function" and names or dataName
   if type(task) == "table" and type(task.travel) == "table" then return travelModel(task.travel, db, names) end

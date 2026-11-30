@@ -196,18 +196,21 @@ local function setLevel(r, level, color)
   Style.setTextColor(r.level, c[1], c[2], c[3])
 end
 
--- A row that opens questID's page; nil: a row that does not react.
+-- A step row's click, one function for every row: the quest menu (right button), a Shift+click
+-- link, else the quest's page. The quest is the row's (setClick).
+local function onRowClick(self, button)
+  local questID = self.laQuestID
+  if UI.Menu.handleClick(self, questID, button) then return end
+  if button and button ~= "LeftButton" then return end
+  UI.openQuest(questID)
+end
+
+-- A row that opens questID's page; nil: a row that does not react (and has no tooltip).
 local function setClick(r, questID)
+  r.laQuestID = questID
   r:EnableMouse(questID ~= nil)
-  if not questID then
-    r:SetScript("OnClick", nil)
-    return
-  end
-  r:SetScript("OnClick", function(self, button)
-    if UI.Menu.handleClick(self, questID, button) then return end
-    if button and button ~= "LeftButton" then return end
-    UI.openQuest(questID)
-  end)
+  r:SetScript("OnClick", questID and onRowClick or nil)
+  Style.tooltip(r, nil, questID and Style.TIP_QUEST or nil)
 end
 
 -- Name and sub widths: the name shrinks to leave room for the START HERE tag.
@@ -385,6 +388,7 @@ local function newFold(s)
   b:SetPoint("LEFT", f.text, "RIGHT", 6, 0)
   b:SetScript("OnEnter", function() Style.setTextColor(fs, Style.INK[1], Style.INK[2], Style.INK[3]) end)
   b:SetScript("OnLeave", function() Style.setTextColor(fs, LINK[1], LINK[2], LINK[3]) end)
+  Style.tooltip(b, nil, L["Shows every step of the chain."])
   s.fold, s.showAll = f, b
 end
 

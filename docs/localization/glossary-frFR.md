@@ -106,6 +106,8 @@ when you edit a string.
 | bookmark tab | Onglet marque-page | "Onglet" comes from `NARRATION_OBJECT_TAB`. |
 | the Leveling Advisor section (0.7.0, next to the quest tracker; was the waypoint box) | section Leveling Advisor | The addon's name stays English. |
 | the compass (0.7.0, the on-screen arrow to the guide's waypoint) | boussole (la boussole) | No Blizzard term. "Show the compass" → "Afficher la boussole". |
+| the two guide modes (0.8.0): "Turn in finished quests" / "Resume leveling guide"; the running one is the "Turn-in route"; paused while it runs, "Continue turn-in route" | "Rendre les quêtes terminées" / "Reprendre la progression"; "Tournée de remise"; "Reprendre la tournée" | Leveling is "progression", as in "Livre de progression". Button labels: keep them short, they share one row of the book. |
+| tooltips (0.8.0): one or two sentences on what a click does; "Close" | Third person for what happens ("Ouvre le livre de progression."), the vous imperative for what to do ("Faites glisser pour …"); a checkbox's starts "Si l'option est cochée, …"; "Fermer" | `CLOSE` "Fermer". Enter is "Entrée". |
 | minimap button | Bouton de la minicarte | |
 | map pins (the addon's) | Repères | From Blizzard's "repère cartographique". |
 | recorder | Enregistrements / enregistrer | |

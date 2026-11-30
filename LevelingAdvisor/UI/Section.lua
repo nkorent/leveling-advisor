@@ -11,7 +11,7 @@ local Mark = ns.UI.Mark
 -- the task box's model (UI/TaskBox.lua, pure) of the task MapPins.task() names, the place, then
 -- up to NEXT_MAX dimmed "Next:" lines (the guide's following steps, or Section.setNext's). The
 -- header bar reads "Leveling Advisor", or Section.setHeader's text while one is set.
---   * While a Turn-in journey runs (UI/Journey.lua) the header reads "Turn-in journey · 5 of 12"
+--   * While a Turn-in journey runs (UI/Journey.lua) the header reads "Turn-in route · 5 of 12"
 --     and "Next:" names its next steps; the block is its step (the guide's waypoint task).
 --   * One plain insecure frame on UIParent, never protected: it shows, hides and lays its lines
 --     out in combat too. Only its place on the screen and the [✖] covers (Mark.cover) wait for
@@ -22,6 +22,11 @@ local Mark = ns.UI.Mark
 --     has them (checked at run time); otherwise our own regions with the box's fonts and colours.
 --     The text size (UI/Style.lua font objects) applies either way.
 --   * No other addon is read or called: one that draws at the same spot is dragged away from.
+--   * A click (0.8.0) shows a place on the world map with a pulsing ring (UI/MapPulse.lua): the
+--     block's title and place the step's place, a line its objective's own place (else the
+--     step's), a "Next:" line its step's. The waypoint and the guide stay as they are. The part
+--     under the mouse brightens, as a line of Blizzard's tracker does. Shift+click on a line that
+--     names an NPC marks it (Mark's cover, out of combat only).
 
 Section.GAP = 35 -- px between the section and the quest tracker (its background sticks out 30)
 
@@ -31,7 +36,7 @@ local HEADER_H = 26 -- the tracker module header's height
 local FROM_HEADER = 10 -- from the header down to the first line (the tracker's fromHeaderOffsetY)
 local INDENT = 20 -- the lines' indent under the header (the tracker's blockOffsetX)
 local CONTENT_W = WIDTH - INDENT
-local ICON = 14 -- the [✖] icon, px
+local ICON = 20 -- the [✖] icon, px at text size 1 (Style.fit: it grows with the text)
 local DASH_W = 8 -- a line's "- " is its own font string, as on the tracker: wraps keep the indent
 local PAD = 4 -- between a line's text, its count and its icon; after the "Next:" label
 local LINE_GAP = 4 -- between lines (the tracker's lineSpacing)
@@ -43,6 +48,12 @@ local FALLBACK_X, FALLBACK_Y = -80, -260 -- from UIParent's top right: under the
 local HEADER_TEMPLATE = "ObjectiveTrackerModuleHeaderTemplate"
 local LINE_TEMPLATE = "ObjectiveTrackerLineTemplate"
 local COMBAT_TIP = L["Marking is off in combat"]
+-- What a click does (Style.tooltip, left of the section: it sits near the screen's right edge).
+local MAP_TIP = L["Click: show on the map."]
+local MAP_MARK_TIP = L["Click: show on the map. Shift+click: mark the NPC."]
+local MAP_COMBAT_TIP = L["Click: show on the map. Shift+click marking is off in combat."]
+local HEADER_TIP = L["Drag to move this section. Right-click opens its menu."]
+local FOLD_TIP = L["Folds or unfolds this section."]
 -- The collapse button without the template, { atlas, file }: while open (a click folds), folded
 local COLLAPSE = { "ui-questtrackerbutton-secondary-collapse", "Interface\\Buttons\\UI-MinusButton-Up" }
 local EXPAND = { "ui-questtrackerbutton-secondary-expand", "Interface\\Buttons\\UI-PlusButton-Up" }
@@ -50,6 +61,7 @@ local EXPAND = { "ui-questtrackerbutton-secondary-expand", "Interface\\Buttons\\
 local GOLD, LIGHT, GREY = { 1.0, 0.82, 0.0 }, { 0.8, 0.8, 0.8 }, { 0.62, 0.62, 0.62 }
 local DONE = { 0.1, 1, 0.1 }
 local EMPTY = {}
+local LIT = {} -- a text colour -> its highlight under the mouse (made at build)
 
 local frame -- Section.frame, made at login (build)
 local rows = {} -- frame.lines: row frames { dash, text, progress, sub, iconFrame, icon, markName, ... }
@@ -57,7 +69,7 @@ local shownLines = 0
 local fighting = false -- from PLAYER_REGEN_DISABLED (just before the lockdown) to PLAYER_REGEN_ENABLED
 local pending = false -- a refresh is queued
 local headline -- Section.setHeader's text, or nil ("Leveling Advisor")
-local nextLines -- Section.setNext's lines, or nil (the guide's own)
+local nextLines, nextPlaces -- Section.setNext's lines and their places, or nil (the guide's own)
 local fonts, colors = {}, {} -- the look, chosen at build
 local dash = "-" -- a line's dash: QUEST_DASH when the client has it
 
@@ -77,7 +89,7 @@ local useFont = Style.useFont
 local hideTip = Style.hideTooltipOf
 
 ---------------------------------------------------------------------------
--- The step: what to do, where, and a click that points the waypoint at it.
+-- The step: what to do, where, and a click that shows it on the map.
 ---------------------------------------------------------------------------
 -- Whether the live quest log shows the quest gone (abandoned): not in the log and
 -- not flagged completed. False when it cannot tell (no API, or it fails).
@@ -132,25 +144,74 @@ local function placeOf(task)
   return call(ns.MapPins.taskPlace) or questPlace(task)
 end
 
--- A left click on the step: the paused guide resumes (it sets its own waypoint again);
--- otherwise the waypoint points at the task's place again (after an arrival cleared it, or
--- for a quest tracked on the map), as Show on Map does.
-local function stepClick()
-  local G = ns.UI.Guide
-  if type(G) == "table" and G.enabled() and G.paused() then
-    G.continue()
-    return
+local hasPoint = ns.UI.QuestInfo.hasPoint
+
+-- Objective `index` of quest questID: its point (data field 13, a point that names the objective)
+-- nearest to `near` on near's map, else its first point; nil when the data has none.
+local function objectivePlace(questID, index, near)
+  local A = ns.Advisor
+  local q = index ~= nil and method(A and A.db, "quest", questID) or nil
+  local best, bestD
+  for _, p in ipairs(type(q) == "table" and type(q.points) == "table" and q.points or EMPTY) do
+    local o = p.objective
+    if type(o) == "table" and o.index == index and hasPoint(p) then
+      local d = math.huge
+      if near and p.mapID == near.mapID then d = (p.x - near.x) ^ 2 + (p.y - near.y) ^ 2 end
+      if not best or d < bestD then best, bestD = p, d end
+    end
   end
-  local task = call(ns.MapPins.task)
-  local place = type(task) == "table" and placeOf(task) or nil
-  if not place then return end
-  ns.MapPins.setWaypoint({ mapID = place.mapID, x = place.x, y = place.y, quests = {}, task = task },
-    { quiet = true })
+  return best
 end
 
-local function onStepMouseUp(_, button)
-  if button == "LeftButton" then stepClick() end
+-- Shows the place ({ mapID, x, y }) on the world map with the pulsing ring (UI/MapPulse.lua; an
+-- update loaded with a /reload only lacks it, and the map opens there alone). Neither the
+-- waypoint nor the guide changes.
+local function showPlace(p)
+  if not hasPoint(p) then return end
+  local P = ns.UI.MapPulse
+  if type(P) == "table" and type(P.show) == "function" then
+    P.show(p.mapID, p.x, p.y)
+  else
+    ns.UI.Nav.openMap(p.mapID)
+  end
 end
+
+-- A left click on a part (the block, a line or a "Next:" line) shows its place (part.laSpot, set at
+-- layout). Shift held on a line that names an NPC is a mark click, which Mark's cover takes out of
+-- combat; in combat marking is off, so it does nothing (no map either).
+local function onPartMouseUp(part, button)
+  if button ~= "LeftButton" or (part.markName and call(IsShiftKeyDown)) then return end
+  showPlace(part.laSpot)
+end
+
+---------------------------------------------------------------------------
+-- Hover: the part under the mouse (the block's title and place, a line, a "Next:" line) brightens,
+-- as a line of Blizzard's tracker does. A part lists its texts (part.laTexts); each text keeps its
+-- colour (fs.laColor), which shows as LIT[colour] while part.laLit. Only a part with a place to
+-- show (part.laSpot) brightens.
+---------------------------------------------------------------------------
+-- fs, a text of part, in colour c (its highlight while the mouse is over part).
+local function tint(part, fs, c)
+  fs.laColor = c
+  color(fs, part.laLit and LIT[c] or c)
+end
+
+local function light(part, on)
+  part.laLit = on and part.laSpot ~= nil
+  for _, fs in ipairs(part.laTexts) do
+    if fs.laColor then tint(part, fs, fs.laColor) end
+  end
+end
+
+-- The place a click on part shows ({ mapID, x, y }), or nil: then it neither brightens nor offers
+-- the click (its tooltip says so: lineTip, layout, layoutNext).
+local function setSpot(part, spot)
+  part.laSpot = spot
+  if spot == nil and part.laLit then light(part, false) end
+end
+
+local function onPartEnter(part) light(part, true) end
+local function onPartLeave(part) light(part, false) end
 
 ---------------------------------------------------------------------------
 -- Rows: a dash, the text, its count on the right, a sub line, and the [✖] of a markable NPC.
@@ -168,8 +229,8 @@ local function iconTip(owner, name)
   method(tip, "Show")
 end
 
--- A row's tooltip, owned by owner (the row, or Mark's cover over it): the line, then the
--- Shift+click line (Mark.tooltipLine: off in combat).
+-- The tooltip of Mark's cover over a row (Shift held): the line, then the Shift+click line
+-- (Mark.tooltipLine: off in combat).
 local function rowTip(r, owner)
   local tip = GameTooltip
   method(tip, "SetOwner", owner, "ANCHOR_LEFT")
@@ -178,14 +239,30 @@ local function rowTip(r, owner)
   method(tip, "Show")
 end
 
+-- The row's own tooltip (Style.tooltip): what a click does; a line that names an NPC a click can
+-- mark adds that Shift+click marks it, or in combat that marking is off. A line with no place to
+-- show says only the Shift+click (Mark.tooltipLine), or nothing.
+local function lineTip(r)
+  local text
+  if r.laSpot then
+    text = MAP_TIP
+    if r.markName then text = noMarking() and MAP_COMBAT_TIP or MAP_MARK_TIP end
+  elseif r.markName then
+    text = (Mark.tooltipLine(r.markName))
+  end
+  Style.tooltip(r, nil, text, Style.TIP_LEFT)
+end
+
 local function onRowEnter(r)
-  if not r.markName then return end
-  rowTip(r, r)
-  Mark.shiftEnter(r, r.markName, r.shiftHandlers)
+  light(r, true)
+  if r.markName then Mark.shiftEnter(r, r.markName, r.shiftHandlers) end
 end
 
 -- a tooltip the cover owns stays: the cover came up under the mouse
-local function onRowLeave(r) Style.leaveMarkable(r, r) end
+local function onRowLeave(r)
+  light(r, false)
+  Style.leaveMarkable(r, r)
+end
 
 -- A Frame on parent from Blizzard template `name` when the client has it (C_XMLUtil) and the
 -- frame has the regions a and b; else nil (a frame made without them is hidden).
@@ -217,31 +294,44 @@ local function newRow()
   r.progress = Style.text(r, fonts.line, nil, "RIGHT")
   r.sub = Style.text(r, fonts.line)
   r.sub:SetWordWrap(true)
-  color(r.sub, colors.dim)
-  -- The [✖] sits on its own small frame: in combat there is no cover, and the icon itself
-  -- tells why.
+  r.laTexts = { r.dash, r.text, r.progress, r.sub }
+  tint(r, r.sub, colors.dim)
+  -- The [✖] sits on its own small frame (sized at layout): in combat there is no cover, and the
+  -- icon itself tells why.
   local holder = CreateFrame("Frame", nil, r)
-  holder:SetSize(ICON, ICON)
   holder:EnableMouse(true)
-  holder:SetScript("OnEnter", function(self) iconTip(self, r.markName) end)
-  holder:SetScript("OnLeave", hideTip)
+  -- the icon is part of its line: the line stays bright while the mouse is on the icon or its cover
+  local function enterIcon(owner)
+    light(r, true)
+    iconTip(owner, r.markName)
+  end
+  local function leaveIcon(owner)
+    light(r, false)
+    hideTip(owner)
+  end
+  holder:SetScript("OnEnter", enterIcon)
+  holder:SetScript("OnLeave", leaveIcon)
   r.iconFrame = holder
   r.icon = holder:CreateTexture(nil, "ARTWORK")
   r.icon:SetAllPoints(holder)
   -- the [✖] cover's hover (Mark.cover handlers), with the row's name when it runs
-  r.handlers = {
-    enter = function(cover) iconTip(cover, r.markName) end,
-    leave = hideTip,
-  }
-  -- Mark's Shift cover over the row: its click is the step's click too
+  r.handlers = { enter = enterIcon, leave = leaveIcon }
+  -- Mark's Shift cover over the row: its click marks, nothing else; the row stays bright under it
   r.shiftHandlers = {
-    click = function(button) onStepMouseUp(nil, button) end,
-    enter = function(cover) rowTip(r, cover) end,
-    leave = function(cover) Style.leaveMarkable(r, cover) end,
+    enter = function(cover)
+      light(r, true)
+      rowTip(r, cover)
+    end,
+    leave = function(cover)
+      light(r, false)
+      Style.leaveMarkable(r, cover)
+    end,
     valid = function() return r.markName ~= nil and r:IsVisible() and r:IsMouseOver() and true or false end,
   }
   r:EnableMouse(true)
-  r:SetScript("OnMouseUp", onStepMouseUp)
+  -- the gap below the line is the line's too: the mouse moves from line to line without the block
+  r:SetHitRectInsets(0, 0, 0, -LINE_GAP)
+  r:SetScript("OnMouseUp", onPartMouseUp)
   r:SetScript("OnEnter", onRowEnter)
   r:SetScript("OnLeave", onRowLeave)
   return r
@@ -253,34 +343,40 @@ local function hideRow(r)
 end
 
 -- Lays one model line out from y (<= 0) down in the block; returns the y below it and where
--- the line's text starts (right of its dash).
-local function layoutLine(r, line, y, dim)
+-- the line's text starts (right of its dash). step: the step's place (or nil); an objective's
+-- line shows its own place (objectivePlace) when the data has one.
+local function layoutLine(r, line, y, dim, step)
   local c = line.done and DONE or colors.line
   r:ClearAllPoints()
   r:SetPoint("TOPLEFT", frame.block, "TOPLEFT", 0, y)
   r:SetWidth(CONTENT_W)
   r:Show()
+  setSpot(r, line.objectiveIndex ~= nil and objectivePlace(line.questID, line.objectiveIndex, step) or step)
   r.dash:ClearAllPoints()
   r.dash:SetPoint("TOPLEFT", r, "TOPLEFT", 0, 0)
-  color(r.dash, c)
+  tint(r, r.dash, c)
   r.dash:Show()
   local left = math.max(DASH_W, math.ceil(tonumber(r.dash:GetStringWidth()) or 0))
   local right = 0
-  -- [✖] only for a name a click can mark
+  -- [✖] only for a name a click can mark, at the text size, centred on the text's first line
   r.markName = markable(line.mark, line.markID) and line.mark or nil
+  lineTip(r)
+  local icon = Style.fit(ICON)
+  local raise = math.floor((icon - Style.fit(LINE_H)) / 2)
   if r.markName then
     r.icon:SetTexture(Mark.icon(Mark.marker()))
     r.icon:SetAlpha(dim and DIM or 1)
+    r.iconFrame:SetSize(icon, icon)
     r.iconFrame:ClearAllPoints()
-    r.iconFrame:SetPoint("TOPRIGHT", r, "TOPRIGHT", 0, 1)
+    r.iconFrame:SetPoint("TOPRIGHT", r, "TOPRIGHT", 0, raise)
     r.iconFrame:Show()
-    right = ICON + PAD
+    right = icon + PAD
   else
     r.iconFrame:Hide()
   end
   if line.progress ~= nil then
     r.progress:SetText(tostring(line.progress))
-    color(r.progress, c)
+    tint(r, r.progress, c)
     r.progress:ClearAllPoints()
     r.progress:SetPoint("TOPRIGHT", r, "TOPRIGHT", -right, 0)
     r.progress:Show()
@@ -289,13 +385,13 @@ local function layoutLine(r, line, y, dim)
     r.progress:Hide()
   end
   r.text:SetText(tostring(line.text or ""))
-  color(r.text, c)
+  tint(r, r.text, c)
   r.text:ClearAllPoints()
   r.text:SetPoint("TOPLEFT", r, "TOPLEFT", left, 0)
   r.text:SetWidth(CONTENT_W - left - right)
   r.text:Show()
   local h = height(r.text, LINE_H)
-  if r.markName then h = math.max(h, ICON) end
+  if r.markName then h = math.max(h, icon - raise) end
   if type(line.sub) == "string" and line.sub ~= "" then
     r.sub:SetText(line.sub)
     r.sub:ClearAllPoints()
@@ -328,14 +424,14 @@ end
 ---------------------------------------------------------------------------
 -- "Next:": the guide's following steps, or what Section.setNext gives.
 ---------------------------------------------------------------------------
-local guideLines = {} -- the guide's next steps' words, reused
+local guideLines, guidePlaces = {}, {} -- the guide's next steps' words and places, reused
 local readFor = {} -- the advisor result, plan and name change guideLines were read for
 local namesSeen = 0 -- names that arrived (Names.onChange)
 
 -- While the guide runs: "Your route"'s 2 steps after the current one (the guide's plan, never
 -- planned here: Advisor.cachedPlan), each in the task box's words (Model.yourRoute's `words`),
--- else the route's own title. Read once per advisor result, plan and arrived name; nil while
--- the guide is off or paused (the section then shows another task).
+-- else the route's own title, and their places. Read once per advisor result, plan and arrived
+-- name; nil while the guide is off or paused (the section then shows another task).
 local function guideNext()
   local G, A, Model = ns.UI.Guide, ns.Advisor, ns.UI.Model
   if not (type(G) == "table" and G.enabled() and not G.paused()) then return nil end
@@ -350,15 +446,18 @@ local function guideNext()
     for i = 1, NEXT_MAX do
       local step = steps[i + 1]
       guideLines[i] = step and (step.words or step.title) or nil
+      guidePlaces[i] = step and step.place or nil
     end
   end
-  return guideLines
+  return guideLines, guidePlaces
 end
 
 -- The "Next:" label and up to NEXT_MAX dimmed lines, one line each, from y down; returns the y
--- below them. A route that fails to build costs these lines only.
+-- below them. Each line's click area (frame.nextHits) keeps the line's place and shows with the
+-- line when it has one. A route that fails to build costs these lines only.
 local function layoutNext(y)
-  local list = nextLines or ns.Util.safe(guideNext)
+  local list, places = nextLines, nextPlaces
+  if not list then list, places = ns.Util.safe(guideNext) end
   local label, x = frame.nextLabel, 0
   local n = 0
   for i = 1, NEXT_MAX do
@@ -371,27 +470,37 @@ local function layoutNext(y)
       x = math.ceil(tonumber(label:GetStringWidth()) or 0) + PAD
     end
     y = layoutText(frame.next[i], text, x, y)
+    -- its click area only with a place to show
+    local hit = frame.nextHits[i]
+    setSpot(hit, type(places) == "table" and places[i] or nil)
+    hit:SetShown(hit.laSpot ~= nil)
     n = i
   end
   if n == 0 then label:Hide() end
-  for i = n + 1, NEXT_MAX do frame.next[i]:Hide() end
+  for i = n + 1, NEXT_MAX do
+    frame.next[i]:Hide()
+    frame.nextHits[i]:Hide()
+  end
   return y
 end
 
--- The title, one row per line, the place and "Next:"; the heights follow. The block (what a
--- click points the waypoint at) ends with the place.
+-- The title, one row per line, the place and "Next:"; the heights follow. The block (its title
+-- and place: a click shows the step's place) ends with the place.
 local function layout(model, task)
   local dim = noMarking()
+  local place = placeOf(task)
+  local block = frame.block
+  setSpot(block, place)
+  Style.tooltip(block, nil, place and MAP_TIP or nil, Style.TIP_LEFT)
   local y = layoutText(frame.title, tostring(model.title or ""), 0, 0)
   local lines = type(model.lines) == "table" and model.lines or EMPTY
   local left = DASH_W -- the lines' text column: the place line lines up with it
   for i, line in ipairs(lines) do
     rows[i] = rows[i] or newRow()
-    y, left = layoutLine(rows[i], line, y, dim)
+    y, left = layoutLine(rows[i], line, y, dim, place)
   end
   for i = #lines + 1, #rows do hideRow(rows[i]) end
   shownLines = #lines
-  local place = placeOf(task)
   local A = ns.Advisor
   y = layoutText(frame.place, place and ns.Util.mapName(A and A.db, place.mapID) or nil, left, y)
   frame.block:SetHeight(-y)
@@ -553,7 +662,7 @@ function Section.refresh()
   if not (type(after) == "function" and pcall(after, THROTTLE, run)) then run() end
 end
 
--- The header bar's text while one is set (the Turn-in journey's "Turn-in journey · 5 of 12"):
+-- The header bar's text while one is set (the Turn-in journey's "Turn-in route · 5 of 12"):
 -- it replaces "Leveling Advisor" and stays in sight with the section folded. nil gives
 -- "Leveling Advisor" back.
 function Section.setHeader(text)
@@ -562,16 +671,18 @@ function Section.setHeader(text)
 end
 
 -- The "Next:" lines: a list of strings (the first NEXT_MAX show, one line each; {} shows none),
--- or nil for the guide's own next steps.
-function Section.setNext(lines)
+-- or nil for the guide's own next steps. places (optional): each line's place ({ mapID, x, y }),
+-- which a click on the line shows on the map; a line without one does nothing.
+function Section.setNext(lines, places)
   nextLines = type(lines) == "table" and lines or nil
+  nextPlaces = nextLines and type(places) == "table" and places or nil
   Section.refresh()
 end
 
 ---------------------------------------------------------------------------
 -- The Turn-in journey: the header counts its steps, "Next:" names the ones after the current.
 ---------------------------------------------------------------------------
-local journeyLines = {} -- the journey's next steps' words, reused
+local journeyLines, journeyPlaces = {}, {} -- the journey's next steps' words and places, reused
 local journeyShown = false -- the header and "Next:" are the journey's
 
 -- A journey step in the words "Your route" uses (Model.boxWords): a ride's title, a turn-in's
@@ -582,13 +693,15 @@ local function journeyWords(t)
   return ns.UI.Model.boxWords(t.actions, A.last and A.last.state, A.db) or t.label
 end
 
+-- The journey's next steps in those words, and their places (Journey.targetOf: a ride's start).
 local function journeyNext(J)
   local list = J.steps(2, NEXT_MAX)
   for i = 1, NEXT_MAX do
     local t = list[i] and J.targetOf(list[i])
     journeyLines[i] = t and journeyWords(t) or nil
+    journeyPlaces[i] = t or nil
   end
-  return journeyLines
+  return journeyLines, journeyPlaces
 end
 
 -- The journey's header and "Next:" while it runs; the section's own back once it stops.
@@ -596,8 +709,9 @@ local function syncJourney()
   local J = ns.UI.Journey
   if type(J) == "table" and J.active() then
     journeyShown = true
-    Section.setHeader(Locale.format("Turn-in journey · %d of %d", J.progress()))
-    Section.setNext(ns.Util.safe(journeyNext, J) or EMPTY)
+    Section.setHeader(J.headline())
+    local lines, places = ns.Util.safe(journeyNext, J)
+    Section.setNext(lines or EMPTY, places)
   elseif journeyShown then
     journeyShown = false
     Section.setHeader(nil)
@@ -649,24 +763,23 @@ local function hideSection()
   ns.Util.say(Locale.format("The Leveling Advisor section is hidden. Turn it back on in %s.", "/advisor settings"))
 end
 
--- Pause guide or Resume guide (greyed out while the guide is off), Open the book, Reset position,
--- Hide this section. Without MenuUtil there is no menu.
+local function openBook() ns.Util.safe(ns.UI.open) end
+
+-- Pause guide (while the guide runs), the two guide modes as the minimap menu has them
+-- (Menu.addModes: the turn-in entry, "Resume leveling guide"), Open the book, Reset position,
+-- Hide this section, each with its tooltip (Style.menuButton). Without MenuUtil there is no menu.
 local function openMenu(owner)
-  local G = ns.UI.Guide
+  local G, M = ns.UI.Guide, ns.UI.Menu
+  local item = Style.menuButton
   Style.contextMenu(owner, Style.TITLE, function(root)
-    if type(G) == "table" then
-      if G.enabled() and not G.paused() then
-        method(root, "CreateButton", L["Pause guide"], function() G.pause() end)
-      else
-        local item = method(root, "CreateButton", L["Resume guide"], function()
-          if G.enabled() then G.continue() end
-        end)
-        if not G.enabled() then method(item, "SetEnabled", false) end
-      end
+    if type(G) == "table" and G.enabled() and not G.paused() then
+      item(root, L["Pause guide"], G.pause, L["The waypoint stays where it is until you resume the guide."])
     end
-    method(root, "CreateButton", L["Open the book"], function() ns.Util.safe(ns.UI.open) end)
-    method(root, "CreateButton", L["Reset position"], resetFromMenu)
-    method(root, "CreateButton", L["Hide this section"], hideSection)
+    if type(M) == "table" then M.addModes(root) end
+    item(root, L["Open the book"], openBook, L["Opens the leveling book."])
+    item(root, L["Reset position"], resetFromMenu, L["Moves this section back next to the quest tracker."])
+    item(root, L["Hide this section"], hideSection,
+      L["Turns this section off. You can turn it back on in the settings."])
   end)
 end
 
@@ -703,8 +816,10 @@ local function newHeader(f)
   h:SetScript("OnDragStart", startDrag)
   h:SetScript("OnDragStop", stopDrag)
   h:SetScript("OnMouseUp", onHeaderMouseUp)
+  Style.tooltip(h, nil, HEADER_TIP, Style.TIP_LEFT)
   -- ours replaces the template's click, which asks its parent module to ToggleCollapsed()
   h.MinimizeButton:SetScript("OnClick", toggleCollapsed)
+  Style.tooltip(h.MinimizeButton, nil, FOLD_TIP, Style.TIP_LEFT)
   return h
 end
 
@@ -725,14 +840,42 @@ local function trackerColor(key, fallback)
   return fallback
 end
 
+-- c halfway to white: the highlight of a colour the tracker has none for.
+local function brighter(c)
+  return { c[1] + (1 - c[1]) / 2, c[2] + (1 - c[2]) / 2, c[3] + (1 - c[3]) / 2 }
+end
+
+-- The tracker's colour `key` and its highlight (key .. "Highlight", else halfway to white) when
+-- the client has the colour; else `fallback` and its highlight halfway to white.
+local function trackerColors(key, fallback)
+  local c = trackerColor(key, nil)
+  if not c then return fallback, brighter(fallback) end
+  return c, trackerColor(key .. "Highlight", brighter(c))
+end
+
+-- A part's mouse scripts (before Style.tooltip, which hooks after them): a click shows its place,
+-- the mouse over it brightens its texts.
+local function partScripts(part)
+  part:EnableMouse(true)
+  part:SetScript("OnMouseUp", onPartMouseUp)
+  part:SetScript("OnEnter", onPartEnter)
+  part:SetScript("OnLeave", onPartLeave)
+  Style.tooltip(part, nil, MAP_TIP, Style.TIP_LEFT)
+end
+
 -- Made at login: Blizzard_ObjectiveTracker (its templates and fonts) has loaded by then.
 local function build()
   fonts.header = fontName("ObjectiveTrackerHeaderFont", "GameFontNormal")
   fonts.title = fontName("ObjectiveTrackerLineFont", "GameFontNormal")
   fonts.line = fontName("ObjectiveTrackerLineFont", "GameFontHighlightSmall")
-  colors.title = trackerColor("Header", GOLD)
-  colors.line = trackerColor("Normal", LIGHT)
-  colors.dim = trackerColor("Complete", GREY)
+  local lit
+  colors.title, lit = trackerColors("Header", GOLD)
+  LIT[colors.title] = lit
+  colors.line, lit = trackerColors("Normal", LIGHT)
+  LIT[colors.line] = lit
+  colors.dim, lit = trackerColors("Complete", GREY)
+  LIT[colors.dim] = lit
+  LIT[DONE] = brighter(DONE)
   if type(QUEST_DASH) == "string" and QUEST_DASH ~= "" then dash = QUEST_DASH end
 
   local f = CreateFrame("Frame", NAME, UIParent)
@@ -742,25 +885,33 @@ local function build()
   f:SetMovable(true)
   method(f, "SetDontSavePosition", true) -- the spot lives in sectionPos
   f.header = newHeader(f)
+  -- The block: the step's title and place (a click shows the step's place); its lines are rows
+  -- of their own.
   local block = CreateFrame("Frame", nil, f)
   block:SetPoint("TOPLEFT", f, "TOPLEFT", INDENT, -(HEADER_H + FROM_HEADER))
   block:SetWidth(CONTENT_W)
-  block:EnableMouse(true)
-  block:SetScript("OnMouseUp", onStepMouseUp)
+  partScripts(block)
   f.block = block
   f.title = Style.text(block, fonts.title)
-  color(f.title, colors.title)
   f.place = Style.text(block, fonts.line)
-  color(f.place, colors.dim)
+  block.laTexts = { f.title, f.place }
+  tint(block, f.title, colors.title)
+  tint(block, f.place, colors.dim)
   f.nextLabel = Style.text(block, fonts.line)
   f.nextLabel:SetText(L["Next:"])
   color(f.nextLabel, colors.dim)
-  f.next = {}
+  -- each "Next:" line with its click area over it (shown with a line that has a place: layoutNext)
+  f.next, f.nextHits = {}, {}
   for i = 1, NEXT_MAX do
     local fs = Style.text(block, fonts.line)
     fs:SetWordWrap(false)
-    color(fs, colors.dim)
-    f.next[i] = fs
+    local hit = CreateFrame("Frame", nil, block)
+    hit:SetAllPoints(fs)
+    hit:Hide()
+    hit.laTexts = { fs }
+    partScripts(hit)
+    tint(hit, fs, colors.dim)
+    f.next[i], f.nextHits[i] = fs, hit
   end
   for _, fs in ipairs({ f.title, f.place }) do fs:SetWordWrap(true) end
   for _, fs in ipairs({ f.place, f.nextLabel, f.next[1], f.next[2] }) do fs:Hide() end
@@ -804,7 +955,10 @@ end
 -- Mark lets every cover go on PLAYER_REGEN_DISABLED; the icons dim at once.
 ns.Events.on("PLAYER_REGEN_DISABLED", function()
   fighting = true
-  for _, r in ipairs(rows) do r.icon:SetAlpha(DIM) end
+  for _, r in ipairs(rows) do
+    r.icon:SetAlpha(DIM)
+    lineTip(r) -- Shift+click marking is off
+  end
 end)
 -- (a place that waited for the end of the fight: Style.mover's own PLAYER_REGEN_ENABLED)
 ns.Events.on("PLAYER_REGEN_ENABLED", function()

@@ -5,7 +5,10 @@ local _, ns = ...; ns.UI = ns.UI or {}; ns.UI.Journey = ns.UI.Journey or {}
 --   * Journey.start() plans from where the player stands, with what the character knows of
 --     travel (Core/TravelMemory.lua), says the plan in chat and turns the guide on: while the
 --     journey runs, the guide's target is its current step (UI/Guide.lua), and the Leveling
---     Advisor section shows "Turn-in journey · 5 of 12" and its next steps (UI/Section.lua).
+--     Advisor section shows "Turn-in route · 5 of 12" and its next steps (UI/Section.lua).
+--   * The player names it "Turn-in route" (0.8.0): "Turn in finished quests" starts it (the
+--     book, the minimap menu, the section's menu, /advisor journey) and "Resume leveling guide"
+--     stops it (Guide.resumeLeveling).
 --   * A turn-in (QUEST_TURNED_IN) or a quest gone from the log (QUEST_REMOVED) takes the quest out
 --     of its step; an emptied step goes. A later stop gone that way plans again: the rides that
 --     led there may lead nowhere now.
@@ -17,7 +20,7 @@ local _, ns = ...; ns.UI = ns.UI or {}; ns.UI.Journey = ns.UI.Journey or {}
 --   * A zone that is none of the current step's zone, its `to`, the next step's zone and the zone
 --     the last ride landed in plans again from there (a Hearthstone used early lands that way
 --     too). Not from the air.
---   * After the last turn-in it stops ("Turn-in journey done.") and the guide asks for a result;
+--   * After the last turn-in it stops ("Turn-in route done.") and the guide asks for a result;
 --     the last stop abandoned stops it quietly. Turning the guide off stops it too (a pause keeps
 --     it).
 --   * LevelingAdvisorCharDB.journey is true while it runs: at PLAYER_ENTERING_WORLD after a
@@ -82,26 +85,52 @@ function Journey.available(state, data)
   return false
 end
 
--- The entry points' test (the book's button, the minimap menu): offered while a journey runs
--- (Journey.running) or could start; the label says which.
+-- The turn-in entry is offered (the book, the minimap menu, the section's menu): while a journey
+-- could start, and while one runs (Journey.running; Journey.entry says how).
 function Journey.offered()
   local A = ns.Advisor
   return Journey.running() or Journey.available(A and A.last and A.last.state, A and A.db)
-end
-
-function Journey.label()
-  return Journey.running() and L["Stop journey"] or L["Turn-in journey"]
-end
-
--- Starts a journey, or stops the one running.
-function Journey.toggle()
-  if Journey.running() then Journey.stop("manual") else Journey.start() end
 end
 
 -- The current step's number and the number of steps (done ones included); 0, 0 without a journey.
 function Journey.progress()
   if not steps then return 0, 0 end
   return passed + 1, passed + #steps
+end
+
+-- "Turn-in route · 5 of 12": the current step and the steps, for the Leveling Advisor section's
+-- header and the turn-in entry's tooltip; nil without steps.
+function Journey.headline()
+  if not steps then return nil end
+  return Locale.format("Turn-in route · %d of %d", Journey.progress())
+end
+
+-- The guide is paused while a journey runs: the turn-in entry continues it (Guide.continue, the
+-- journey kept) instead of being greyed out.
+function Journey.continuable()
+  local G = ns.UI.Guide
+  return Journey.running() and type(G) == "table" and G.enabled() and G.paused() or false
+end
+
+local TURN_IN = L["Turn in finished quests"]
+
+-- The turn-in entry (the book's button, the menus' item): label, enabled, tooltip title, text.
+--   * no journey: "Turn in finished quests", what a click does;
+--   * one runs: the same label greyed out, "Turn-in route · 5 of 12" and the way back;
+--   * one runs with the guide paused: "Continue turn-in route" (Journey.continuable).
+function Journey.entry()
+  if not Journey.running() then
+    return TURN_IN, true, TURN_IN,
+      L["Plans the shortest route to hand in your finished quests. The waypoint leads you from stop to stop."]
+  end
+  if Journey.continuable() then
+    local label = L["Continue turn-in route"]
+    return label, true, label,
+      L["The turn-in route goes on from where you are: the waypoint points at its next stop again."]
+  end
+  return TURN_IN, false, Journey.headline() or TURN_IN,
+    Locale.format("The turn-in route is running. Click %s to go back to your leveling quests.",
+      L["Resume leveling guide"])
 end
 
 -- The steps left from the from-th (1: the current one), n of them (all without n), as the plan
@@ -252,7 +281,7 @@ function Journey.start()
   if not plan then
     local nothing = reason == "nothing"
     if not (nothing and sayYourself(skipped)) then
-      ns.Util.say(nothing and L["No completed quests with a known turn-in."] or L["Can't plan a journey from here."])
+      ns.Util.say(nothing and L["No completed quests with a known turn-in."] or L["Can't plan a turn-in route from here."])
     end
     return false, nothing and "nothing" or "nowhere"
   end
@@ -264,7 +293,7 @@ function Journey.start()
     if s.kind == "turnin" then stops = stops + 1 end
   end
   local minutes = math.max(1, math.floor((tonumber(plan.seconds) or 0) / 60 + 0.5))
-  ns.Util.say(Locale.plural(stops, "Turn-in journey: %d stops, about %d min.", stops, minutes))
+  ns.Util.say(Locale.plural(stops, "Turn-in route: %d stops, about %d min.", stops, minutes))
   sayYourself(plan.skipped)
   notify("start")
   local G = ns.UI.Guide
@@ -284,8 +313,8 @@ function Journey.stop(why)
   for id in pairs(gone) do gone[id] = nil end
   setFlag(false)
   if not was then return end
-  if why == "done" then ns.Util.say(L["Turn-in journey done."])
-  elseif why == "manual" then ns.Util.say(L["Turn-in journey stopped."]) end
+  if why == "done" then ns.Util.say(L["Turn-in route done."])
+  elseif why == "manual" then ns.Util.say(L["Turn-in route stopped."]) end
   notify("stop", why)
 end
 

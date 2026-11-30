@@ -12,6 +12,11 @@ local BORDER, BORDER_HERE, BORDER_HOVER = { 0.16, 0.11, 0.05 }, Style.GOLD, { 0.
 local BAR_TEXTURE = "Interface\\TargetingFrame\\UI-StatusBar"
 local XP_COLOR, RESTED_COLOR = { 0.58, 0.0, 0.55 }, { 0.0, 0.39, 0.88, 0.55 }
 local ZONE_CARDS = 3
+-- What a click does (Style.tooltip): a card, a heading of the quest list, its "+M more steps".
+local ZONE_TIP = L["Opens this zone's page with your route and its quests."]
+local DUNGEON_TIP = L["Opens this dungeon's page."]
+local HEADER_TIP = L["Shows or hides the quests under this heading."]
+local MORE_TIP = L["Opens the zone's page with the whole route."]
 
 local function setBorder(card, c)
   for _, t in ipairs(card.border) do t:SetColorTexture(c[1], c[2], c[3], 1) end
@@ -39,8 +44,9 @@ local function shade(over)
   return tex
 end
 
--- A 382 x 88 card button; card:set(m, kind) fills it from a zone or dungeon model.
-function MainView.card(parent)
+-- A 382 x 88 card button for a zone or the dungeon (kind: "zone" or "dungeon"; its tooltip,
+-- set once, says what a click opens); card:set(m, kind) fills it from that kind's model.
+function MainView.card(parent, kind)
   local btn = CreateFrame("Button", nil, parent)
   btn:SetSize(W, CARD_H)
   local card = { frame = btn, art = ZoneArt.newBox(btn, W, CARD_H) }
@@ -88,6 +94,7 @@ function MainView.card(parent)
 
   btn:SetScript("OnEnter", function() setBorder(card, BORDER_HOVER) end)
   btn:SetScript("OnLeave", function() setBorder(card, card.here and BORDER_HERE or BORDER) end)
+  Style.tooltip(btn, nil, kind == "dungeon" and DUNGEON_TIP or ZONE_TIP)
   btn:SetScript("OnClick", function()
     local m = card.model
     if not m then return end
@@ -206,6 +213,7 @@ function MainView.initRow(frame, e)
     p.mapID = e.mapID
     p.text:SetText(e.text or "")
     frame:SetScript("OnClick", onMoreClick)
+    Style.tooltip(frame, nil, MORE_TIP)
   elseif e.kind == "header" then
     local p = List.part(frame, "header", buildHeader)
     p.key = e.key
@@ -214,6 +222,7 @@ function MainView.initRow(frame, e)
     p.title:SetText(e.title or "")
     p.count:SetText(tostring(e.count or 0))
     frame:SetScript("OnClick", onHeaderClick)
+    Style.tooltip(frame, nil, HEADER_TIP)
   elseif e.kind == "quest" then
     local cur = UI.current()
     QuestRow.render(frame, e.row, { sectionKey = e.sectionKey,
@@ -222,35 +231,59 @@ function MainView.initRow(frame, e)
     local p = List.part(frame, "text", buildText)
     p.text:SetText(e.text or "")
     frame:SetScript("OnClick", nil)
+    Style.tooltip(frame, nil, nil) -- a pooled frame: no click, no tooltip
   end
 end
 
--- "Guide: On/Paused/Off" and "Resume guide", on their own row right
--- under the recommendations heading's rule. Labels follow Guide.onChange; hidden
--- without the guide module. Paused, the toggle still turns the guide off and
--- Resume guide resumes it. The journey button is hidden without the journey module
--- (a new file in 0.7.0: missing after an update followed by a /reload only).
+-- The guide's controls. "Guide: On/Paused/Off" sits at the right of the "Recommended Quests"
+-- heading, above its rule: on or paused it turns the guide off. The two guide modes (0.8.0) sit
+-- on their own row under the rule, as the minimap and section menus have them (Menu.addModes):
+--   * "Turn in finished quests" at the right end, while a Turn-in journey could start or runs
+--     (Journey.offered); greyed out while one runs, its tooltip then giving "Turn-in route · 5 of
+--     12" and the way back; "Continue turn-in route" while one runs with the guide paused
+--     (Journey.entry);
+--   * "Resume leveling guide" left of it (at the right end without it), while a journey runs or
+--     the guide is paused or off (Guide.resumable).
+-- They follow Guide.onChange and Journey.onChange. The toggle and the resume button are hidden
+-- without the guide module, the turn-in button without the journey module (a new file in 0.7.0:
+-- missing after an update followed by a /reload only).
+local LIST_TOP = 28 -- the list's offset below the heading
+local GUIDE_GAP = 4 -- between the rule and the modes' row, the row and the list, two buttons
+local GUIDE_ROW = 22 + GUIDE_GAP -- button height + the gap below it
+local resumeBeside -- the resume button is placed left of the turn-in button (nil: not placed yet)
+
+-- "Resume leveling guide" left of "Turn in finished quests" (beside), else at the row's right end.
+local function placeResume(beside)
+  if resumeBeside == beside then return end
+  resumeBeside = beside
+  local b = view.resume
+  b:ClearAllPoints()
+  if beside then
+    b:SetPoint("RIGHT", view.turnIn, "LEFT", -GUIDE_GAP, 0)
+  else
+    b:SetPoint("TOPRIGHT", view.questsHeading.rule, "BOTTOMRIGHT", 0, -GUIDE_GAP)
+  end
+end
+
 local function refreshGuide()
-  local G = ns.UI.Guide
-  local on = G and G.enabled()
+  local G, J = ns.UI.Guide, ns.UI.Journey
   if view.guideToggle then
     view.guideToggle:SetShown(G ~= nil)
     view.guideToggle:SetText(G and G.label() or L["Guide: Off"])
+    if G then Style.tooltip(view.guideToggle, G.toggleTip()) end
   end
-  local J = ns.UI.Journey
-  if view.journey then
-    view.journey:SetShown(J ~= nil and J.offered() and true or false)
-    if J then view.journey:SetText(J.label()) end
+  if not view.turnIn then return end
+  local offered = J ~= nil and J.offered() and true or false
+  view.turnIn:SetShown(offered)
+  if offered then
+    local label, enabled, title, text = J.entry()
+    view.turnIn:SetText(label)
+    view.turnIn:SetEnabled(enabled)
+    Style.tooltip(view.turnIn, title, text)
   end
-  if view.guideContinue then
-    view.guideContinue:SetShown(G ~= nil)
-    view.guideContinue:SetEnabled(on and true or false)
-  end
+  view.resume:SetShown(G ~= nil and G.resumable() and true or false)
+  placeResume(offered)
 end
-
-local LIST_TOP = 28 -- the list's offset below the heading
-local GUIDE_GAP = 4
-local GUIDE_ROW = 22 + GUIDE_GAP -- button height + the gap below it
 
 -- Sizes a button to its widest label: the text width + 24 (the template's
 -- ends), at least min; fallback when the client cannot measure the text.
@@ -266,27 +299,28 @@ local function fitWidth(b, labels, min, fallback)
 end
 
 function MainView.buildGuideControls(right)
-  view.guideContinue = Style.button(right, L["Resume guide"], 110)
-  fitWidth(view.guideContinue, { L["Resume guide"] }, 100, 110)
-  view.guideContinue:SetPoint("TOPRIGHT", view.questsHeading.rule, "BOTTOMRIGHT", 0, -GUIDE_GAP)
-  view.guideContinue:SetScript("OnClick", function()
-    if ns.UI.Guide then ns.UI.Guide.continue() end
-  end)
   view.guideToggle = Style.button(right, L["Guide: On"], 100)
   fitWidth(view.guideToggle, { L["Guide: On"], L["Guide: Paused"], L["Guide: Off"] }, 80, 100)
-  view.guideToggle:SetPoint("RIGHT", view.guideContinue, "LEFT", -4, 0)
+  view.guideToggle:SetPoint("BOTTOMRIGHT", view.questsHeading.rule, "TOPRIGHT", 0, 2)
+  -- a long heading at a large text size stops short of the toggle
+  view.questsHeading:SetWidth(W - view.guideToggle:GetWidth() - 8)
+  view.questsHeading:SetWordWrap(false)
   view.guideToggle:SetScript("OnClick", function()
     local G = ns.UI.Guide
     if G then G.setEnabled(not G.enabled()) end
   end)
-  -- "Turn-in journey" / "Stop journey": left of the guide toggle, there while a journey can start or runs
-  view.journey = Style.button(right, L["Turn-in journey"], 110)
-  fitWidth(view.journey, { L["Turn-in journey"], L["Stop journey"] }, 90, 110)
-  view.journey:SetPoint("RIGHT", view.guideToggle, "LEFT", -4, 0)
-  view.journey:SetScript("OnClick", function()
-    if ns.UI.Journey then ns.UI.Journey.toggle() end
-  end)
-  if ns.UI.Guide then ns.UI.Guide.onChange(refreshGuide) end
+  -- the two modes: "Turn in finished quests" at the row's right end
+  view.turnIn = Style.button(right, L["Turn in finished quests"], 170)
+  fitWidth(view.turnIn, { L["Turn in finished quests"], L["Continue turn-in route"] }, 100, 170)
+  view.turnIn:SetPoint("TOPRIGHT", view.questsHeading.rule, "BOTTOMRIGHT", 0, -GUIDE_GAP)
+  view.turnIn:SetScript("OnClick", UI.Menu.turnIn)
+  view.resume = Style.button(right, L["Resume leveling guide"], 160)
+  fitWidth(view.resume, { L["Resume leveling guide"] }, 100, 160)
+  view.resume:SetScript("OnClick", UI.Menu.resumeLeveling)
+  if ns.UI.Guide then
+    Style.tooltip(view.resume, ns.UI.Guide.resumeTip())
+    ns.UI.Guide.onChange(refreshGuide)
+  end
   if ns.UI.Journey then ns.UI.Journey.onChange(refreshGuide) end
   refreshGuide()
 end
@@ -333,7 +367,7 @@ local function build(leftParent, rightParent)
   view.zonesHeading:SetPoint("TOPLEFT", left, "TOPLEFT", 0, -46)
   view.cards = {}
   for i = 1, ZONE_CARDS do
-    local c = MainView.card(left)
+    local c = MainView.card(left, "zone")
     c.frame:SetPoint("TOPLEFT", left, "TOPLEFT", 0, -(72 + (i - 1) * (CARD_H + GAP)))
     view.cards[i] = c
   end
@@ -343,7 +377,7 @@ local function build(leftParent, rightParent)
 
   view.dungeonHeading = Style.heading(left, L["Recommended Dungeon"])
   view.dungeonHeading:SetPoint("TOPLEFT", left, "TOPLEFT", 0, -366)
-  view.dungeon = MainView.card(left)
+  view.dungeon = MainView.card(left, "dungeon")
   view.dungeon.frame:SetPoint("TOPLEFT", left, "TOPLEFT", 0, -392)
   return left, right
 end

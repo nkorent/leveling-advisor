@@ -39,6 +39,27 @@ function Geo.fromContinent(db, mapID, cx, cy)
   return (cx - r[1]) / (r[2] - r[1]) * 100, (cy - r[3]) / (r[4] - r[3]) * 100
 end
 
+-- Point (m, x, y: 0-100 on zone m) on the shown map mapID -> nx, ny (0-1), or nil: on the zone's
+-- own map; on the continent the zone lies on (continentPoint: its rect there; a zone without a
+-- continent is on none); and for a capital (kind "city") on a zone map of its continent where it
+-- lands inside that map (Orgrimmar on Durotar). Only capitals: zone rects are bounding boxes that
+-- overlap, so a neighbour's point can land inside a zone's rect. The world map's own drawings use
+-- it: the Turn-in journey's line (UI/JourneyMap.lua) and the map pulse (UI/MapPulse.lua).
+function Geo.mapPoint(db, mapID, m, x, y)
+  if m == nil or type(x) ~= "number" or type(y) ~= "number" then return nil end
+  if m == mapID then return x / 100, y / 100 end
+  if type(db) ~= "table" then return nil end
+  local c, cx, cy = Geo.continentPoint(db, m, x, y)
+  if c == nil then return nil end
+  if c == mapID then return cx, cy end
+  if db:zone(m).kind ~= "city" then return nil end
+  local shown = db:zone(mapID)
+  if not (shown and shown.continent == c) then return nil end
+  local zx, zy = Geo.fromContinent(db, mapID, cx, cy)
+  if zx and zx >= 0 and zx <= 100 and zy >= 0 and zy <= 100 then return zx / 100, zy / 100 end
+  return nil
+end
+
 -- Per DB, built on first use: { zones = { [continentID] = { {id, rect, area}, ... } },
 -- continents = { continentID, ... } } over the live zones with a rect. Each zone list is
 -- smallest rect first (equal ones by id); continents ascend. Battlegrounds are instances,

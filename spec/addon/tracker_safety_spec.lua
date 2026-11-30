@@ -1,7 +1,8 @@
 -- The quest tracker and the world map are never written to (0.7.0 global constraints): nothing in
 -- the addon moves, hooks or reparents ObjectiveTrackerFrame or its manager, and only UI/MapPins.lua
 -- (the map pins of 0.4.0) adds a data provider to the world map or acquires a pin on it; nothing
--- adds an overlay frame (the journey's line is drawn on our own frame, UI/JourneyMap.lua).
+-- adds an overlay frame (the journey's line and the map pulse's ring are drawn on our own frames,
+-- UI/JourneyMap.lua and UI/MapPulse.lua).
 -- Our own frame anchored relative to the tracker is allowed.
 
 local ADDON = "LevelingAdvisor"

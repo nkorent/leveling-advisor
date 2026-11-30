@@ -91,6 +91,8 @@ The "Source" column names the GlobalStrings tag (or `QuestInfo:<id>`). "no Blizz
 | The leveling book (the addon window) | 升級手冊 / 手冊 | no Blizzard term | |
 | The Leveling Advisor section (0.7.0, next to the quest tracker) | Leveling Advisor 區塊 | no Blizzard term | The addon's name stays English. |
 | The compass (0.7.0, the on-screen arrow to the guide's waypoint) | 指南針 | no Blizzard term | "Show the compass" → "顯示指南針". |
+| the two guide modes (0.8.0): "Turn in finished quests" / "Resume leveling guide"; the running one is the "Turn-in route"; paused while it runs, "Continue turn-in route" | 回報已完成任務 / 繼續升級指引；回報路線；繼續回報路線 | no Blizzard term | Was "回報之旅" (0.7.0). |
+| Tooltips (0.8.0): one or two sentences on what a click does; "Close" | 動作直接陳述（「開啟升級手冊。」），拖曳寫「拖曳以……」；核取方塊以「勾選後，」開頭；關閉 | `CLOSE` | |
 | The advisor's data | 插件資料 | no Blizzard term | |
 
 ## Conventions

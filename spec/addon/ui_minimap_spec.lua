@@ -488,7 +488,7 @@ describe("quest mini map", function()
     assert.same({}, env.errors)
   end)
 
-  it("the giver shield tooltip: its label, then the Shift+click line (0.5.0)", function()
+  it("the giver shield tooltip: its label, what a click does (0.8.0), then the Shift+click line (0.5.0)", function()
     load({ patch = objectives({ { 1439, 45.2, 35.2, 1 } }, { WOLF }) })
     ns.UI.open()
     ns.UI.show({ kind = "zone", mapID = 1439, questID = 4763 })
@@ -496,8 +496,10 @@ describe("quest mini map", function()
     assert.equal("giver", g.point.kind)
     fake.enter(g)
     assert.same({ "Quest giver and turn-in: Sentinel Shaya (37.4, 40.1)" }, { fake.tooltip.lines[1][1] })
-    assert.equal(2, #fake.tooltip.lines)
-    assert.equal("Shift+click: mark Sentinel Shaya " .. ns.UI.Mark.iconText(7), fake.tooltip.lines[2][1])
+    assert.equal(3, #fake.tooltip.lines)
+    assert.same({ "Click: set waypoint", 0.62, 0.62, 0.62 },
+      { fake.tooltip.lines[2][1], fake.tooltip.lines[2][2], fake.tooltip.lines[2][3], fake.tooltip.lines[2][4] })
+    assert.equal("Shift+click: mark Sentinel Shaya " .. ns.UI.Mark.iconText(7), fake.tooltip.lines[3][1])
   end)
 
   ---------------------------------------------------------------------------
@@ -661,7 +663,8 @@ describe("quest mini map", function()
     assert.equal("giver", g.point.kind)
     fake.shift = true
     fake.enter(g)
-    assert.equal(1, #fake.tooltip.lines)
+    assert.equal(2, #fake.tooltip.lines) -- the label and what a click does
+    assert.equal("Click: set waypoint", fake.tooltip.lines[2][1])
     assert.is_nil(ns.UI.Mark.covering(g))
     assert.same({}, env.errors)
   end)
@@ -683,14 +686,14 @@ describe("quest mini map", function()
     -- one NPC for both keeps the one label
     local same = model(4763, function(q) q.turnIn = q.giver end)
     assert.equal("Quest giver and turn-in: Sentinel Shaya", same.points[1].label)
-    -- the shield's tooltip is its label (no Shift+click line: it marks no one)
+    -- the shield's tooltip is its label and what a click does (no Shift+click line: it marks no one)
     ns.UI.open()
     ns.UI.show({ kind = "zone", mapID = 1439, questID = 4763 })
     local g = ns.UI.RouteView.detail.parts.map.markers[1]
     fake.enter(g)
-    assert.same({ "Quest giver: Sentinel Shaya · Turn in: Marine Tidehunter " .. ns.UI.Style.coords(37.4, 40.1) },
-      { fake.tooltip.lines[1][1] })
-    assert.equal(1, #fake.tooltip.lines)
+    assert.same({ "Quest giver: Sentinel Shaya · Turn in: Marine Tidehunter " .. ns.UI.Style.coords(37.4, 40.1),
+      "Click: set waypoint" }, { fake.tooltip.lines[1][1], fake.tooltip.lines[2][1] })
+    assert.equal(2, #fake.tooltip.lines)
     assert.same({}, env.errors)
   end)
 

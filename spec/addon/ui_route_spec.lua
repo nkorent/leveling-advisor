@@ -132,8 +132,6 @@ describe("zone route page", function()
       local calls = ui.spy(ns.Engine, "route")
       local p = ns.Advisor.plan(1439); assert.equal(p, ns.Advisor.plan(1439)); assert.equal(1, calls.n)
       fake.setState(ui.with("S18", { level = 19 })); ns.Advisor.plan(1439); assert.equal(2, calls.n)
-      ns.Advisor.replan(1439); ns.Advisor.plan(1439); assert.equal(3, calls.n)
-      ns.Advisor.replan(); ns.Advisor.plan(1439); assert.equal(4, calls.n)
     end)
 
     -- The key depends on one result's state alone: it is worked out once per result, not on
@@ -163,8 +161,6 @@ describe("zone route page", function()
       fake.setState(ui.with("S18", { level = 19 }))   -- key change
       fake.combat(true)
       assert.equal(p, ns.Advisor.plan(1439))
-      ns.Advisor.replan(1439)
-      assert.is_nil(ns.Advisor.plan(1439))
     end)
 
     it("replans when every step is done", function()
@@ -432,14 +428,6 @@ describe("zone route page", function()
       assert.is_falsy(box.retained)
       ns.UI.back()
       assert.is_falsy(box.retained)
-    end)
-
-    it("Recalculate route replans", function()
-      load()
-      ns.UI.show({ kind = "zone", mapID = 1439 })
-      local spy = ui.spy(ns.Advisor, "replan")
-      fake.click(fake.text("Recalculate route"))
-      assert.equal(1, spy.n); assert.equal(1439, spy.calls[1][1])
     end)
 
     it("combat without a plan shows the after-combat text, and refreshes after the fight", function()

@@ -266,14 +266,16 @@ local function hasAtlas(atlas)
 end
 
 -- Shows `atlas` on tex when the client has it, else the file; clears the
--- desaturation unless `desaturated`.
+-- desaturation unless `desaturated`. True when the atlas shows.
 function Style.setTexture(tex, atlas, file, desaturated)
-  if hasAtlas(atlas) then
+  local own = hasAtlas(atlas)
+  if own then
     tex:SetAtlas(atlas)
   elseif file then
     tex:SetTexture(file)
   end
   tex:SetDesaturated(desaturated and true or false)
+  return own
 end
 
 -- A texture showing `atlas` when the client has it, else the file.
@@ -314,14 +316,7 @@ function Style.pinButton(parent, onClick)
   if type(hl) == "table" then ns.Util.method(hl, "SetAlpha", 0.25) end
   b.ring, b.disc, b.icon = ring, disc, icon
   b:SetScript("OnClick", function() if onClick then onClick() end end)
-  b:SetScript("OnEnter", function(self)
-    if type(GameTooltip) ~= "table" then return end
-    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-    GameTooltip:SetText(L["Show on Map"], 1, 1, 1)
-    GameTooltip:Show()
-  end)
-  b:SetScript("OnLeave", function() if type(GameTooltip) == "table" then GameTooltip:Hide() end end)
-  return b
+  return Style.tooltip(b, L["Show on Map"], Style.TIP_MAP)
 end
 
 ---------------------------------------------------------------------------
@@ -469,6 +464,90 @@ function Style.hideTooltipOf(owner)
   if owner ~= nil and method(GameTooltip, "GetOwner") == owner then method(GameTooltip, "Hide") end
 end
 
+---------------------------------------------------------------------------
+-- Tooltips (0.8.0): what a click on a button or a menu item does.
+---------------------------------------------------------------------------
+-- The texts several controls share: a quest's row or line (a click shows its details), a
+-- Show on Map button or pin, the Settings gear and menu item.
+Style.TIP_QUEST = L["Shows this quest's details. Shift+click links it in chat; right-click shows more options."]
+Style.TIP_MAP = L["Opens the world map at this place and sets your waypoint there."]
+Style.TIP_SETTINGS = L["Opens the Leveling Advisor settings."]
+
+-- A tooltip left of its frame (Style.tooltip's anchor), for a frame near the screen's right edge.
+Style.TIP_LEFT = "ANCHOR_LEFT"
+
+-- Shows GameTooltip on owner: on its right (or at `anchor`), the title in white, the text below
+-- it in gold, wrapped (the client's title-and-text tooltip). Nothing without either text or
+-- without GameTooltip. Style.tooltip's hover draws with it; so does a frame that is not ours
+-- (the addon compartment's menu row: QuestLogTab), whose own scripts call it.
+function Style.showTip(owner, title, text, anchor)
+  local tip = GameTooltip
+  if (title == nil and text == nil) or type(tip) ~= "table" then return end
+  local method = ns.Util.method
+  method(tip, "SetOwner", owner, anchor or "ANCHOR_RIGHT")
+  if title ~= nil then
+    method(tip, "SetText", title, 1, 1, 1)
+    if text ~= nil then method(tip, "AddLine", text, Style.GOLD[1], Style.GOLD[2], Style.GOLD[3], true) end
+  else
+    method(tip, "SetText", text, Style.GOLD[1], Style.GOLD[2], Style.GOLD[3], 1, true)
+  end
+  method(tip, "Show")
+end
+
+-- A frame's OnEnter: its own texts (Style.tooltip).
+local function showTip(owner)
+  Style.showTip(owner, owner.laTipTitle, owner.laTipText, owner.laTipAnchor)
+end
+
+-- Hooks script `name` of frame f after the one it has (HookScript), else sets it.
+local function hook(f, name, fn)
+  if ns.Util.hasMethod(f, "HookScript") then
+    ns.Util.method(f, "HookScript", name, fn)
+  else
+    ns.Util.method(f, "SetScript", name, fn)
+  end
+end
+
+-- The tooltip of `owner`: `title` (usually the control's label) in white, then `text`, one or
+-- two plain sentences on what a click does, in gold and wrapped. Either may be nil (a frame
+-- with neither shows none). Called again, it changes the texts, and a tooltip the frame holds
+-- now shows the new ones at once. Fail-soft; returns owner.
+--   * A frame (it has SetScript): GameTooltip on hover, on the frame's right, or at `anchor`
+--     (Style.TIP_LEFT). OnEnter and OnLeave are hooked on the first call only, after the frame's
+--     own (HookScript), with one pair of functions shared by every frame: no closure per frame,
+--     per call or per render. The texts live on the frame (owner.laTipTitle, owner.laTipText).
+--     OnLeave hides the tooltip only while the frame still holds it (Style.hideTooltipOf). A
+--     button keeps its tooltip while disabled (SetMotionScriptsWhileDisabled): a greyed-out
+--     control says why.
+--   * A MenuUtil element description (root:CreateButton's result, made at each menu open):
+--     the menu's own SetTitleAndTextTooltip, which needs both texts. Nothing on a client
+--     without it.
+function Style.tooltip(owner, title, text, anchor)
+  if ns.Util.hasMethod(owner, "SetScript") then
+    owner.laTipTitle, owner.laTipText, owner.laTipAnchor = title, text, anchor
+    if not owner.laTipHooked then
+      owner.laTipHooked = true
+      hook(owner, "OnEnter", showTip)
+      hook(owner, "OnLeave", Style.hideTooltipOf)
+      ns.Util.method(owner, "SetMotionScriptsWhileDisabled", true)
+    end
+    local method = ns.Util.method
+    if method(GameTooltip, "GetOwner") == owner and method(GameTooltip, "IsShown") then
+      if title == nil and text == nil then Style.hideTooltipOf(owner) else showTip(owner) end
+    end
+  elseif title ~= nil and text ~= nil then
+    ns.Util.method(owner, "SetTitleAndTextTooltip", title, text)
+  end
+  return owner
+end
+
+-- A context menu's button (Style.contextMenu's root): `label`, a click runs fn, and its tooltip
+-- is `title` (default: the label) and `text`, what the click does. Every menu item's tooltip
+-- goes through here. Returns the menu item, or nil.
+function Style.menuButton(root, label, fn, text, title)
+  return Style.tooltip(ns.Util.method(root, "CreateButton", label, fn), title or label, text)
+end
+
 -- Shift+click marking (UI/Mark.lua), looked up when used: some specs load the map files
 -- without it. nil without it.
 function Style.markApi()
@@ -484,4 +563,60 @@ function Style.leaveMarkable(region, owner)
   Style.hideTooltipOf(owner)
   local M = Style.markApi()
   if M then M.shiftLeave(region) end
+end
+
+---------------------------------------------------------------------------
+-- Our own drawings on the world map: the Turn-in journey's line (UI/JourneyMap.lua) and the map
+-- pulse (UI/MapPulse.lua). Forever's gamepad interface runs the map's Lua from secure code and
+-- walks the map's data providers and pins (Blizzard_MapCanvas.lua:1245), so they add neither: a
+-- plain frame of ours under WorldMapFrame:GetCanvas(), all its points on the canvas (a pan moves
+-- it along), the mouse off. Nothing is written to the map's frames, and the frame goes under the
+-- map out of combat only.
+---------------------------------------------------------------------------
+-- f's frame level: the one the map's own level manager gives levelType (read only).
+function Style.mapLevel(f, levelType)
+  local method = ns.Util.method
+  local levels = method(WorldMapFrame, "GetPinFrameLevelsManager")
+  local l = ns.Util.readableNumber(method(levels, "GetValidFrameLevel", levelType))
+  if l and l ~= method(f, "GetFrameLevel") then f:SetFrameLevel(l) end
+end
+
+-- A new frame of ours under the world map's canvas, hidden, at levelType's level (Style.mapLevel).
+-- It is made with no parent and goes under the canvas only when usable(f) passes (or without
+-- usable). Returns f and the canvas; nil, "combat" in combat (nothing is made: the caller tries
+-- again after the fight); nil, "unusable" when usable(f) fails (f stays hidden, with no parent);
+-- nil without the map, its canvas or CreateFrame.
+function Style.mapFrame(levelType, usable)
+  local c = ns.Util.method(WorldMapFrame, "GetCanvas")
+  if type(c) ~= "table" or type(CreateFrame) ~= "function" then return nil end
+  if ns.Util.inCombat() then return nil, "combat" end
+  local f = call(CreateFrame, "Frame")
+  if type(f) ~= "table" then return nil end
+  f:Hide()
+  if usable and not usable(f) then return nil, "unusable" end
+  f:SetParent(c)
+  f:SetAllPoints(c)
+  f:EnableMouse(false)
+  Style.mapLevel(f, levelType)
+  return f, c
+end
+
+-- What the world map shows: its map ID, the canvas's width and height (canvas units), and the
+-- canvas scale (the zoom; 1 when unreadable). Each is a readable number (Util.readableNumber) or
+-- nil: a secret value is never compared.
+function Style.mapView(canvas)
+  local method, number = ns.Util.method, ns.Util.readableNumber
+  local scale = number(method(WorldMapFrame, "GetCanvasScale"))
+  if not scale or scale <= 0 then scale = 1 end
+  return number(method(WorldMapFrame, "GetMapID")), number(method(canvas, "GetWidth")),
+    number(method(canvas, "GetHeight")), scale
+end
+
+-- fn(owner) runs at the client's EventRegistry event `event`: "WorldMapOnShow" or "WorldMapOnHide"
+-- (WorldMapMixin's OnShow and OnHide, Blizzard_WorldMap.lua on the forever branch). Nothing
+-- without EventRegistry.
+function Style.onMapEvent(event, fn, owner)
+  if type(EventRegistry) == "table" and type(EventRegistry.RegisterCallback) == "function" then
+    pcall(EventRegistry.RegisterCallback, EventRegistry, event, fn, owner)
+  end
 end
