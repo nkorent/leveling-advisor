@@ -140,18 +140,14 @@ end
 -- The two modes' clicks, shared by the menus' items and the book's buttons (UI/MainView.lua).
 -- The modules are looked up when clicked (Journey is a 0.7.0 file: missing after an update
 -- followed by a /reload only), and nothing is returned: a menu reads a callback's return as its
--- response. The turn-in entry starts a Turn-in journey, or with the guide paused while one runs
--- ("Continue turn-in route") resumes the guide on it. Greyed out while one runs (Journey.entry),
--- it does nothing: the client sends a disabled button no click, and a click that comes anyway
--- starts no second route.
+-- response. The turn-in entry starts a Turn-in journey, or with the guide paused in the middle of
+-- one ("Continue turn-in route") resumes the guide on it; with nothing to turn in either goes
+-- back to the leveling guide (Journey.click). Greyed out while one runs (Journey.entry), it does
+-- nothing: the client sends a disabled button no click, and a click that comes anyway starts no
+-- second route.
 function Menu.turnIn()
   local J = ns.UI.Journey
-  if type(J) ~= "table" then return end
-  if J.continuable() then
-    ns.UI.Guide.continue()
-  elseif not J.running() then
-    J.start()
-  end
+  if type(J) == "table" then J.click() end
 end
 
 function Menu.resumeLeveling()
@@ -160,13 +156,14 @@ function Menu.resumeLeveling()
 end
 
 -- The two guide modes (0.8.0), as the book shows them, each with its tooltip: the turn-in entry
--- while a Turn-in journey could start or runs (Journey.offered; Journey.entry gives its label,
--- state and tooltip), and "Resume leveling guide" while a journey runs or the guide is paused or
--- off (Guide.resumable). The minimap button's menu and the Leveling Advisor section's menu share
--- them. Every item goes through Style.menuButton.
+-- whenever the journey module is there (Journey.entry gives its label, state and tooltip; greyed
+-- out with "You have no quests to turn in." when there is nothing to hand in), and "Resume
+-- leveling guide" while a journey runs or the guide is paused or off (Guide.resumable). The
+-- minimap button's menu and the Leveling Advisor section's menu share them. Every item goes
+-- through Style.menuButton.
 function Menu.addModes(root)
   local G, J = ns.UI.Guide, ns.UI.Journey
-  if type(J) == "table" and J.offered() then
+  if type(J) == "table" then
     local label, enabled, title, text = J.entry()
     local item = Style.menuButton(root, label, Menu.turnIn, text, title)
     if not enabled then method(item, "SetEnabled", false) end

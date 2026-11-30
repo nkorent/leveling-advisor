@@ -238,10 +238,10 @@ end
 -- The guide's controls. "Guide: On/Paused/Off" sits at the right of the "Recommended Quests"
 -- heading, above its rule: on or paused it turns the guide off. The two guide modes (0.8.0) sit
 -- on their own row under the rule, as the minimap and section menus have them (Menu.addModes):
---   * "Turn in finished quests" at the right end, while a Turn-in journey could start or runs
---     (Journey.offered); greyed out while one runs, its tooltip then giving "Turn-in route · 5 of
---     12" and the way back; "Continue turn-in route" while one runs with the guide paused
---     (Journey.entry);
+--   * "Turn in finished quests" at the right end (Journey.entry): greyed out while one runs, its
+--     tooltip then giving "Turn-in route · 5 of 12" and the way back; "Continue turn-in route"
+--     while one runs with the guide paused; greyed out, "You have no quests to turn in.", when
+--     there is nothing to hand in (0.8.1);
 --   * "Resume leveling guide" left of it (at the right end without it), while a journey runs or
 --     the guide is paused or off (Guide.resumable).
 -- They follow Guide.onChange and Journey.onChange. The toggle and the resume button are hidden
@@ -273,7 +273,7 @@ local function refreshGuide()
     if G then Style.tooltip(view.guideToggle, G.toggleTip()) end
   end
   if not view.turnIn then return end
-  local offered = J ~= nil and J.offered() and true or false
+  local offered = J ~= nil
   view.turnIn:SetShown(offered)
   if offered then
     local label, enabled, title, text = J.entry()

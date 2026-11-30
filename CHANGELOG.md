@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.1 (beta), 2026-11-30
+
+- **Nothing to turn in, no turn-in route.** When no finished quest in your log can be handed in, "Turn in finished quests" and "Continue turn-in route" are greyed out in the book, the minimap button's menu and the section's menu, and their tooltip says "You have no quests to turn in." "Resume leveling guide" works as before.
+- **The route goes back to the leveling guide by itself** when there is nothing left to hand in: after `/advisor journey`, a click on a button that had not caught up yet, or a /reload after the route's quests were handed in or abandoned. Chat says "You have no quests to turn in." once, and a paused guide resumes.
+- **Fix:** after a /reload, "Continue turn-in route" could lead to your leveling quests instead of the turn-in route.
+- **No restart needed:** this update adds no file, so a /reload is enough.
+
 ## 0.8.0 (beta), 2026-11-30
 
 - **Two clear guide modes**, the same pair in the book's main page, the minimap button's menu and the section's menu:

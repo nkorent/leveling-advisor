@@ -36,8 +36,9 @@ local _, ns = ...; ns.UI = ns.UI or {}; ns.UI.Guide = ns.UI.Guide or {}
 --     the route's, and the route's progress asks wait (the journey moves the waypoint itself);
 --     when it stops, a progress ask re-plans the top zone from where the player stands.
 --   * The two modes (0.8.0): "Turn in finished quests" starts a Turn-in journey (paused while
---     one runs, the entry is "Continue turn-in route": Guide.continue, the journey kept);
---     "Resume leveling guide" (Guide.resumeLeveling) goes back to the leveling route.
+--     one runs, the entry is "Continue turn-in route": Guide.continue, the journey kept; greyed
+--     out when there is nothing to turn in, 0.8.1); "Resume leveling guide"
+--     (Guide.resumeLeveling) goes back to the leveling route.
 -- On/off is the per-character setting "guide" (Core/Settings.lua keeps it in
 -- LevelingAdvisorCharDB.settings). The pause, the guide's last waypoint and
 -- the reached target live in LevelingAdvisorCharDB.guideState, made on the
@@ -395,7 +396,8 @@ end
 ---------------------------------------------------------------------------
 -- "Resume leveling guide", the second of the two modes (the first, "Turn in finished quests",
 -- starts a Turn-in journey: UI/Journey.lua). The book, the minimap menu, the section's menu and
--- /advisor journey stop all end up here.
+-- /advisor journey stop all end up here, and so does a Turn-in journey with nothing to turn in
+-- (0.8.1: it ends itself quietly first).
 ---------------------------------------------------------------------------
 -- "Resume leveling guide" is offered: it would change something (a journey runs, or the guide
 -- is paused or off).

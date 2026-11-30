@@ -15,6 +15,7 @@ local RUNNING_TIP = "The turn-in route is running. Click Resume leveling guide t
 local RESUME_TIP = "The waypoint leads to your next leveling quest again. A running turn-in route stops."
 local CONTINUE = "Continue turn-in route"
 local CONTINUE_TIP = "The turn-in route goes on from where you are: the waypoint points at its next stop again."
+local NONE_TIP = "You have no quests to turn in."
 local PREFIX = "|cffffd100Leveling Advisor:|r "
 
 describe("the two guide modes", function()
@@ -137,11 +138,14 @@ describe("the two guide modes", function()
       return lines
     end
 
-    it("guide on with nothing to hand in: neither mode shows", function()
+    -- 0.8.1: greyed out with its tooltip, no longer hidden (no_turnins_spec)
+    it("guide on with nothing to hand in: Turn in finished quests greyed out, no Resume", function()
       load({ state = ui.with("S18", { log = {} }) })
       ns.UI.open()
       assert.is_true(shown("Guide: On"))
-      assert.is_false(shown(TURN_IN))
+      assert.is_true(shown(TURN_IN))
+      assert.is_false(btn(TURN_IN):IsEnabled())
+      assert.same({ TURN_IN, NONE_TIP }, tipOf(btn(TURN_IN)))
       assert.is_false(shown(RESUME))
       assert.same({}, env.errors)
     end)
@@ -223,8 +227,13 @@ describe("the two guide modes", function()
       assert.same({ #TURN_IN * 6 + 24, #RESUME * 6 + 24 }, { turnIn:GetWidth(), resume:GetWidth() })
       local p = point(turnIn, "TOPRIGHT")
       assert.same({ heading.rule, "BOTTOMRIGHT", 0, -4 }, { p[2], p[3], p[4], p[5] })
-      -- alone, Resume leveling guide takes the right end; beside it, it sits left of it
-      load({ state = ui.with("S18", { log = {} }) })
+      -- alone (no journey module), Resume leveling guide takes the right end; beside it, it sits
+      -- left of it
+      ns, env, fake, out = ui.withoutFiles({ "UI/Journey.lua", "UI/JourneyMap.lua" }, ui.load,
+        { state = ui.with("S18", { log = {} }) })
+      fake.flush()
+      Guide, Journey = ns.UI.Guide, ns.UI.Journey
+      assert.is_nil(Journey)
       ns.UI.open()
       pause()
       resume = btn(RESUME)
@@ -262,7 +271,8 @@ describe("the two guide modes", function()
     it("lists the modes by state, after the guide toggle", function()
       load({ state = ui.with("S18", { log = {} }) })
       open()
-      assert.same({ "Guide: On", "Settings" }, ui.labels(fake))
+      assert.same({ "Guide: On", TURN_IN, "Settings" }, ui.labels(fake))
+      assert.is_false(ui.button(fake, TURN_IN).enabled)
       load()
       open()
       assert.same({ "Guide: On", TURN_IN, "Settings" }, ui.labels(fake))
@@ -314,7 +324,8 @@ describe("the two guide modes", function()
     it("lists the modes by state", function()
       load({ state = ui.with("S18", { log = {} }) })
       open()
-      assert.same(with("Pause guide"), ui.labels(fake))
+      assert.same(with("Pause guide", TURN_IN), ui.labels(fake))
+      assert.is_false(ui.button(fake, TURN_IN).enabled)
       load()
       open()
       assert.same(with("Pause guide", TURN_IN), ui.labels(fake))

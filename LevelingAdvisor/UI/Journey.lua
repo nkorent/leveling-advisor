@@ -9,6 +9,10 @@ local _, ns = ...; ns.UI = ns.UI or {}; ns.UI.Journey = ns.UI.Journey or {}
 --   * The player names it "Turn-in route" (0.8.0): "Turn in finished quests" starts it (the
 --     book, the minimap menu, the section's menu, /advisor journey) and "Resume leveling guide"
 --     stops it (Guide.resumeLeveling).
+--   * Nothing to turn in (0.8.1): the turn-in entry is greyed out ("You have no quests to turn
+--     in."), and a start or a continue that still comes, or a saved route whose quests went
+--     during a /reload, ends the route quietly, says so once and resumes the leveling guide
+--     (noTurnIns). The guide never sits on an empty route.
 --   * A turn-in (QUEST_TURNED_IN) or a quest gone from the log (QUEST_REMOVED) takes the quest out
 --     of its step; an emptied step goes. A later stop gone that way plans again: the rides that
 --     led there may lead nowhere now.
@@ -24,7 +28,8 @@ local _, ns = ...; ns.UI = ns.UI or {}; ns.UI.Journey = ns.UI.Journey or {}
 --     the last stop abandoned stops it quietly. Turning the guide off stops it too (a pause keeps
 --     it).
 --   * LevelingAdvisorCharDB.journey is true while it runs: at PLAYER_ENTERING_WORLD after a
---     reload it plans again from there, and stops quietly when nothing is left.
+--     reload it plans again from there; with nothing left it goes back to the leveling guide
+--     (noTurnIns).
 -- Where the player is comes from TravelMemory.playerSpot (the nearest map the data knows).
 -- While no journey runs every event handler returns at once: no plan, no position read. Every
 -- client API is optional, and a secret value is never compared (Util.readable).
@@ -73,23 +78,24 @@ function Journey.active() return steps ~= nil end
 function Journey.running() return steps ~= nil or flagged() end
 
 -- True when a quest of the log is complete and its turn-in place is known (QuestInfo.turnInSpot):
--- the journey has something to hand in. Cheap: a walk over the log, no plan.
+-- the journey has something to hand in. A quest handed in or removed during the running journey
+-- does not count (a log read before it may still list it). Cheap: a walk over the log, no plan.
 function Journey.available(state, data)
   local log = type(state) == "table" and state.log
   if type(log) ~= "table" or type(data) ~= "table" then return false end
   for id, entry in pairs(log) do
-    if type(entry) == "table" and entry.complete == true then
+    if type(entry) == "table" and entry.complete == true and not gone[id] then
       if ns.UI.QuestInfo.turnInSpot(method(data, "quest", id)) then return true end
     end
   end
   return false
 end
 
--- The turn-in entry is offered (the book, the minimap menu, the section's menu): while a journey
--- could start, and while one runs (Journey.running; Journey.entry says how).
-function Journey.offered()
+-- Journey.available on the advisor's last result: what the turn-in entry shows. Read once per
+-- render of the entry (Journey.entry).
+local function availableLast()
   local A = ns.Advisor
-  return Journey.running() or Journey.available(A and A.last and A.last.state, A and A.db)
+  return Journey.available(A and A.last and A.last.state, A and A.db)
 end
 
 -- The current step's number and the number of steps (done ones included); 0, 0 without a journey.
@@ -105,28 +111,42 @@ function Journey.headline()
   return Locale.format("Turn-in route · %d of %d", Journey.progress())
 end
 
--- The guide is paused while a journey runs: the turn-in entry continues it (Guide.continue, the
--- journey kept) instead of being greyed out.
-function Journey.continuable()
+-- The guide is on and paused in the middle of a journey that has steps (one saved across a
+-- reload and not planned again yet has none: continuing it would lead to the leveling route).
+local function midRoute()
   local G = ns.UI.Guide
-  return Journey.running() and type(G) == "table" and G.enabled() and G.paused() or false
+  return steps ~= nil and type(G) == "table" and G.enabled() and G.paused() or false
+end
+
+-- The guide is paused in the middle of a journey with steps, and the log holds something to hand
+-- in (Journey.available, on the advisor's last result): the turn-in entry continues it
+-- (Guide.continue, the journey kept).
+function Journey.continuable()
+  return midRoute() and availableLast()
 end
 
 local TURN_IN = L["Turn in finished quests"]
+local NONE = L["You have no quests to turn in."]
 
 -- The turn-in entry (the book's button, the menus' item): label, enabled, tooltip title, text.
+-- It is there whenever this module is; Journey.available is read once.
+--   * the guide paused in the middle of a journey: "Continue turn-in route" (Journey.continuable);
+--   * else nothing to turn in: "Turn in finished quests" greyed out, "You have no quests to turn
+--     in." (the paused journey's "Continue turn-in route" too);
 --   * no journey: "Turn in finished quests", what a click does;
---   * one runs: the same label greyed out, "Turn-in route · 5 of 12" and the way back;
---   * one runs with the guide paused: "Continue turn-in route" (Journey.continuable).
+--   * one runs: the same label greyed out, "Turn-in route · 5 of 12" and the way back.
 function Journey.entry()
+  local available = availableLast()
+  if midRoute() then
+    local label = L["Continue turn-in route"]
+    return label, available, label,
+      available and L["The turn-in route goes on from where you are: the waypoint points at its next stop again."]
+        or NONE
+  end
+  if not available then return TURN_IN, false, TURN_IN, NONE end
   if not Journey.running() then
     return TURN_IN, true, TURN_IN,
       L["Plans the shortest route to hand in your finished quests. The waypoint leads you from stop to stop."]
-  end
-  if Journey.continuable() then
-    local label = L["Continue turn-in route"]
-    return label, true, label,
-      L["The turn-in route goes on from where you are: the waypoint points at its next stop again."]
   end
   return TURN_IN, false, Journey.headline() or TURN_IN,
     Locale.format("The turn-in route is running. Click %s to go back to your leveling quests.",
@@ -198,18 +218,26 @@ local function onTaxi() return ns.Util.readable(call(UnitOnTaxi, "player")) == t
 ---------------------------------------------------------------------------
 -- Planning.
 ---------------------------------------------------------------------------
+-- The player's state read now (Adapter.snapshot), the quests gone during the journey left out of
+-- its log -> state, whether the log read empty; nil without a log.
+local function readNow(data)
+  local A = ns.Advisor
+  local state = ns.Adapter.snapshot(A.api or ns.Adapter.realApi(), ns.db, ns.chardb, data)
+  local log = type(state) == "table" and state.log
+  if type(log) ~= "table" then return nil end
+  local empty = next(log) == nil
+  for id in pairs(gone) do log[id] = nil end
+  return state, empty
+end
+
 -- The plan from where the player stands now -> plan | nil, reason, whether the log read empty, the
 -- zone it was planned in, and without a plan the quests left to the player (Journey.plan's
 -- skipped). The quests gone during the journey are left out of the log read.
 local function planNow()
   local data = db()
   if not data then return nil, "nowhere" end
-  local A = ns.Advisor
-  local state = ns.Adapter.snapshot(A.api or ns.Adapter.realApi(), ns.db, ns.chardb, data)
-  local log = type(state) == "table" and state.log
-  if type(log) ~= "table" then return nil, "nowhere" end
-  local empty = next(log) == nil
-  for id in pairs(gone) do log[id] = nil end
+  local state, empty = readNow(data)
+  if not state then return nil, "nowhere" end
   -- a map the data does not know (an inn's): the spot on its parent zone
   if state.mapID == nil or method(data, "zone", state.mapID) == nil then
     local m, x, y = here()
@@ -269,21 +297,31 @@ local function sayYourself(ids)
   return false
 end
 
--- Plans from where the player stands and follows the plan: true; or says why not in chat and
--- stays off: false, reason ("nothing": no completed quest with a reachable turn-in, and the ones
--- it cannot route are said as "Turn in yourself"; "nowhere": no zone of the data or no position
--- here). On success it says the stops and the minutes, and the quests left to the player; the
--- guide is turned on (it stays on after the journey) and continued at the first step. A journey
--- running already starts again from here.
+-- Nothing to turn in (a start or a continue with nothing to hand in, a saved journey whose
+-- quests went during a /reload): the journey ends quietly, chat says so once ("You have no
+-- quests to turn in.", or the quests left to the player: skipped) and the leveling guide resumes
+-- (Guide.resumeLeveling: on when off, resumed when paused). -> false, "nothing"
+local function noTurnIns(skipped)
+  Journey.stop("nothing")
+  if not sayYourself(skipped) then ns.Util.say(NONE) end
+  local G = ns.UI.Guide
+  if type(G) == "table" then G.resumeLeveling() end
+  return false, "nothing"
+end
+
+-- Plans from where the player stands and follows the plan: true; or false, reason. "nothing": no
+-- completed quest with a reachable turn-in (the ones it cannot route are said as "Turn in
+-- yourself"): back to the leveling guide (noTurnIns), a running journey ended. "nowhere": no zone
+-- of the data or no position here, said in chat. On success it says the stops and the minutes,
+-- and the quests left to the player; the guide is turned on (it stays on after the journey) and
+-- continued at the first step. A journey running already starts again from here.
 function Journey.start()
   for id in pairs(gone) do gone[id] = nil end
   local plan, reason, _, mapID, skipped = ns.Util.safe(planNow)
   if not plan then
-    local nothing = reason == "nothing"
-    if not (nothing and sayYourself(skipped)) then
-      ns.Util.say(nothing and L["No completed quests with a known turn-in."] or L["Can't plan a turn-in route from here."])
-    end
-    return false, nothing and "nothing" or "nowhere"
+    if reason == "nothing" then return noTurnIns(skipped) end
+    ns.Util.say(L["Can't plan a turn-in route from here."])
+    return false, "nowhere"
   end
   passed = 0
   follow(plan, mapID)
@@ -304,9 +342,9 @@ function Journey.start()
 end
 
 -- Ends the journey (why: "done" after the last turn-in and "manual", which say so in chat;
--- anything else is quiet: "removed" the last stop abandoned, "guide" the guide turned off) and
--- clears the saved flag, a journey waiting to be planned again after a reload included; the
--- guide goes back to the route.
+-- anything else is quiet: "removed" the last stop abandoned, "guide" the guide turned off,
+-- "nothing" nothing left to turn in, said by noTurnIns) and clears the saved flag, a journey
+-- waiting to be planned again after a reload included; the guide goes back to the route.
 function Journey.stop(why)
   local was = Journey.running()
   steps, passed, lastZone, landedIn, inTo, waiting, retryOnLog, target = nil, 0, nil, nil, false, false, false, nil
@@ -325,6 +363,34 @@ local function changed(handedIn)
     notify("step")
   else
     Journey.stop(handedIn and "done" or "removed")
+  end
+end
+
+-- "Continue turn-in route": the guide resumes on the journey (Guide.continue, the steps kept)
+-- while the log, read now (the advisor's last result may be older), holds something to hand in;
+-- with nothing left, back to the leveling guide (noTurnIns). A log that cannot be read continues.
+function Journey.continue()
+  local data = db()
+  local state = data and ns.Util.safe(readNow, data)
+  if state and not Journey.available(state, data) then
+    noTurnIns()
+    return
+  end
+  local G = ns.UI.Guide
+  if type(G) == "table" then G.continue() end
+end
+
+-- The turn-in entry's click (Menu.turnIn: the book's button, the menus' item). The guide paused in
+-- the middle of a journey: it continues it (Journey.continue). No journey: it starts one
+-- (Journey.start). A journey otherwise running (the entry greyed out) is left alone: the client
+-- sends a disabled button no click, and a click that comes anyway starts no second route. The
+-- greyed-out "nothing to turn in" entry clicked anyway goes the same ways, which read the log
+-- afresh.
+function Journey.click()
+  if midRoute() then
+    Journey.continue()
+  elseif not Journey.running() then
+    Journey.start()
   end
 end
 
@@ -409,12 +475,12 @@ end
 ---------------------------------------------------------------------------
 -- Across a reload.
 ---------------------------------------------------------------------------
--- The saved journey planned again from here, quietly. Nothing left: it stops. Nowhere to plan
--- from (an instance, no position): the next zone tries again. early: the login's first
--- PLAYER_ENTERING_WORLD, when an empty quest log may not be read yet: its first update tries once
--- more.
+-- The saved journey planned again from here, quietly. Nothing left: back to the leveling guide,
+-- said once (noTurnIns). Nowhere to plan from (an instance, no position): the next zone tries
+-- again. early: the login's first PLAYER_ENTERING_WORLD, when an empty quest log may not be read
+-- yet: its first update tries once more.
 local function restore(early)
-  local plan, reason, empty, mapID = ns.Util.safe(planNow)
+  local plan, reason, empty, mapID, skipped = ns.Util.safe(planNow)
   if plan then
     passed = 0
     follow(plan, mapID)
@@ -426,7 +492,7 @@ local function restore(early)
     if early and empty then
       retryOnLog = true
     else
-      Journey.stop()
+      noTurnIns(skipped)
     end
     return
   end
