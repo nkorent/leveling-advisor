@@ -114,6 +114,50 @@ function DB:quest(id)
   return q
 end
 
+local QUEST_ITEM_CLASS = 12 -- Enum.ItemClass.Questitem
+
+-- The items a quest leaves behind to clean up after it is abandoned: every item it provides
+-- (data field 15, items.provided), plus each required item that is itself a quest item
+-- (classOf(itemID) == 12; cloth, ore and the like are the player's own). Without duplicates, in
+-- the data's order. Unknown quest or no items: an empty list.
+function DB:leftoverItems(questID, classOf)
+  local r = self.data.quests and self.data.quests[questID]
+  local items = r and r[15]
+  local out, seen = {}, {}
+  if type(items) ~= "table" then return out end
+  local function add(id)
+    if id ~= nil and not seen[id] then
+      seen[id] = true
+      out[#out + 1] = id
+    end
+  end
+  for _, id in ipairs(items.provided or {}) do add(id) end
+  for _, req in ipairs(items.required or {}) do
+    local id = req[1]
+    if id ~= nil and not seen[id] and classOf(id) == QUEST_ITEM_CLASS then add(id) end
+  end
+  return out
+end
+
+-- Every item a quest lists in the data (field 15: items.provided, then each items.required, of any
+-- class), without duplicates; an empty list for an unknown quest or one without items. The
+-- leftover items of an abandoned quest that another quest of the log lists are never offered.
+function DB:questItems(questID)
+  local r = self.data.quests and self.data.quests[questID]
+  local items = r and r[15]
+  local out, seen = {}, {}
+  if type(items) ~= "table" then return out end
+  local function add(id)
+    if id ~= nil and not seen[id] then
+      seen[id] = true
+      out[#out + 1] = id
+    end
+  end
+  for _, id in ipairs(items.provided or {}) do add(id) end
+  for _, req in ipairs(items.required or {}) do add(req[1]) end
+  return out
+end
+
 -- A quest's level straight from the data, without decoding it (nil: unknown quest or level).
 function DB:questLevel(id)
   local r = self.data.quests and self.data.quests[id]

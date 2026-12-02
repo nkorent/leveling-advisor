@@ -17,6 +17,8 @@ Style.INK_SOFT = { 0.40, 0.29, 0.14 }
 Style.GOLD = { 1.0, 0.82, 0.0 }
 Style.REASON = { 0.56, 0.89, 0.56 }
 Style.LEATHER = { 0.23, 0.15, 0.07 }
+-- The book's parchment: the atlas, else the texture file (Style.texture).
+Style.PARCHMENT_ATLAS, Style.PARCHMENT_FILE = "QuestBG-Parchment", "Interface\\QuestFrame\\QuestBG"
 
 -- Difficulty colour names (Engine/Difficulty.lua) -> RGB, like the quest log: the book's
 -- levels and the map pins' tooltip lines.
@@ -477,26 +479,29 @@ Style.TIP_SETTINGS = L["Opens the Leveling Advisor settings."]
 Style.TIP_LEFT = "ANCHOR_LEFT"
 
 -- Shows GameTooltip on owner: on its right (or at `anchor`), the title in white, the text below
--- it in gold, wrapped (the client's title-and-text tooltip). Nothing without either text or
--- without GameTooltip. Style.tooltip's hover draws with it; so does a frame that is not ours
--- (the addon compartment's menu row: QuestLogTab), whose own scripts call it.
-function Style.showTip(owner, title, text, anchor)
+-- it in gold, wrapped (the client's title-and-text tooltip), and `more` (optional) as one more gold
+-- line under the text. Nothing without either text or without GameTooltip. Style.tooltip's hover
+-- draws with it; so does a frame that is not ours (the addon compartment's menu row: QuestLogTab),
+-- whose own scripts call it.
+function Style.showTip(owner, title, text, anchor, more)
   local tip = GameTooltip
   if (title == nil and text == nil) or type(tip) ~= "table" then return end
   local method = ns.Util.method
+  local gold = Style.GOLD
   method(tip, "SetOwner", owner, anchor or "ANCHOR_RIGHT")
   if title ~= nil then
     method(tip, "SetText", title, 1, 1, 1)
-    if text ~= nil then method(tip, "AddLine", text, Style.GOLD[1], Style.GOLD[2], Style.GOLD[3], true) end
+    if text ~= nil then method(tip, "AddLine", text, gold[1], gold[2], gold[3], true) end
   else
-    method(tip, "SetText", text, Style.GOLD[1], Style.GOLD[2], Style.GOLD[3], 1, true)
+    method(tip, "SetText", text, gold[1], gold[2], gold[3], 1, true)
   end
+  if more ~= nil then method(tip, "AddLine", more, gold[1], gold[2], gold[3], true) end
   method(tip, "Show")
 end
 
 -- A frame's OnEnter: its own texts (Style.tooltip).
 local function showTip(owner)
-  Style.showTip(owner, owner.laTipTitle, owner.laTipText, owner.laTipAnchor)
+  Style.showTip(owner, owner.laTipTitle, owner.laTipText, owner.laTipAnchor, owner.laTipMore)
 end
 
 -- Hooks script `name` of frame f after the one it has (HookScript), else sets it.
@@ -510,8 +515,10 @@ end
 
 -- The tooltip of `owner`: `title` (usually the control's label) in white, then `text`, one or
 -- two plain sentences on what a click does, in gold and wrapped. Either may be nil (a frame
--- with neither shows none). Called again, it changes the texts, and a tooltip the frame holds
--- now shows the new ones at once. Fail-soft; returns owner.
+-- with neither shows none). `more` (optional, frames only): one more gold line under the text,
+-- what another click does (the Leveling Advisor section's Ctrl+Right-click). Called again, it
+-- changes the texts, and a tooltip the frame holds now shows the new ones at once. Fail-soft;
+-- returns owner.
 --   * A frame (it has SetScript): GameTooltip on hover, on the frame's right, or at `anchor`
 --     (Style.TIP_LEFT). OnEnter and OnLeave are hooked on the first call only, after the frame's
 --     own (HookScript), with one pair of functions shared by every frame: no closure per frame,
@@ -522,9 +529,9 @@ end
 --   * A MenuUtil element description (root:CreateButton's result, made at each menu open):
 --     the menu's own SetTitleAndTextTooltip, which needs both texts. Nothing on a client
 --     without it.
-function Style.tooltip(owner, title, text, anchor)
+function Style.tooltip(owner, title, text, anchor, more)
   if ns.Util.hasMethod(owner, "SetScript") then
-    owner.laTipTitle, owner.laTipText, owner.laTipAnchor = title, text, anchor
+    owner.laTipTitle, owner.laTipText, owner.laTipAnchor, owner.laTipMore = title, text, anchor, more
     if not owner.laTipHooked then
       owner.laTipHooked = true
       hook(owner, "OnEnter", showTip)

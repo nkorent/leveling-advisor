@@ -56,6 +56,8 @@ describe("the Leveling Advisor section", function()
   local STEP_TIP = "Click: show on the map."
   local MARK_TIP = "Click: show on the map. Shift+click: mark the NPC."
   local COMBAT_TIP = "Click: show on the map. Shift+click marking is off in combat."
+  -- under it (0.9.1): the step menu
+  local CTRL_TIP = "Ctrl+Right-click: skip this step or abandon its quest."
   -- a part under the mouse brightens (0.8.0): halfway to white, or the tracker's highlight colour
   local function lit(c) return { c[1] + (1 - c[1]) / 2, c[2] + (1 - c[2]) / 2, c[3] + (1 - c[3]) / 2 } end
 
@@ -869,7 +871,7 @@ describe("the Leveling Advisor section", function()
     assert.same({}, env.errors)
   end)
 
-  it("with no place to show, the block and its lines neither brighten nor offer a click", function()
+  it("with no place to show, the block and its lines neither brighten nor offer a click on the map", function()
     local ns, env, fake, _, Section = load()
     killWaypoint(ns, fake, 3)
     local f = Section.frame
@@ -886,18 +888,20 @@ describe("the Leveling Advisor section", function()
     assert.is_true(f:IsShown())
     assert.is_false(fake.visible(f.place))
     local plain, npc = f.lines[1], f.lines[2]
+    -- their tooltips say nothing about the map, only what Ctrl+Right-click does (0.9.1)
     fake.enter(f.block)
     assert.same(GOLD, { f.title:GetTextColor() })
-    assert.is_false(fake.tooltip:IsShown())
+    assert.same({ { CTRL_TIP, GOLD[1], GOLD[2], GOLD[3] } }, tipLines(fake))
     fake.leave(f.block)
     fake.enter(plain)
     assert.same(LIGHT, { plain.text:GetTextColor() })
-    assert.is_false(fake.tooltip:IsShown())
+    assert.same({ { CTRL_TIP, GOLD[1], GOLD[2], GOLD[3] } }, tipLines(fake))
     fake.leave(plain)
     -- a line naming an NPC still says what Shift+click does, and nothing about the map
     fake.enter(npc)
     assert.same(LIGHT, { npc.text:GetTextColor() })
     assert.equal(ns.UI.Mark.tooltipLine(KILL), fake.tooltip.lines[1][1])
+    assert.equal(CTRL_TIP, fake.tooltip.lines[2][1])
     fake.leave(npc)
     leftClick(f.block)
     leftClick(plain)
@@ -976,7 +980,7 @@ describe("the Leveling Advisor section", function()
     -- Shift+click do, left of the section
     fake.enter(line)
     assert.is_nil(Mark.covering(line))
-    assert.same({ { MARK_TIP, GOLD[1], GOLD[2], GOLD[3] } }, tipLines(fake))
+    assert.same({ { MARK_TIP, GOLD[1], GOLD[2], GOLD[3] }, { CTRL_TIP, GOLD[1], GOLD[2], GOLD[3] } }, tipLines(fake))
     assert.equal(line, fake.tooltip:GetOwner())
     assert.equal("ANCHOR_LEFT", fake.tooltip.anchor)
     fake.leave(line)
@@ -1009,7 +1013,7 @@ describe("the Leveling Advisor section", function()
     fake.flush()
     fake.enter(line)
     assert.is_nil(Mark.covering(line))
-    assert.same({ { STEP_TIP, GOLD[1], GOLD[2], GOLD[3] } }, tipLines(fake))
+    assert.same({ { STEP_TIP, GOLD[1], GOLD[2], GOLD[3] }, { CTRL_TIP, GOLD[1], GOLD[2], GOLD[3] } }, tipLines(fake))
     fake.leave(line)
     assert.is_false(fake.tooltip:IsShown())
     assert.same({}, env.errors)

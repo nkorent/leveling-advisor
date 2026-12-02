@@ -1,8 +1,10 @@
 local _, ns = ...
 
 -- Builds the candidate quest list: every eligible or soon quest plus every
--- logged quest the DB knows. Entries: { quest, status, baseStatus, fit, xp },
--- by quest ID.
+-- logged quest the DB knows, except an ignored one (0.9.1: ignoring a quest of the log, as
+-- "Skip this step" does, takes its objectives and turn-in out of the route too; the Turn-in
+-- route reads the log itself and still hands it in). Entries: { quest, status, baseStatus,
+-- fit, xp }, by quest ID.
 --   fit: the quest's difficulty colour for the player (Difficulty.color with
 --        the player's real grey level): yellow, green, orange, red or grey.
 --   status: the Eligibility status (eligible, soon) or the log state
@@ -15,6 +17,7 @@ local Candidates = {}
 ns.Candidates = Candidates
 
 local FITTING = { yellow = true, green = true }
+local EMPTY = {}
 
 -- Elite, or for a group of two or more (Route and ZoneScore use it too).
 local function isGroupQuest(q)
@@ -52,11 +55,12 @@ function Candidates.build(db, state)
   local out = {}
   local eliteOff = state.settings and state.settings.elite == false
   local grey, ceiling = ns.Eligibility.levelWindow(state)
+  local ignored = type(state.ignored) == "table" and state.ignored or EMPTY
   for _, id in ipairs(db:questIDs()) do
-    local status = ns.Eligibility.logState(state, id)
+    local status = not ignored[id] and ns.Eligibility.logState(state, id)
     local level = db:questLevel(id)
     -- only a quest in the log, or in the level window that the raw record does not already rule
-    -- out, is decoded (Eligibility would drop the rest)
+    -- out, is decoded (Eligibility would drop the rest, an ignored quest among them)
     if status or (level and level > grey and level <= ceiling
         and ns.Eligibility.mayPass(db, id, state)) then
       local quest = db:quest(id)

@@ -89,6 +89,10 @@ local function problem(fake, w)
   end
   local why = untranslated(w.laTipText)
   if why then return "text (Style.tooltip): " .. why end
+  if w.laTipMore ~= nil then -- one more line (the section's Ctrl+Right-click)
+    why = untranslated(w.laTipMore)
+    if why then return "more (Style.tooltip): " .. why end
+  end
   local title = w.laTipTitle
   if title ~= nil and title ~= TITLE then
     why = untranslated(title)
@@ -252,6 +256,40 @@ describe("a tooltip on every button", function()
     end)
   end
 
+  -- 0.9.1: the abandon confirm and the destroy prompt (UI/Menu.lua), our own small frames
+  it("the abandon confirm and the destroy prompt", function()
+    local ns, env, fake = ui.load({ state = "S18", patch = withKill, chardb = { settings = { guide = false } } })
+    fake.flush()
+    killWaypoint(ns, fake)
+    ns.UI.Menu.confirmAbandon(966)
+    local confirm = assert(fake.named("LevelingAdvisorAbandonFrame"))
+    -- a destroy prompt: an abandoned quest's item left in the bags
+    env.C_QuestLog.SetSelectedQuest = function() end
+    env.C_QuestLog.SetAbandonQuest = function() end
+    env.C_QuestLog.AbandonQuest = function() end
+    env.C_QuestLog.GetNumQuestLogEntries = function() return 0 end -- the log, read for the items it needs
+    env.C_QuestLog.GetInfo = function() return nil end
+    env.C_Container = {
+      GetContainerNumSlots = function(bag) return bag == 0 and 1 or 0 end,
+      GetContainerItemID = function() return 12346 end,
+      GetContainerItemInfo = function() return { stackCount = 1 } end,
+    }
+    ns.Advisor.db.leftoverItems = function() return { 12346 } end
+    fake.click(confirm.yes)
+    fake.log[966] = nil
+    ns.Events.dispatch("QUEST_REMOVED", 966)
+    ns.Events.dispatch("BAG_UPDATE_DELAYED")
+    fake.flush()
+    local prompt = assert(fake.named("LevelingAdvisorDestroyFrame"))
+    assert.is_true(prompt:IsShown())
+    ns.UI.Menu.confirmAbandon(966)
+    local checked = assertSwept(fake, { confirm, prompt })
+    for _, s in ipairs({ "Abandon", "Cancel", "Destroy", "Keep" }) do
+      assert(control(checked, s), "not checked: " .. s)
+    end
+    assert.same({}, env.errors)
+  end)
+
   it("the Options page: its checkboxes, marker icons and sliders", function()
     local registered = {}
     local _, env, fake = ui.load({ state = "S18", globals = { Settings = {
@@ -321,6 +359,16 @@ describe("a tooltip on every button", function()
 end)
 
 describe("a tooltip on every menu item", function()
+  -- Menu items named by a formatted key: their title is their label, filled in ("Abandon The
+  -- Tower of Althalaxx"); the key is what must be translated.
+  local FORMATTED = { "Abandon %s" }
+  local function keyOf(title)
+    for _, key in ipairs(FORMATTED) do
+      if tostring(title):find("^" .. (key:gsub("%%s", ".+")) .. "$") then return key end
+    end
+    return title
+  end
+
   -- The last menu's items without a title and a translated text (SetTitleAndTextTooltip).
   local function menuProblems(fake, where)
     local out = {}
@@ -332,7 +380,7 @@ describe("a tooltip on every menu item", function()
         why = "no tooltip"
       else
         why = untranslated(t.text)
-        if not why and t.title ~= TITLE then why = untranslated(t.title) end
+        if not why and t.title ~= TITLE then why = untranslated(keyOf(t.title)) end
       end
       if why then out[#out + 1] = where .. " / " .. tostring(b.label) .. ": " .. why end
     end
@@ -358,6 +406,16 @@ describe("a tooltip on every menu item", function()
       rightUp(UI.Compass.frame); add("compass"); seen()
     end
 
+    -- the section's step menu (0.9.1, Ctrl+Right-click): a leveling step with a quest in the
+    -- log, a Turn-in route's stop and a ride
+    local function stepMenu(step)
+      UI.Menu.openStep(UI.Section.frame.block, step, "Step"); add("step"); seen()
+    end
+    fake.setLog(966, { complete = false })
+    stepMenu({ kind = "step", quests = { 966 } })
+    stepMenu({ kind = "turnin", quests = { 966 } })
+    stepMenu({ kind = "travel" })
+
     UI.open()
     fake.click(fake.rowFrame(4763), "RightButton"); add("quest"); seen()
     ns.Slash.setIgnored(4763, true)
@@ -369,7 +427,8 @@ describe("a tooltip on every menu item", function()
     all() -- off
     for _, l in ipairs({ "Show on Map", "Link to Chat", "Ignore This Quest", "Stop Ignoring This Quest", "Cancel",
         "Guide: On", "Guide: Paused", "Guide: Off", "Turn in finished quests", "Resume leveling guide", "Settings",
-        "Pause guide", "Open the book", "Reset position", "Hide this section", "Hide the compass" }) do
+        "Pause guide", "Open the book", "Reset position", "Hide this section", "Hide the compass",
+        "Skip this step", "Skip this turn-in", "Abandon The Tower of Althalaxx" }) do
       assert(labels[l], "menu item not seen: " .. l)
     end
     assert(#problems == 0, #problems .. " menu item(s) without a proper tooltip:\n" .. table.concat(problems, "\n"))

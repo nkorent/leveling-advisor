@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.9.1 (beta), 2026-12-03
+
+- **Skip a step, abandon a quest, right from the section.** Ctrl+Right-click a step in the Leveling Advisor section (the block, one of its lines or a "Next:" line) for a menu:
+  - **"Skip this step"** stops recommending that step's quests. The guide moves on, and the book drops them too. Undo it with `/advisor unignore <id>` or the book's menu.
+  - **"Abandon <quest>"** asks with the addon's own confirm. Abandoning also skips the quest, so the guide does not send you back to it.
+  - **"Skip this turn-in"** on a stop of the Turn-in route leaves that stop out of this route only (the quest is not ignored).
+- **Leftover items, only when you say so.** After an abandon, the addon offers to destroy the quest's leftover items, one at a time, each with [Destroy] and [Keep]. It offers only items the quest gave you or quest items, never one that a quest still in your log needs, never without your click, and never in combat (a prompt waits for the fight to end). If the game will not let the addon destroy an item, chat says "Destroy <item> yourself."
+- **"Ignore This Quest" in the book** now also takes a quest that is in your log off the route, as its tooltip says. Before, it hid only quests you had not taken.
+- **No restart needed:** this update adds no file, so a /reload is enough after updating from 0.9.0.
+
 ## 0.9.0 (beta), 2026-12-02
 
 - **The best route to clear a zone.** The guide now plans the whole zone for the shortest clear time, not one stop at a time. It batches an area's objectives into one visit and does a chain's returns together. On a grid of 104 real states (levels 10 to 58, both factions) the total time drops 6.4% and XP per hour rises 6.8%, and no state is slower. A level 43 in Riverglades on the Alliance side clears the zone in 2h55 instead of 3h00.

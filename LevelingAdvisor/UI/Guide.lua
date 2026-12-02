@@ -607,10 +607,7 @@ function progressAsk(shot)
 end
 
 -- Calls fn in `wait` seconds; returns whether the timer was set (not without C_Timer).
-local function armTimer(wait, fn)
-  local T = type(C_Timer) == "table" and C_Timer or nil
-  return T ~= nil and type(T.After) == "function" and pcall(T.After, wait, fn)
-end
+local armTimer = ns.Util.after
 
 -- Progress inside the last window asks once the window has ended: the window's timer (a
 -- timer firing up to PROGRESS_EARLY_S early counts; far earlier it is set once more), or

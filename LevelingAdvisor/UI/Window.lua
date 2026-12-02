@@ -24,7 +24,6 @@ local FRAME_NAME = "LevelingAdvisorFrame"
 local BOOK = { left = 8, top = -62, right = -8, bottom = 34 }
 local PAGE_W, PAGE_H = 418, Style.HEIGHT + BOOK.top - BOOK.bottom -- 2 x 418 + 8 px spine = book width
 local SPINE_W, SPINE_ALPHA, FLAT_SPINE_ALPHA = 24, 0.35, 0.25
-local PARCHMENT_ATLAS, PARCHMENT_FILE = "QuestBG-Parchment", "Interface\\QuestFrame\\QuestBG"
 local GEAR_ATLAS, GEAR_FILE = "QuestLog-icon-setting", "Interface\\Buttons\\UI-OptionsButton"
 local HIGHLIGHT_FILE = "Interface\\Buttons\\UI-Common-MouseHilight"
 
@@ -270,7 +269,7 @@ local function newPage(book, side)
   page:SetPoint("TOP" .. h, book, "TOP" .. h, 0, 0)
   page:SetPoint("BOTTOM" .. h, book, "BOTTOM" .. h, 0, 0)
 
-  page.parchment = Style.texture(page, "BACKGROUND", PARCHMENT_ATLAS, PARCHMENT_FILE)
+  page.parchment = Style.texture(page, "BACKGROUND", Style.PARCHMENT_ATLAS, Style.PARCHMENT_FILE)
   page.parchment:SetAllPoints(page)
   page.spine = spineShadow(page, side)
 

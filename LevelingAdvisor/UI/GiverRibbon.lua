@@ -17,7 +17,6 @@ local Ribbon = ns.UI.GiverRibbon
 Ribbon.W, Ribbon.H = 260, 36
 Ribbon.TITLE = L["Recommended — take it"]
 Ribbon.GREEN = { 0.25, 0.75, 0.25 }
-local PARCHMENT_ATLAS, PARCHMENT_FILE = "QuestBG-Parchment", "Interface\\QuestFrame\\QuestBG"
 local ribbonFrame
 local waitingFor -- questID whose dialog waits for a result
 
@@ -134,7 +133,7 @@ local function buildRibbon(host)
   local border = f:CreateTexture(nil, "BACKGROUND", nil, -8)
   border:SetAllPoints(f)
   border:SetColorTexture(Style.LEATHER[1], Style.LEATHER[2], Style.LEATHER[3], 1)
-  local page = Style.texture(f, "BACKGROUND", PARCHMENT_ATLAS, PARCHMENT_FILE)
+  local page = Style.texture(f, "BACKGROUND", Style.PARCHMENT_ATLAS, Style.PARCHMENT_FILE)
   page:SetPoint("TOPLEFT", f, "TOPLEFT", 2, -2)
   page:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -2, 2)
   local logo = f:CreateTexture(nil, "ARTWORK")

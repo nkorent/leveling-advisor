@@ -145,6 +145,16 @@ describe("Journey.plan", function()
     assert.near(plan.seconds, sumSeconds(plan), 1e-6)
   end)
 
+  -- 0.9.1: an ignored quest leaves the zone route (Candidates.build), but the Turn-in route reads
+  -- the log itself: a finished quest is still handed in.
+  it("still hands in a finished quest the player ignores", function()
+    local s = player("Alliance", 101, 50, 50, { 3 })
+    s.ignored = { [3] = true }
+    local plan = ns.Journey.plan(db, s, {})
+    assert.same({ "turnin" }, kinds(plan))
+    assert.same({ 3 }, plan.steps[1].quests)
+  end)
+
   it("groups an object's turn-ins by point, and what stands at one point into one step", function()
     load(function(data)
       data.quests[17] = quest("Another chest", { 2, 7001, 201, 70, 40, "Old Chest" })

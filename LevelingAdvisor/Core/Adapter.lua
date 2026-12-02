@@ -225,6 +225,105 @@ function Adapter.greyLevel(level, range, samples)
   return g
 end
 
+-- Whether quest questID is in the client's quest log now: true or false; nil when the client
+-- cannot tell (no API, an error, a secret value). IsOnQuest first: it also sees a quest under a
+-- collapsed header; else GetLogIndexForQuestID.
+function Adapter.inLog(questID)
+  local Q = C_QuestLog
+  if type(Q) ~= "table" then return nil end
+  local onQuest = type(Q.IsOnQuest) == "function"
+  local fn = onQuest and Q.IsOnQuest or Q.GetLogIndexForQuestID
+  if type(fn) ~= "function" then return nil end
+  local ok, v = pcall(fn, questID)
+  if not ok or ns.Util.isSecret(v) then return nil end
+  if onQuest then return v == true end
+  return type(v) == "number" and v > 0
+end
+
+-- Abandons a quest of the log without a confirmation popup, the way the client's own abandon
+-- button does: select it, set it as the one to abandon, abandon it, then restore the old
+-- selection. Returns true when the calls ran; false, with nothing changed, when an API is missing
+-- or a call errors (the old selection is restored either way). The second result is the list of
+-- item IDs the game says it removes itself (GetAbandonQuestItems, read once the quest is set to be
+-- abandoned and before it is), or nil without the API, on its error or for a secret value.
+function Adapter.abandonQuest(questID)
+  local Q = C_QuestLog
+  if type(Q) ~= "table" or type(questID) ~= "number" then return false end
+  if type(Q.SetSelectedQuest) ~= "function" or type(Q.SetAbandonQuest) ~= "function"
+    or type(Q.AbandonQuest) ~= "function" then
+    return false
+  end
+  local old = ns.Util.readableNumber(call(Q.GetSelectedQuest))
+  local items
+  local ok = pcall(function()
+    Q.SetSelectedQuest(questID)
+    Q.SetAbandonQuest()
+    items = ns.Util.readable(call(Q.GetAbandonQuestItems))
+    Q.AbandonQuest()
+  end)
+  if old and old > 0 then call(Q.SetSelectedQuest, old) end
+  return ok, ok and type(items) == "table" and items or nil
+end
+
+local BAGS = { 0, 1, 2, 3, 4 } -- the backpack and the four bag slots
+
+-- The bag items among itemIDs (a list of item IDs): { { itemID, bag, slot, count }, ... } in bag
+-- and slot order. A slot whose item ID or count the client does not give readably is skipped, and
+-- so is a bag that errors.
+function Adapter.questItemsInBags(itemIDs)
+  local out = {}
+  local C = C_Container
+  if type(C) ~= "table" or type(itemIDs) ~= "table" or #itemIDs == 0 then return out end
+  local want = {}
+  for _, id in ipairs(itemIDs) do want[id] = true end
+  local readableNumber = ns.Util.readableNumber
+  for _, bag in ipairs(BAGS) do
+    local n = readableNumber(call(C.GetContainerNumSlots, bag)) or 0
+    for slot = 1, n do
+      local id = readableNumber(call(C.GetContainerItemID, bag, slot))
+      if id and want[id] then
+        local info = ns.Util.readable(call(C.GetContainerItemInfo, bag, slot))
+        local count = type(info) == "table" and readableNumber(info.stackCount)
+        if count then out[#out + 1] = { itemID = id, bag = bag, slot = slot, count = count } end
+      end
+    end
+  end
+  return out
+end
+
+-- Destroys the item in a bag slot: picks it up and deletes the cursor item (the client's own
+-- path for a quest item, with no confirmation). itemID is what the slot must still hold. Refuses
+-- (false, the cursor untouched) in combat, with something already on the cursor, without the
+-- APIs, or when the slot's item is not itemID or not readable. On an error, or when the item is
+-- still on the cursor afterwards, it clears the cursor and returns false.
+function Adapter.destroyAt(bag, slot, itemID)
+  local C = C_Container
+  if type(C) ~= "table" or type(C.PickupContainerItem) ~= "function" or type(DeleteCursorItem) ~= "function" then
+    return false
+  end
+  if ns.Util.inCombat() then return false end
+  local cursor = call(GetCursorInfo)
+  if cursor ~= nil or ns.Util.isSecret(cursor) then return false end
+  local held = ns.Util.readableNumber(call(C.GetContainerItemID, bag, slot))
+  if not held or held ~= itemID then return false end
+  local ok = pcall(function()
+    C.PickupContainerItem(bag, slot)
+    DeleteCursorItem()
+  end)
+  if ok then
+    local left = call(GetCursorInfo)
+    ok = left == nil and not ns.Util.isSecret(left)
+  end
+  if not ok then call(ClearCursor) end
+  return ok
+end
+
+-- An item's class ID (12 is a quest item), or nil: no API, an error, or a secret value.
+function Adapter.itemClass(itemID)
+  local fn = type(C_Item) == "table" and C_Item.GetItemInfoInstant or GetItemInfoInstant
+  return ns.Util.readableNumber(select(6, call(fn, itemID)))
+end
+
 -- The visible quests of the log (no headers, no hidden): their info tables, in log order.
 local function logQuests()
   local list = {}
@@ -234,6 +333,19 @@ local function logQuests()
     if info and not info.isHeader and not info.isHidden and info.questID then list[#list + 1] = info end
   end
   return list
+end
+
+-- The quest IDs of the log now (its visible quests, as logQuests reads them; a secret ID is left
+-- out), or nil when the log cannot be read.
+function Adapter.logQuestIDs()
+  local ok, list = pcall(logQuests)
+  if not ok then return nil end
+  local out = {}
+  for _, info in ipairs(list) do
+    local id = ns.Util.readableNumber(info.questID)
+    if id then out[#out + 1] = id end
+  end
+  return out
 end
 
 -- Fail-soft wrappers around the live WoW API. Globals are looked up at call

@@ -6,7 +6,6 @@ local call, method = ns.Util.call, ns.Util.method
 -- Zone art for the cards and the minimap: the map's background atlas, else its
 -- layer-1 tiles, else a parchment card. Tile art is verified in game (the
 -- diagnostic's "art" check).
-local PARCHMENT_ATLAS, PARCHMENT_FILE = "QuestBG-Parchment", "Interface\\QuestFrame\\QuestBG"
 
 -- Pure. Where a layer's tiles go inside a boxW x boxH box.
 --   "crop": the layer is scaled to the box width, its middle rows kept, and
@@ -51,7 +50,7 @@ function ZoneArt.newBox(parent, w, h)
   box:SetSize(w, h)
   box.width, box.height = w, h
   method(box, "SetClipsChildren", true)
-  box.parchment = Style.texture(box, "BACKGROUND", PARCHMENT_ATLAS, PARCHMENT_FILE)
+  box.parchment = Style.texture(box, "BACKGROUND", Style.PARCHMENT_ATLAS, Style.PARCHMENT_FILE)
   box.parchment:SetAllPoints(box)
   box.atlasTex = box:CreateTexture(nil, "BACKGROUND", nil, 1)
   box.atlasTex:SetAllPoints(box)

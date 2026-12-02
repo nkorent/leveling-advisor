@@ -23,7 +23,8 @@ local _, ns = ...; ns.UI = ns.UI or {}; ns.UI.Journey = ns.UI.Journey or {}
 --     (noTurnIns). The guide never sits on an empty route.
 --   * A turn-in (QUEST_TURNED_IN) or a quest gone from the log (QUEST_REMOVED) takes the quest out
 --     of its step; an emptied step goes. A later stop gone that way plans again: the rides that
---     led there may lead nowhere now.
+--     led there may lead nowhere now. "Skip this turn-in" (0.9.1, Journey.skip) takes a stop out
+--     the same way; its quests stay in the log.
 --   * A travel step moves on when the player lands (Engine/Journey.lua's Journey.landed, the rule
 --     the zone route's legs follow too): in its `to` zone (off the taxi) once they have been
 --     outside that zone since the step became current (a flight from across the border back into
@@ -468,8 +469,22 @@ end
 ---------------------------------------------------------------------------
 -- Turn-ins.
 ---------------------------------------------------------------------------
--- A quest handed in (handedIn) or gone from the log leaves its step; an emptied current step is
--- done, an emptied later one plans again (the rides to it may lead nowhere now).
+-- steps[i] leaves the route: the current one is passed, a later one plans again (the rides to it
+-- may lead nowhere now). The guide and the section follow (changed).
+local function dropStep(i, handedIn)
+  table.remove(steps, i)
+  fresh = false
+  if i == 1 then
+    passed = passed + 1
+    becameCurrent((here()))
+  elseif hasTurnin() then
+    replan()
+  end
+  changed(handedIn)
+end
+
+-- A quest handed in (handedIn) or gone from the log leaves its step; an emptied step goes
+-- (dropStep).
 local function onQuestGone(id, handedIn)
   gone[id] = true
   for i = 1, #steps do
@@ -479,20 +494,41 @@ local function onQuestGone(id, handedIn)
       if qs[k] == id then
         table.remove(qs, k)
         fresh = false
-        if #qs == 0 then
-          table.remove(steps, i)
-          if i == 1 then
-            passed = passed + 1
-            becameCurrent((here()))
-          elseif hasTurnin() then
-            replan()
-          end
-        end
-        changed(handedIn)
+        if #qs == 0 then dropStep(i, handedIn) else changed(handedIn) end
         return
       end
     end
   end
+end
+
+-- "Skip this turn-in" (0.9.1, the Leveling Advisor section's step menu): the stop that hands in
+-- quests `quests` (a list of quest IDs, as the menu saw the stop) leaves the running route with
+-- them. Matched by its quests, not by the table: a route planned again since (a later stop gone, the
+-- order job's fastest order) has new stops. The quests stay in the log (finished, still worth
+-- handing in later) and this route plans them no more (gone). An emptied stop goes (dropStep: the
+-- current one moves the route on, a later one plans again; the last one ends the route quietly).
+-- True when a stop of the route had them.
+function Journey.skip(quests)
+  if not steps or type(quests) ~= "table" then return false end
+  local skip = {}
+  for _, id in ipairs(quests) do skip[id] = true end
+  for i = 1, #steps do
+    local qs = steps[i].kind == "turnin" and steps[i].quests or nil
+    local hit = false
+    for k = qs and #qs or 0, 1, -1 do
+      if skip[qs[k]] then
+        gone[qs[k]] = true
+        table.remove(qs, k)
+        hit = true
+      end
+    end
+    if hit then
+      fresh = false
+      if #qs == 0 then dropStep(i, false) else changed(false) end
+      return true
+    end
+  end
+  return false
 end
 
 ---------------------------------------------------------------------------

@@ -60,6 +60,27 @@ describe("Route.forZone", function()
     local steps = Route.forZone(db, s, 1439, Candidates.build(db, s), {})
     assert.is_nil(stepOf(steps, 4763, "pickup"))
   end)
+  -- 0.9.1 ("Skip this step"): ignoring a quest of the log drops it from the route too. S18 has
+  -- 966 in progress (its follow-up 967 needs it) and 4730 complete.
+  it("an ignored quest of the log leaves the route: its objectives, its turn-in and its chain follow-ups", function()
+    local steps = Route.forZone(db, S18, 1439, Candidates.build(db, S18), {})
+    for _, want in ipairs({ { 966, "objective" }, { 966, "turnin" }, { 967, "pickup" }, { 4730, "turnin" } }) do
+      assert.is_not_nil(stepOf(steps, want[1], want[2]), "the control: " .. want[1] .. " " .. want[2])
+    end
+    local s = with(S18, { ignored = { [966] = true, [4730] = true } })
+    local c = Candidates.build(db, s)
+    assert.is_nil(H.candidateFor(c, 966))
+    assert.is_nil(H.candidateFor(c, 4730))
+    steps = Route.forZone(db, s, 1439, c, {})
+    for _, gone in ipairs({ { 966, "objective" }, { 966, "turnin" }, { 967, "pickup" }, { 4730, "turnin" } }) do
+      assert.is_nil(stepOf(steps, gone[1], gone[2]), gone[1] .. " " .. gone[2])
+    end
+    -- un-ignored: back in the route
+    s = with(S18, { ignored = {} })
+    steps = Route.forZone(db, s, 1439, Candidates.build(db, s), {})
+    assert.is_not_nil(stepOf(steps, 966, "objective"))
+    assert.is_not_nil(stepOf(steps, 4730, "turnin"))
+  end)
   it("includes recommended dungeon pickups only", function()
     -- level 22: 1275 (level 24) is yellow; at 20 it is orange and never routed
     local S22 = H.states.S22

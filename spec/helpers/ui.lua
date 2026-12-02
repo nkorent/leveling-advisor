@@ -118,6 +118,7 @@
 --                 ui.PROTECTED_METHODS call on a protected frame while combat(true); the
 --                 call is not applied (see "Secure frames" below)
 --   shift         IsShiftKeyDown() (default false)
+--   ctrl          IsControlKeyDown() (default false)
 --   unit          { exists, dead, name, secret } for the "target" unit: UnitExists,
 --                 UnitIsDead and UnitName("target") read it (nil: no target; other units:
 --                 false / nil). secret = true: UnitName returns an opaque secret value
@@ -1231,6 +1232,7 @@ local function newClient(opts)
   end
   local function raid(key) return type(fake.raid) == "table" and fake.raid[key] == true end
   g.IsShiftKeyDown = function() return fake.shift == true end
+  g.IsControlKeyDown = function() return fake.ctrl == true end
   g.UnitExists = function(unit) return target(unit, "exists") == true end
   g.UnitIsDead = function(unit) return target(unit, "dead") == true end
   g.UnitName = function(unit)

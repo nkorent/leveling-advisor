@@ -29,6 +29,11 @@ local Mark = ns.UI.Mark
 --     step's), a "Next:" line its step's. The waypoint and the guide stay as they are. The part
 --     under the mouse brightens, as a line of Blizzard's tracker does. Shift+click on a line that
 --     names an NPC marks it (Mark's cover, out of combat only).
+--   * Ctrl+Right-click (0.9.1) on the block, its lines or a "Next:" line opens the step menu for
+--     that step (UI/Menu.lua, Menu.openStep: skip it, abandon its quest); a plain right-click on
+--     them does nothing (the header's opens the section's menu). Each part knows its step: the
+--     block the task it shows (blockStep), a "Next:" line the step it names (guideNext,
+--     journeyNext, or Section.setNext's).
 
 Section.GAP = 35 -- px between the section and the quest tracker (its background sticks out 30)
 
@@ -56,6 +61,8 @@ local MAP_TIP = L["Click: show on the map."]
 local MAP_MARK_TIP = L["Click: show on the map. Shift+click: mark the NPC."]
 local MAP_COMBAT_TIP = L["Click: show on the map. Shift+click marking is off in combat."]
 local HEADER_TIP = L["Drag to move this section. Right-click opens its menu."]
+-- under the click line of every part (Style.tooltip's `more`)
+local STEP_MENU_TIP = L["Ctrl+Right-click: skip this step or abandon its quest."]
 local FOLD_TIP = L["Folds or unfolds this section."]
 -- The collapse button without the template, { atlas, file }: while open (a click folds), folded
 local COLLAPSE = { "ui-questtrackerbutton-secondary-collapse", "Interface\\Buttons\\UI-MinusButton-Up" }
@@ -64,6 +71,7 @@ local EXPAND = { "ui-questtrackerbutton-secondary-expand", "Interface\\Buttons\\
 local GOLD, LIGHT, GREY = { 1.0, 0.82, 0.0 }, { 0.8, 0.8, 0.8 }, { 0.62, 0.62, 0.62 }
 local DONE = { 0.1, 1, 0.1 }
 local EMPTY = {}
+local TRAVEL = { kind = "travel" } -- a ride's step: nothing to skip or abandon (Menu.openStep)
 local LIT = {} -- a text colour -> its highlight under the mouse (made at build)
 
 local frame -- Section.frame, made at login (build)
@@ -72,7 +80,7 @@ local shownLines = 0
 local fighting = false -- from PLAYER_REGEN_DISABLED (just before the lockdown) to PLAYER_REGEN_ENABLED
 local pending = false -- a refresh is queued
 local headline -- Section.setHeader's text, or nil ("Leveling Advisor")
-local nextLines, nextPlaces -- Section.setNext's lines and their places, or nil (the guide's own)
+local nextLines, nextPlaces, nextSteps -- Section.setNext's lines, places and steps, or nil (the guide's own)
 local fonts, colors = {}, {} -- the look, chosen at build
 local dash = "-" -- a line's dash: QUEST_DASH when the client has it
 
@@ -94,14 +102,11 @@ local hideTip = Style.hideTooltipOf
 ---------------------------------------------------------------------------
 -- The step: what to do, where, and a click that shows it on the map.
 ---------------------------------------------------------------------------
--- Whether the live quest log shows the quest gone (abandoned): not in the log and
--- not flagged completed. False when it cannot tell (no API, or it fails).
+-- Whether the live quest log shows the quest gone (abandoned): not in the log (Adapter.inLog) and
+-- not flagged completed. False when it cannot tell (no API, it fails, a secret value).
 local function abandoned(questID)
-  local Q = C_QuestLog
-  if type(Q) ~= "table" or type(Q.GetLogIndexForQuestID) ~= "function" then return false end
-  local ok, i = pcall(Q.GetLogIndexForQuestID, questID)
-  if not ok or (type(i) == "number" and i > 0) then return false end
-  return call(Q.IsQuestFlaggedCompleted, questID) ~= true
+  if ns.Adapter.inLog(questID) ~= false then return false end
+  return call(C_QuestLog.IsQuestFlaggedCompleted, questID) ~= true
 end
 
 -- The task without the actions the live quest log shows done (Advisor.liveActionDone)
@@ -179,10 +184,17 @@ local function showPlace(p)
   end
 end
 
+local stepMenu -- Ctrl+Right-click: the step menu (defined with the "Next:" lines below)
+
 -- A left click on a part (the block, a line or a "Next:" line) shows its place (part.laSpot, set at
 -- layout). Shift held on a line that names an NPC is a mark click, which Mark's cover takes out of
--- combat; in combat marking is off, so it does nothing (no map either).
+-- combat; in combat marking is off, so it does nothing (no map either). Ctrl+Right-click opens the
+-- step menu; a plain right-click does nothing.
 local function onPartMouseUp(part, button)
+  if button == "RightButton" then
+    if call(IsControlKeyDown) then stepMenu(part) end
+    return
+  end
   if button ~= "LeftButton" or (part.markName and call(IsShiftKeyDown)) then return end
   showPlace(part.laSpot)
 end
@@ -242,9 +254,15 @@ local function rowTip(r, owner)
   method(tip, "Show")
 end
 
--- The row's own tooltip (Style.tooltip): what a click does; a line that names an NPC a click can
--- mark adds that Shift+click marks it, or in combat that marking is off. A line with no place to
--- show says only the Shift+click (Mark.tooltipLine), or nothing.
+-- A part's tooltip (Style.tooltip, left of the section): `text`, what a click does, then what
+-- Ctrl+Right-click does; only the latter without a text (no place to show).
+local function partTip(part, text)
+  Style.tooltip(part, nil, text or STEP_MENU_TIP, Style.TIP_LEFT, text and STEP_MENU_TIP or nil)
+end
+
+-- The row's own tooltip (partTip): what a click does; a line that names an NPC a click can mark
+-- adds that Shift+click marks it, or in combat that marking is off. A line with no place to show
+-- says only the Shift+click (Mark.tooltipLine), or nothing about a click.
 local function lineTip(r)
   local text
   if r.laSpot then
@@ -253,7 +271,7 @@ local function lineTip(r)
   elseif r.markName then
     text = (Mark.tooltipLine(r.markName))
   end
-  Style.tooltip(r, nil, text, Style.TIP_LEFT)
+  partTip(r, text)
 end
 
 local function onRowEnter(r)
@@ -427,10 +445,20 @@ end
 ---------------------------------------------------------------------------
 -- "Next:": the guide's following steps, or what Section.setNext gives.
 ---------------------------------------------------------------------------
-local guideLines, guidePlaces = {}, {} -- the guide's next steps' words and places, reused
+local guideLines, guidePlaces, guideSteps = {}, {}, {} -- the guide's next steps' words, places and steps, reused
 -- the advisor result, plan, plan steps, current leg and name change guideLines were read for
 local readFor = {}
 local namesSeen = 0 -- names that arrived (Names.onChange)
+
+-- A step of "Your route" (Model.yourRoute's) for the step menu: { kind = "step", quests } with the
+-- quests it has something left to do for.
+local function routeStep(s)
+  local ids = {}
+  for _, q in ipairs(s.quests or EMPTY) do
+    if not q.done then ids[#ids + 1] = q.questID end
+  end
+  return { kind = "step", quests = ids }
+end
 
 -- While the guide runs: the steps of its route after its target (NEXT_MAX of them; the lines
 -- show as many as Settings sectionSteps asks, so a change of it reads nothing again) (the plan the route goes on
@@ -440,7 +468,8 @@ local namesSeen = 0 -- names that arrived (Names.onChange)
 -- steps after the current one, each in the task box's words (Model.yourRoute's `line`: a step's
 -- several things to do joined with " + ", else its `words`), else the route's own title. Read once per advisor result, plan, plan steps (the optimizer's full order
 -- replaces them in place: Advisor.onPlan), leg and arrived name; nil while the guide is off or
--- paused (the section then shows another task).
+-- paused (the section then shows another task). Third: each line's step for the step menu (a
+-- leg's TRAVEL, a route step's open quests: routeStep).
 local function guideNext()
   local G, A, Model = ns.UI.Guide, ns.Advisor, ns.UI.Model
   if not (type(G) == "table" and G.enabled() and not G.paused()) then return nil end
@@ -458,26 +487,28 @@ local function guideNext()
       local l = A.leg(plan, leg)
       local t = l and ns.UI.Journey.targetOf(l)
       if t then
-        guideLines[i], guidePlaces[i], leg = t.label, t, leg + 1
+        guideLines[i], guidePlaces[i], guideSteps[i], leg = t.label, t, TRAVEL, leg + 1
       else
         local s = steps[step]
         guideLines[i] = s and (s.line or s.words or s.title) or nil
         guidePlaces[i] = s and s.place or nil
+        guideSteps[i] = s and routeStep(s) or nil
         step = step + 1
       end
     end
   end
-  return guideLines, guidePlaces
+  return guideLines, guidePlaces, guideSteps
 end
 
 -- The "Next:" label and up to Settings sectionSteps dimmed lines, one line each, from y down;
 -- returns the y below them. A line that would end below the screen's bottom (the section's top,
 -- GetTop, with the lines so far; the bottom is 0) is left out, and so are the ones after it: no
 -- other frame moves for it. Each line's click area (frame.nextHits) keeps the line's place and
--- shows with the line when it has one. A route that fails to build costs these lines only.
+-- step, and shows with the line when it has either. A route that fails to build costs these lines
+-- only.
 local function layoutNext(y)
-  local list, places = nextLines, nextPlaces
-  if not list then list, places = ns.Util.safe(guideNext) end
+  local list, places, steps = nextLines, nextPlaces, nextSteps
+  if not list then list, places, steps = ns.Util.safe(guideNext) end
   local label, x = frame.nextLabel, 0
   local top = coord(method(frame, "GetTop"))
   local n = 0
@@ -496,10 +527,12 @@ local function layoutNext(y)
       break
     end
     y = below
-    -- its click area only with a place to show
+    -- its click area only with a place to show (a click) or a step (Ctrl+Right-click)
     local hit = frame.nextHits[i]
     setSpot(hit, type(places) == "table" and places[i] or nil)
-    hit:SetShown(hit.laSpot ~= nil)
+    hit.laStep = type(steps) == "table" and steps[i] or nil
+    partTip(hit, hit.laSpot and MAP_TIP or nil)
+    hit:SetShown(hit.laSpot ~= nil or hit.laStep ~= nil)
     n = i
   end
   if n == 0 then label:Hide() end
@@ -517,7 +550,7 @@ local function layout(model, task)
   local place = placeOf(task)
   local block = frame.block
   setSpot(block, place)
-  Style.tooltip(block, nil, place and MAP_TIP or nil, Style.TIP_LEFT)
+  partTip(block, place and MAP_TIP or nil)
   local y = layoutText(frame.title, tostring(model.title or ""), 0, 0)
   local lines = type(model.lines) == "table" and model.lines or EMPTY
   local left = DASH_W -- the lines' text column: the place line lines up with it
@@ -699,17 +732,19 @@ end
 
 -- The "Next:" lines: a list of strings (the first sectionSteps show, one line each; {} shows none),
 -- or nil for the guide's own next steps. places (optional): each line's place ({ mapID, x, y }),
--- which a click on the line shows on the map; a line without one does nothing.
-function Section.setNext(lines, places)
+-- which a click on the line shows on the map; a line without one does nothing. steps (optional):
+-- each line's step for the step menu (Menu.openStep's); a line without one opens none.
+function Section.setNext(lines, places, steps)
   nextLines = type(lines) == "table" and lines or nil
   nextPlaces = nextLines and type(places) == "table" and places or nil
+  nextSteps = nextLines and type(steps) == "table" and steps or nil
   Section.refresh()
 end
 
 ---------------------------------------------------------------------------
 -- The Turn-in journey: the header counts its steps, "Next:" names the ones after the current.
 ---------------------------------------------------------------------------
-local journeyLines, journeyPlaces = {}, {} -- the journey's next steps' words and places, reused
+local journeyLines, journeyPlaces, journeySteps = {}, {}, {} -- the journey's next steps' words, places, steps
 local journeyShown = false -- the header and "Next:" are the journey's
 
 -- A journey step in the words "Your route" uses (Model.boxWords): a ride's title, a turn-in's
@@ -720,15 +755,24 @@ local function journeyWords(t)
   return ns.UI.Model.boxWords(t.actions, A.last and A.last.state, A.db) or t.label
 end
 
--- The journey's next steps in those words, and their places (Journey.targetOf: a ride's start).
+-- A stop of the journey for the step menu: { kind = "turnin", quests } (the stop's own list, read
+-- when the menu opens: a turn-in takes one out; Journey.skip finds the stop by them), a ride TRAVEL.
+local function journeyStep(s)
+  if s.kind == "turnin" then return { kind = "turnin", quests = s.quests } end
+  return TRAVEL
+end
+
+-- The journey's next steps in those words, their places (Journey.targetOf: a ride's start) and
+-- their steps for the step menu.
 local function journeyNext(J)
   local list = J.steps(2, NEXT_MAX)
   for i = 1, NEXT_MAX do
     local t = list[i] and J.targetOf(list[i])
     journeyLines[i] = t and journeyWords(t) or nil
     journeyPlaces[i] = t or nil
+    journeySteps[i] = t and journeyStep(list[i]) or nil
   end
-  return journeyLines, journeyPlaces
+  return journeyLines, journeyPlaces, journeySteps
 end
 
 -- The journey's header and "Next:" while it runs; the section's own back once it stops.
@@ -737,12 +781,57 @@ local function syncJourney()
   if type(J) == "table" and J.active() then
     journeyShown = true
     Section.setHeader(J.headline())
-    local lines, places = ns.Util.safe(journeyNext, J)
-    Section.setNext(lines or EMPTY, places)
+    local lines, places, steps = ns.Util.safe(journeyNext, J)
+    Section.setNext(lines or EMPTY, places, steps)
   elseif journeyShown then
     journeyShown = false
     Section.setHeader(nil)
     Section.setNext(nil)
+  end
+end
+
+---------------------------------------------------------------------------
+-- The step menu (Ctrl+Right-click, 0.9.1): UI/Menu.lua's Menu.openStep for the part's step.
+---------------------------------------------------------------------------
+-- The quests of a list of actions ({ questID, kind, ... }), each once, in order.
+local function questsOf(actions)
+  local ids, seen = {}, {}
+  for _, a in ipairs(type(actions) == "table" and actions or EMPTY) do
+    local id = type(a) == "table" and a[1]
+    if id and not seen[id] then
+      seen[id] = true
+      ids[#ids + 1] = id
+    end
+  end
+  return ids
+end
+
+-- The block's step: a ride's TRAVEL; the running Turn-in route's current stop when the block shows
+-- it (journeyStep); else the quests of the task the block shows. nil without a task.
+local function blockStep()
+  local task = currentTask()
+  if type(task) ~= "table" then return nil end
+  if task.travel then return TRAVEL end
+  local quests = questsOf(task.actions)
+  local J = ns.UI.Journey
+  local s = journeyShown and type(J) == "table" and J.steps(1, 1)[1] or nil
+  if s and s.kind == "turnin" then
+    for _, id in ipairs(s.quests) do
+      if id == quests[1] then return journeyStep(s) end
+    end
+  end
+  return { kind = "step", quests = quests }
+end
+
+-- A "Next:" line's click area (part.laStep, set at layout) or the block and its lines (blockStep),
+-- titled with the line's or the block's text. Menu.lua loads after this file: looked up when used.
+function stepMenu(part)
+  local M = ns.UI.Menu
+  if type(M) ~= "table" or type(M.openStep) ~= "function" then return end
+  if part.laNext then
+    M.openStep(part, part.laStep, part.laTexts[1]:GetText())
+  else
+    M.openStep(part, ns.Util.safe(blockStep), frame.title:GetText())
   end
 end
 
@@ -887,7 +976,7 @@ local function partScripts(part)
   part:SetScript("OnMouseUp", onPartMouseUp)
   part:SetScript("OnEnter", onPartEnter)
   part:SetScript("OnLeave", onPartLeave)
-  Style.tooltip(part, nil, MAP_TIP, Style.TIP_LEFT)
+  partTip(part, MAP_TIP)
 end
 
 -- Made at login: Blizzard_ObjectiveTracker (its templates and fonts) has loaded by then.
@@ -936,6 +1025,7 @@ local function build()
     hit:SetAllPoints(fs)
     hit:Hide()
     hit.laTexts = { fs }
+    hit.laNext = true -- its step is hit.laStep (layoutNext)
     partScripts(hit)
     tint(hit, fs, colors.dim)
     f.next[i], f.nextHits[i] = fs, hit

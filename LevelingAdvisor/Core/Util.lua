@@ -181,6 +181,13 @@ function Util.fold(s)
   return (string.lower(s):gsub("([\195\208])([\128-\191])", foldPair))
 end
 
+-- Calls fn in `seconds` (C_Timer.After, read when called); returns whether the timer was set
+-- (false without C_Timer or when it errors).
+function Util.after(seconds, fn)
+  local T = type(C_Timer) == "table" and C_Timer or nil
+  return T ~= nil and type(T.After) == "function" and pcall(T.After, seconds, fn)
+end
+
 -- True while the client's combat lockdown is on; false without the API.
 function Util.inCombat()
   return type(InCombatLockdown) == "function" and InCombatLockdown() and true or false
