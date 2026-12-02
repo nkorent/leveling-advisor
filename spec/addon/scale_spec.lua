@@ -28,12 +28,14 @@ describe("size settings", function()
 
   it("are per account, 1 by default, with the owner's ranges and steps", function()
     local ns = setup()
+    local sizes = {} -- the four sizes (Steps shown is a count: see "Steps shown" below)
+    for _, k in ipairs(KEYS) do sizes[k] = ns.Settings.RANGES[k] end
     assert.same({
       pinScale = { min = 0.6, max = 1.6, step = 0.1 },
       fontScale = { min = 0.85, max = 1.25, step = 0.05 },
       windowScale = { min = 0.7, max = 1.5, step = 0.05 },
       compassScale = { min = 0.6, max = 2.0, step = 0.1 },
-    }, ns.Settings.RANGES)
+    }, sizes)
     for _, k in ipairs(KEYS) do
       assert.equal(1, ns.Settings.number(k))
       assert.is_nil(ns.Settings.PER_CHARACTER[k])
@@ -94,16 +96,17 @@ describe("size sliders on the Options page", function()
     end }
   end
 
-  it("four labelled sliders under the marker row, with their ranges and steps, then the about line", function()
+  it("five labelled sliders under the marker row, with their ranges and steps, then the about line", function()
     local ns, env, fake, frame = panel()
     frame:GetScript("OnShow")(frame)
     local list = sliders(fake, frame)
-    assert.equal(4, #list)
+    assert.equal(5, #list) -- the four sizes, then "Steps shown" (below)
     local markerY = select(5, fake.find(function(w)
       return w.kind == "Button" and w.parent == frame and w.normal ~= nil
     end):GetPoint(1))
     local lastY = markerY
     for i, s in ipairs(list) do
+      if i > 4 then break end
       local r = ns.Settings.RANGES[KEYS[i]]
       assert.equal("UISliderTemplateWithLabels", s.template)
       assert.equal(LABELS[i], s.laLabel:GetText())
@@ -117,10 +120,35 @@ describe("size sliders on the Options page", function()
       assert.is_true(y(s.laLabel) < lastY - 20) -- below the previous control
       lastY = y(s)
     end
+    -- 0.9.0 Task 4b: "Steps shown" right after "Compass size": a count, not a percentage
+    local steps = list[5]
+    assert.equal("Steps shown", steps.laLabel:GetText())
+    assert.same({ 1, 10 }, { steps:GetMinMaxValues() })
+    assert.equal(1, steps:GetValueStep())
+    assert.equal(10, steps:GetValue())
+    assert.equal("10", steps.laValue:GetText())
+    assert.equal("1", steps.Low:GetText())
+    assert.equal("10", steps.High:GetText())
+    assert.is_true(y(steps.laLabel) < lastY - 20)
+    lastY = y(steps)
     local about = fake.find(function(w)
       return w.kind == "FontString" and w.parent == frame and w.text == ns.Settings.aboutLine()
     end)
     assert.is_true(y(about) < lastY - 17 - 12) -- below the last slider and its range labels
+    assert.same({}, env.errors)
+  end)
+
+  it("Steps shown saves the whole number, shows it, and has a tooltip", function()
+    local ns, env, fake, frame = panel()
+    frame:GetScript("OnShow")(frame)
+    local s = sliders(fake, frame)[5]
+    fake.slide(s, 6.4)
+    assert.equal(6, ns.db.settings.sectionSteps)
+    assert.equal("6", s.laValue:GetText())
+    ns.Settings.set("sectionSteps", 3) -- changed elsewhere: the slider follows
+    assert.equal(3, s:GetValue())
+    assert.equal("3", s.laValue:GetText())
+    assert.equal("Drag to change how many next steps the section shows.", ns.Settings.tip("sectionSteps"))
     assert.same({}, env.errors)
   end)
 
@@ -176,7 +204,7 @@ describe("size sliders on the Options page", function()
   it("falls back to OptionsSliderTemplate", function()
     local ns, env, fake, frame = panel({ wrap = without("UISliderTemplateWithLabels") })
     local list = sliders(fake, frame)
-    assert.equal(4, #list)
+    assert.equal(5, #list)
     assert.equal("OptionsSliderTemplate", list[1].template)
     fake.slide(list[2], 1.2)
     assert.equal(1.2, ns.Settings.get("fontScale"))

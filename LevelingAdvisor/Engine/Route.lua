@@ -1,9 +1,11 @@
 local _, ns = ...
 
--- Greedy zone route: an ordered list of hub stops (steps). Pure Lua.
--- The result is then improved by RouteImprove unless opts.improve == false; the improver keeps
--- the first Tuning.ROUTE_SHOWN_STEPS steps, each the weighed choice of the next stop (nextHub)
--- from the one before: the steps the book's "Your route" shows.
+-- Zone route: an ordered list of hub stops (steps). Pure Lua.
+-- The greedy builds it: from the player, the weighed choice of the next stop (nextHub), again
+-- and again; a re-plan's kept target (opts.keep, the step the player is doing) is step 1 while it
+-- is ready. RouteImprove then optimizes the whole route for the time to clear the zone (0.9.0
+-- Task 2b), unless opts.improve == false: a kept step 1 stays; without one, from where the player
+-- stands in the zone, step 1 is the optimizer's choice too (0.9.0 Task 2f).
 -- It visits only quests the engine recommends (Candidates.recommendable:
 -- yellow and green quests, plus turn-ins at any colour); chain follow-ups it
 -- adds must fit the player's level too.
@@ -211,8 +213,10 @@ local function routeQuests(db, state, mapID, candidates, opts)
 end
 
 -- All actions of the route, in deterministic order (questID, then kind). An objective
--- action carries its point's objective index (nil when the point names none).
+-- action carries its point's objective index (nil when the point names none). Each action's
+-- weight in the next-stop choice (nextHub) is set here once: Tuning.ROUTE_WEIGHT of its kind.
 local function buildActions(entries)
+  local weights = ns.Tuning.ROUTE_WEIGHT
   local qids = {}
   for id in pairs(entries) do qids[#qids + 1] = id end
   table.sort(qids)
@@ -221,6 +225,7 @@ local function buildActions(entries)
     actions[#actions + 1] = {
       questID = e.quest.id, kind = kind, mapID = p.mapID, x = p.x, y = p.y,
       entry = e, objectiveIndex = kind == "objective" and indexOf(p) or nil,
+      weight = weights[kind] or 0,
     }
   end
   for _, id in ipairs(qids) do
@@ -305,16 +310,18 @@ local function isKept(a, keep)
 end
 
 -- The ready hub with the best value for the way from pos, or nil when no hub is ready. A hub
--- scores the weights of its actions that are ready now (Tuning.ROUTE_WEIGHT) over its distance
--- in yards plus Tuning.ROUTE_NEAR_YD: objectives clustered a little farther away go before a
--- lone one close by. A tie goes to the nearer hub, then to the first. With `keep` (the current
--- target) the hub where it is ready stays the choice unless the best scores
--- Tuning.ROUTE_SWITCH_GAIN times more, so one kill elsewhere does not switch the target. Drops
--- from `live` (in place) the hubs whose actions are all done: they can never be ready again.
+-- scores the weights of its actions that are ready now (each action's weight, buildActions:
+-- Tuning.ROUTE_WEIGHT of its kind) over its distance in yards plus
+-- Tuning.ROUTE_NEAR_YD: objectives clustered a little farther away go before a lone one close
+-- by. A tie goes to the nearer hub, then to the first. With `keep` (the current target) the hub
+-- where it is ready is the choice, whatever the others score (0.9.0 Task 2f: never leave the
+-- quest the player is doing; the nearest such hub for an objective with points at several), and
+-- the second result is true. Drops from `live` (in place) the hubs whose actions are all done:
+-- they can never be ready again.
 local function nextHub(db, live, prog, pos, keep)
-  local weights, near = ns.Tuning.ROUTE_WEIGHT, ns.Tuning.ROUTE_NEAR_YD
+  local near = ns.Tuning.ROUTE_NEAR_YD
   local target, targetScore, targetD
-  local kept, keptScore
+  local kept, keptD
   local posMap, posX, posY = pos[1], pos[2], pos[3]
   local posW, posH = ns.Geo.zoneYards(db, posMap)
   local count = 0
@@ -328,7 +335,7 @@ local function nextHub(db, live, prog, pos, keep)
         open = true
         if ready(prog, a) then
           hasReady = true
-          w = w + (weights[a.kind] or 0)
+          w = w + a.weight
           if keep and isKept(a, keep) then holds = true end
         end
       end
@@ -349,13 +356,13 @@ local function nextHub(db, live, prog, pos, keep)
         if not target or score > targetScore or (score == targetScore and d < targetD) then
           target, targetScore, targetD = hub, score, d
         end
-        if holds then kept, keptScore = hub, score end
+        if holds and (not kept or d < keptD) then kept, keptD = hub, d end
       end
     end
   end
   for i = #live, count + 1, -1 do live[i] = nil end
-  if kept and targetScore < keptScore * ns.Tuning.ROUTE_SWITCH_GAIN then return kept end
-  return target
+  if kept then return kept, true end
+  return target, false
 end
 
 -- The step at a hub: every action there that is ready, again until none is (a pickup can
@@ -400,23 +407,25 @@ function Route.forZone(db, state, mapID, candidates, opts)
   local pos, start = chooseStart(state, mapID, hubs)
   local steps, live = {}, {}
   for i, hub in ipairs(hubs) do live[i] = hub end
-  -- opts.keep (a re-plan's current target) only weighs on the first stop
-  local keep = opts.keep
-  while true do
-    local target = nextHub(db, live, prog, pos, keep)
-    keep = nil
-    if not target then break end
+  -- opts.keep (a re-plan's current target) is the first stop while it is ready (`kept`)
+  local target, kept = nextHub(db, live, prog, pos, opts.keep)
+  while target do
     steps[#steps + 1] = performHub(state, prog, target)
     pos = { target.mapID, target.x, target.y }
+    target = nextHub(db, live, prog, pos)
   end
   if opts.improve == false then return steps end
-  -- Dependency data the greedy used, so the improver's rule matches it.
-  local deps = {}
+  -- Dependency data the greedy used, so the improver's rule matches it, and each quest's
+  -- turn-in XP, for the steps' xp after the improver regroups actions.
+  local deps, xpOf = {}, {}
   for id, e in pairs(entries) do
     if e.deps then deps[id] = { all = e.deps.all or {}, any = e.deps.any or {} } end
+    xpOf[id] = ns.XP.estimate(e.quest, state.level, state.recordedXP) or 0
   end
-  -- the steps the book shows keep the greedy's weighed order
-  local better = ns.RouteImprove.improve(db, steps, start,
-    { clock = opts.clock, deps = deps, fixed = ns.Tuning.ROUTE_SHOWN_STEPS })
-  return better
+  -- Step 1 is the optimizer's too (fixed 0) unless it is the kept target, or the route starts
+  -- away from the zone (no start: the legs there lead to the greedy's step 1, Core/Plan.lua)
+  local improveOpts = { clock = opts.clock, deps = deps, xpOf = xpOf, fixed = (kept or not start) and 1 or 0 }
+  -- opts.sliced (in game): the greedy route now, and the job that optimizes it in slices
+  if opts.sliced then return steps, ns.RouteImprove.job(db, steps, start, improveOpts, true) end
+  return (ns.RouteImprove.improve(db, steps, start, improveOpts))
 end

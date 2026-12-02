@@ -26,10 +26,11 @@ local function index(db)
   if c then return c end
   c = { ids = {}, names = {}, client = {} }
   for _, id in ipairs(method(db, "questIDs") or {}) do
-    local q = method(db, "quest", id)
-    if type(q) == "table" and type(q.name) == "string" then
+    -- the name straight from the record: no quest is decoded to build the index
+    local name = method(db, "questName", id)
+    if type(name) == "string" then
       c.ids[#c.ids + 1] = id
-      c.names[#c.ids] = fold(q.name)
+      c.names[#c.ids] = fold(name)
     end
   end
   cache[db] = c
@@ -60,8 +61,18 @@ local function clientTitles(idx)
   end
 end
 
+-- A match's status group, for the order. Completed, ignored and a quest its raw record rules
+-- out (Eligibility.mayPass: faction, race, class, a prerequisite not done) are grouped as
+-- QuestInfo.availability would, without decoding the quest; only the rest is decoded.
+local function groupOf(db, id, state)
+  local E, G = ns.Eligibility, QuestInfo.STATUS_GROUP
+  if state.completed and state.completed[id] then return G.done end
+  if not E.logState(state, id) and not E.mayPass(db, id, state) then return G.unavailable end
+  return G[QuestInfo.availability(db, method(db, "quest", id), state)] or 3
+end
+
 -- -> rows (at most `limit` QuestInfo rows), total matches, hint.
--- Status is computed for every match (the sort needs the group); rows are
+-- The group of every match is computed (the sort needs it: groupOf); rows are
 -- built only for the shown ones. A match by either name counts; the order uses the
 -- name shown (the client's title when it has one).
 function Search.find(db, query, state, limit)
@@ -81,14 +92,12 @@ function Search.find(db, query, state, limit)
     local client = titleOf and titleOf(i, id)
     local byClient = client and string.find(client, q, 1, true)
     if byName or byClient or id == exactID then
-      local quest = method(db, "quest", id)
-      local status = QuestInfo.availability(db, quest, state)
       matches[#matches + 1] = {
         id = id, name = client or name,
         exact = id == exactID and 0 or 1,
         prefix = (byName == 1 or byClient == 1) and 0 or 1,
-        group = QuestInfo.STATUS_GROUP[status] or 3,
-        dist = math.abs((tonumber(quest.level) or 0) - level),
+        group = groupOf(db, id, state),
+        dist = math.abs((tonumber(db:questLevel(id)) or 0) - level),
       }
     end
   end

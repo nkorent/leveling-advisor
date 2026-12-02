@@ -8,10 +8,28 @@ describe("Tuning invariants", function()
   it("holds the values the engine relies on", function()
     -- the improver ends because every move must gain at least this much
     assert.is_true(T.ROUTE_IMPROVE_MIN_GAIN_YD > 0)
-    assert.is_true(T.ROUTE_IMPROVE_MAX_PASSES >= 1)
     assert.is_true(T.ROUTE_IMPROVE_MAX_EVALUATED > 0)
+    -- the zone route optimizer (0.9.0 Task 2b): its cost model, its in-game slices within its
+    -- whole time, and a search that ends (kicks in a row without a gain)
+    assert.is_true(T.ROUTE_ACTION_S > 0)
+    assert.is_true(T.ROUTE_IMPROVE_SLICE_MS > 0 and T.ROUTE_IMPROVE_SLICE_MS <= T.ROUTE_IMPROVE_MAX_MS)
+    assert.is_true(T.ROUTE_IMPROVE_MAX_KICKS >= 0)
+    assert.is_true(T.ROUTE_IMPROVE_KICK_MOVES >= 1 and T.ROUTE_IMPROVE_KICK_TRIES >= T.ROUTE_IMPROVE_KICK_MOVES)
+    assert.is_true(T.ROUTE_IMPROVE_SEED > 0 and T.ROUTE_IMPROVE_SEED < 2147483647)
+    assert.is_true(T.ROUTE_IMPROVE_STAGE_STEPS >= 1)
     assert.is_true(T.HUB_RADIUS_YD > 0)
     assert.is_true(T.RIGHT_HERE_YD > 0)
+    -- green before grey (0.9.0): an urgency only raises a zone's value; 0 is off
+    assert.is_true(type(T.ZONE_GREEN_URGENCY) == "number" and T.ZONE_GREEN_URGENCY >= 0)
+    -- off the route (0.9.0 Task 2c): wider than a hub's spread, so working a step around its
+    -- point never counts, and at least one result
+    assert.is_true(T.ROUTE_OFF_YD >= 2 * T.HUB_RADIUS_YD)
+    assert.is_true(T.ROUTE_OFF_RESULTS >= 1)
+    -- off the legs' way (0.9.0 Task 3): a share of the way's length, a walk somewhat longer than
+    -- straight still on it
+    assert.is_true(T.ROUTE_LEG_OFF_SHARE > 0 and T.ROUTE_LEG_OFF_SHARE < 1)
+    -- a ride is boarded nearer its dock than a landing counts (0.9.0 Task 3)
+    assert.is_true(T.JOURNEY.BOARD_YDS > 0 and T.JOURNEY.BOARD_YDS <= T.JOURNEY.ARRIVE_YDS)
   end)
 
   it("holds the journey numbers the planner relies on (0.7.0 Task 4)", function()
@@ -35,8 +53,9 @@ describe("Tuning invariants", function()
     assert.is_true(J.SWIM_YDS < J.WALK_YDS)
   end)
 
-  it("shows 8 route steps on the main page, kept in the greedy's order (0.6.1 Task 14)", function()
-    -- the owner's ruling, not a tuned number
+  it("shows 8 route steps on the main page (0.6.1 Task 14)", function()
+    -- the owner's ruling, not a tuned number; since 0.9.0 Task 2b the whole route is optimized,
+    -- these steps too (step 1 when no re-plan keeps it, 0.9.0 Task 2f)
     assert.equals(8, T.ROUTE_SHOWN_STEPS)
   end)
 end)

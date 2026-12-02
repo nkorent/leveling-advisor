@@ -12,17 +12,19 @@
 --   busiestZone(db) -> the zone with the most quests (the first in zoneIDs order on a tie).
 --   exists(path), DATA_FILES, haveData(), loadData(ns) -> the generated Data/ guard of the real-data
 --               specs: the file list, whether every file is present, and loading them into ns.
+--   seconds(ns, db, steps, start, opts) -> the seconds to play steps in the route cost model.
 --   rng(seed)  -> a seeded generator: each call gives the next number in [0, 1).
 -- Record shapes: steps have `actions` = list of {questID, kind}; sections have
 -- `key` and `rows` (each with `questID`); dungeons have `pickups` (questID).
 local ADDON = "LevelingAdvisor"
 local DIR = ADDON
+local chunkOf = require("spec.helpers.chunk")
 
 local FILES = {
   "Core/Locale.lua", "Core/DB.lua", "Engine/Tuning.lua", "Engine/Difficulty.lua", "Engine/XP.lua",
   "Engine/Geo.lua", "Engine/Eligibility.lua", "Engine/Unlock.lua", "Engine/Hubs.lua",
-  "Engine/Travel.lua", "Engine/Journey.lua", "Engine/Candidates.lua", "Engine/ZoneScore.lua",
-  "Engine/Sections.lua", "Engine/Dungeons.lua", "Engine/Route.lua",
+  "Engine/Travel.lua", "Engine/Journey.lua", "Engine/JourneyOrder.lua", "Engine/Candidates.lua",
+  "Engine/ZoneScore.lua", "Engine/Sections.lua", "Engine/Dungeons.lua", "Engine/Route.lua",
   "Engine/RouteImprove.lua", "Engine/Engine.lua",
 }
 
@@ -37,6 +39,17 @@ local M = {}
 M.exists = exists
 M.DATA_FILES = { "Meta", "Zones", "NPCs", "Dungeons", "Quests" }
 
+-- The seconds to play steps from start (nil: from the first step) in the route cost model
+-- (RouteImprove.legSeconds and actionSeconds): what the specs compare routes by.
+function M.seconds(ns, db, steps, start, opts)
+  local total, prev, per = 0, start, ns.RouteImprove.actionSeconds(opts)
+  for _, s in ipairs(steps) do
+    total = total + ns.RouteImprove.legSeconds(db, prev, s, opts) + per * #(s.actions or {})
+    prev = s
+  end
+  return total
+end
+
 function M.haveData()
   for _, f in ipairs(M.DATA_FILES) do
     if not exists(DIR .. "/Data/" .. f .. ".lua") then return false end
@@ -47,7 +60,7 @@ end
 -- Run every generated Data file into ns, the way the client loads the TOC.
 function M.loadData(ns)
   for _, f in ipairs(M.DATA_FILES) do
-    assert(loadfile(DIR .. "/Data/" .. f .. ".lua"))(ADDON, ns)
+    chunkOf(DIR .. "/Data/" .. f .. ".lua")(ADDON, ns)
   end
   return ns
 end
@@ -56,14 +69,14 @@ function M.load()
   local ns = {}
   for _, f in ipairs(FILES) do
     local path = DIR .. "/" .. f
-    if exists(path) then assert(loadfile(path))(ADDON, ns) end
+    if exists(path) then chunkOf(path)(ADDON, ns) end
   end
   return ns
 end
 
 function M.data()
   local ns = {}
-  assert(loadfile("spec/fixtures/data_small.lua"))(ADDON, ns)
+  chunkOf("spec/fixtures/data_small.lua")(ADDON, ns)
   return ns.Data
 end
 

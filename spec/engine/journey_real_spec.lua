@@ -116,20 +116,18 @@ local FACTION = { Alliance = 1, Horde = 2 }
     return out
   end
 
-  it("plans each in under 50 ms (best of 5), with every flight point known and the Hearthstone", function()
+  it("plans each within a fixed number of moves, with every flight point known and the Hearthstone", function()
     for _, c in ipairs(cases) do
-      local opts = { speed = 7, hearth = c.hearth, flights = allFlights(c.state.faction) }
+      local opts = { speed = 7, hearth = c.hearth, flights = allFlights(c.state.faction), sliceMoves = 1000 }
       assert.is_true(#opts.flights >= 25, c.name)
-      local plan = ns.Journey.plan(db, c.state, opts)
+      local plan = ns.Journey.plan(db, c.state, opts, true)
       check(c, plan)
-      local best = math.huge
-      for _ = 1, 5 do
-        local t0 = os.clock()
-        ns.Journey.plan(db, c.state, opts)
-        local dt = os.clock() - t0
-        if dt < best then best = dt end
-      end
-      assert.is_true(best < 0.05, string.format("%s: %.1f ms", c.name, best * 1000))
+      local job = plan.job
+      while not job.run() do end
+      -- The work, not the clock: the order search evaluates about 2,000 moves here (a few
+      -- milliseconds), and no slice runs past its moves, so no frame is held up for long.
+      assert.is_true(job.stats.evaluated <= 20000, ("%s: %d moves"):format(c.name, job.stats.evaluated))
+      assert.is_true(job.stats.largestSlice <= opts.sliceMoves, c.name)
     end
   end)
 

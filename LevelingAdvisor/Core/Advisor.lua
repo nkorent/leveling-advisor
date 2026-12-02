@@ -26,6 +26,7 @@ function Advisor.isShown() return windowShown end
 -- UI/Window.lua calls this when the book opens or closes.
 function Advisor.setWindowShown(shown)
   windowShown = shown and true or false
+  if windowShown and ns.Plan then ns.Util.safe(ns.Plan.follow) end -- the book shows the route
   if windowShown and Advisor.scheduler then Advisor.scheduler:onShow() end
 end
 
@@ -38,59 +39,49 @@ end
 
 local function computeAllowed() return windowShown or mapShown end
 
--- One frozen route plan per zone, shared by the zone page and the map pins.
-local plans = {}
-local progressPending = false -- the next result re-plans the top zone (Advisor.progressed)
-local progressKeep -- the target that re-plan keeps when it may (Route.forZone's opts.keep)
+local progressPending = false -- the next result has seen the progress asked (Advisor.progressed)
 
 -- The guide saw progress (UI/Guide.lua, at most once per Guide.PROGRESS_ASK_S, while the guide
--- runs or the book is open: the book's "Your route" reads the same plan), or was
--- resumed: the next result marks the top zone's plan for a re-plan, which builds it from the
--- player's current position with the remaining actions only. keep (optional):
--- the guide's current target { questID, kind, objectiveIndex }, kept as the first stop while
--- it is ready unless another stop is Tuning.ROUTE_SWITCH_GAIN times better.
-function Advisor.progressed(keep)
+-- runs or the book is open: the book's "Your route" reads the same plan), or was resumed: the
+-- next result is marked as having seen it (last.progressed, the guide's baseline of the log).
+-- Progress re-plans nothing by itself (0.9.0 Task 2c): the plan marks its actions done in place,
+-- and Advisor.plan makes it again only on its own triggers.
+function Advisor.progressed()
   progressPending = true
-  progressKeep = type(keep) == "table" and keep or nil
 end
 
--- Marks the top zone's plan to be rebuilt; the mark holds until it is (in combat the plan
--- cannot be routed and stays as it is).
-local function replanTop(last, keep)
-  local zones = type(last.rec) == "table" and last.rec.zones
-  local top = type(zones) == "table" and zones[1]
-  local plan = type(top) == "table" and plans[top.mapID]
-  if plan then
-    plan.moved, plan.stale, plan.checked, plan.keep = true, true, last, keep
-  end
-end
-
-function Advisor.compute()
+function Advisor.compute(route)
   if not Advisor.db then return nil, "no-data" end
   Advisor.computes = (Advisor.computes or 0) + 1
   local api = Advisor.api or ns.Adapter.realApi()
   local t0 = now()
   local state = ns.Adapter.snapshot(api, ns.db, ns.chardb, Advisor.db)
+  local Plan = ns.Plan
+  if type(state) == "table" and Plan then state.travelTo = Plan.travelTo() end
   local rec = ns.Engine.compute(Advisor.db, state)
   local t1 = now()
   Advisor.last = { state = state, rec = rec, ms = (t0 and t1) and (t1 - t0) or nil }
   if progressPending then
     -- marked on the result (last.progressed): it has seen every progress asked about before it
     progressPending, Advisor.last.progressed = false, true
-    replanTop(Advisor.last, progressKeep)
-    progressKeep = nil
   end
+  -- the route across zones (Core/PlanRoute.lua) goes on with each result while it is followed
+  -- (Plan.followed), or for `route` (the /advisor chat summary); its trip's zone is pinned in the
+  -- next result (state.travelTo above)
+  if Plan and (route == true or Plan.followed()) then ns.Util.safe(Plan.onResult, Advisor.last) end
   for i = 1, #listeners do ns.Util.safe(listeners[i], rec, Advisor.last) end
   return rec
 end
 
--- keep (optional): the target to keep as the first stop (Advisor.progressed).
+-- keep (optional): the target to keep as the first stop (a re-plan's, Advisor.plan). With the
+-- scheduler (Advisor.init) the route comes as the greedy steps and the job that optimizes them in
+-- slices (Engine.route's sliced), else optimized at once.
 function Advisor.route(mapID, keep)
   if inCombat() then return nil end
   local last = Advisor.last
   if not (Advisor.db and last) then return nil end
   local clock = type(debugprofilestop) == "function" and debugprofilestop or nil
-  return ns.Engine.route(Advisor.db, last.state, mapID, last.rec, clock, keep)
+  return ns.Engine.route(Advisor.db, last.state, mapID, last.rec, clock, keep, Advisor.scheduler ~= nil)
 end
 
 -- Whether one route action is already done in `state` (pure; nil-safe). An objective
@@ -126,7 +117,7 @@ function Advisor.liveActionDone(questID, kind, objectiveIndex)
   if objectiveIndex == nil then return false end
   local q = ns.Util.method(Advisor.db, "quest", questID)
   local progress = type(q) == "table"
-    and ns.Adapter.objectiveProgress(q.objectives, call(Q.GetQuestObjectives, questID), objectiveIndex)
+    and ns.Adapter.objectiveProgress(q.objectives, ns.Adapter.liveObjectives(questID), objectiveIndex)
   local o = progress and progress[objectiveIndex]
   return type(o) == "table" and o.finished == true
 end
@@ -152,97 +143,35 @@ end
 -- completed, and ruled out for good since the plan was made (an exclusive
 -- branch taken, a blocker completed, a breadcrumb's target picked up,
 -- ignored, ...). A chain step waiting for its prerequisite is not dropped,
--- unless that prerequisite is dropped itself.
-local function dropped(db, questID, state, depth)
+-- unless that prerequisite is dropped itself. `gone` (optional): a set of
+-- quest IDs that count as dropped (a plan's quests not turned in after all:
+-- Core/PlanRules.lua's lostActions).
+local function dropped(db, questID, state, depth, gone)
   if depth > 8 then return false end
   local completed, log = state.completed, state.log
   if (type(completed) == "table" and completed[questID]) or (type(log) == "table" and log[questID]) then
     return false
   end
+  if gone and gone[questID] then return true end
   local result, reason, q = check(db, questID, state)
   if result == nil and reason == nil then return false end -- unknown: not ours to drop
   if result == "eligible" or result == "soon" then return false end
   if reason ~= "prereq" then return true end
   local prereq = q.prereq or {}
   for _, p in ipairs(prereq.all or {}) do
-    if dropped(db, p, state, depth + 1) then return true end
+    if dropped(db, p, state, depth + 1, gone) then return true end
   end
   local any = prereq.any or {}
   if #any == 0 then return false end
   for _, p in ipairs(any) do
-    if not dropped(db, p, state, depth + 1) then return false end
+    if not dropped(db, p, state, depth + 1, gone) then return false end
   end
   return true
 end
 
-function Advisor.questDropped(db, questID, state)
+function Advisor.questDropped(db, questID, state, gone)
   if type(state) ~= "table" then return false end
-  return dropped(db, questID, state, 0)
-end
-
--- Worked out once per result (its state and record do not change), kept on the result.
-local function planKey(last)
-  if last.planKey then return last.planKey end
-  local state, rec = last.state or {}, last.rec or {}
-  local settings = state.settings or {}
-  -- the ignored set itself: ignoring one quest and unignoring another changes the plan
-  local ignored = {}
-  for id, on in pairs(type(state.ignored) == "table" and state.ignored or {}) do
-    if on then ignored[#ignored + 1] = tostring(id) end
-  end
-  table.sort(ignored)
-  last.planKey = table.concat({ tostring(state.level), tostring(settings.elite), tostring(settings.dungeons),
-    table.concat(ignored, ","), rec.dungeon and rec.dungeon.key or "-" }, "|")
-  return last.planKey
-end
-
--- open: some action is neither done nor dropped. dropped: some open-looking
--- action belongs to a quest ruled out since the plan was made.
-local function scan(plan, state, db)
-  local open, anyDropped = false, false
-  for _, step in ipairs(plan.steps) do
-    for _, a in ipairs(step.actions or {}) do
-      if not Advisor.actionDone(a[1], a[2], state, a[3]) then
-        if Advisor.questDropped(db, a[1], state) then anyDropped = true else open = true end
-      end
-    end
-  end
-  return open, anyDropped
-end
-
--- plan = { mapID, steps, key }. Kept while the key matches, some step is
--- open, no planned quest was ruled out and no progress-driven result marked it
--- (`moved`, replanTop); replanned otherwise. In combat (or without a route) the
--- stale plan stays.
-function Advisor.plan(mapID)
-  local last = Advisor.last
-  if not last then return nil end
-  local plan = plans[mapID]
-  if plan and plan.key == planKey(last) then
-    -- checked once per advisor result; a stale plan is rebuilt once per
-    -- result too, not on every call
-    if plan.checked ~= last then
-      local open, anyDropped = scan(plan, last.state, Advisor.db)
-      plan.stale = plan.moved or anyDropped or (#plan.steps > 0 and not open)
-      plan.checked = last
-    end
-    if not plan.stale or plan.last == last then return plan end
-  end
-  local steps = Advisor.route(mapID, plan and plan.moved and plan.keep or nil)
-  if steps == nil then return plan end
-  plan = { mapID = mapID, steps = steps, key = planKey(last), last = last }
-  plan.checked = last
-  plan.stale = false
-  plans[mapID] = plan
-  return plan
-end
-
--- The zone's frozen plan for the current result when one was made already, else nil.
--- Never plans: for readers that must not compute (the quest giver ribbon).
-function Advisor.cachedPlan(mapID)
-  local last, plan = Advisor.last, plans[mapID]
-  if not (last and plan) or plan.key ~= planKey(last) then return nil end
-  return plan
+  return dropped(db, questID, state, 0, gone)
 end
 
 -- deps (optional, for tests): api, after, inCombat

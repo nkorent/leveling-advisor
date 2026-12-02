@@ -218,6 +218,121 @@ describe("Candidates and ZoneScore", function()
       assert.equals(z[1].score, z[2].score)
       assert.same({ 1500, 1501 }, mapIDs(z))
     end)
+
+    -- 0.9.0 (green before grey): a zone's value counts what its quests would lose if left for
+    -- later. expiring: the sum of each counted quest's XP x XP.loss, the share it loses at the
+    -- player's next level; the score adds it at Tuning.ZONE_GREEN_URGENCY. S18 is level 18: a
+    -- level-13 quest (5 below) loses 0.2 of its XP at 19, a level-11 one (7 below) 0.2 too, a
+    -- level-16 one nothing.
+    describe("the expiring value (green before grey)", function()
+      it("is the XP the zone's quests lose at the next level", function()
+        local z = ZoneScore.rank(db, S18, {
+          cand(1, 1439, 10, 10, 1000, { level = 13, xp = 1000 }),
+          cand(2, 1439, 50, 50, 1200, { level = 11, xp = 2000 }),
+          cand(3, 1439, 90, 90, 1500, { level = 16, xp = 1500 }),
+        })
+        assert.near(600, z[1].expiring, 1e-6)  -- 1000 x 0.2 + 2000 x 0.2
+      end)
+
+      it("adds ZONE_GREEN_URGENCY x the expiring value to the score", function()
+        local Z = ns.Tuning.ZONE_GREEN_URGENCY
+        assert.is_true(Z > 0)
+        assert.near(1000 + Z * 200, homeScore({ cand(1, 1439, 10, 10, 1000, { level = 13, xp = 1000 }) }), 1e-6)
+        -- a yellow quest loses nothing: its score is its XP alone
+        assert.near(1000, homeScore({ cand(1, 1439, 10, 10, 1000, { level = 18, xp = 1000 }) }), 1e-6)
+      end)
+
+      it("ranks a zone of expiring greens above an equal zone without them", function()
+        -- equal XP and travel; without the expiring value 1500 would go first (ascending map ID)
+        local d = zoneDb({ 1500, 1501 })
+        local z = ZoneScore.rank(d, S18, {
+          cand(1, 1500, 50, 50, 1000, { level = 18, xp = 1000 }),
+          cand(2, 1501, 50, 50, 1000, { level = 13, xp = 1000 }),
+        })
+        assert.same({ 1501, 1500 }, mapIDs(z))
+        assert.near(z[2].score + ns.Tuning.ZONE_GREEN_URGENCY * 200, z[1].score, 1e-6)
+      end)
+
+      -- While the player's zone is pinned it is done first: the others are reached levels later,
+      -- when what they lose at the next level now no longer applies (the evaluation: weighing it
+      -- then picked a worse next zone)
+      it("does not reorder the other zones while the player's zone is pinned", function()
+        local d = zoneDb({ 1500, 1501 })
+        local z = ZoneScore.rank(d, S18, {
+          cand(1, 1439, 10, 10, 100), cand(2, 1439, 90, 90, 100),
+          cand(3, 1500, 50, 50, 1000, { level = 18, xp = 1000 }),
+          cand(4, 1501, 50, 50, 1000, { level = 13, xp = 1000 }),
+        })
+        assert.same({ 1439, 1500, 1501 }, mapIDs(z))
+        assert.equals(z[2].score, z[3].score)
+        assert.near(200, z[3].expiring, 1e-6)
+        -- with one quest here nothing is pinned, and the expiring zone goes before the other
+        z = ZoneScore.rank(d, S18, {
+          cand(1, 1439, 10, 10, 100),
+          cand(3, 1500, 50, 50, 1000, { level = 18, xp = 1000 }),
+          cand(4, 1501, 50, 50, 1000, { level = 13, xp = 1000 }),
+        })
+        local order = table.concat(mapIDs(z), ",")
+        assert.is_truthy(order:find("1501,.*1500"), order)
+      end)
+
+      it("keeps the player's zone pinned first (the evaluation: leaving it does not pay)", function()
+        local z = ZoneScore.rank(db, S18, {
+          cand(1, 1439, 10, 10, 100, { level = 18, xp = 100 }), cand(2, 1439, 90, 90, 100, { level = 18, xp = 100 }),
+          cand(3, 1440, 50, 50, 5000, { level = 13, xp = 5000 }),
+        })
+        assert.same({ 1439, 1440 }, mapIDs(z))
+        assert.equals(0, z[1].expiring)
+        assert.near(1000, z[2].expiring, 1e-6)
+      end)
+
+      it("keeps the reasons' wording", function()
+        local z = ZoneScore.rank(db, S18, {
+          cand(1, 1439, 10, 10, 100), cand(2, 1439, 90, 90, 100),
+          cand(3, 1440, 50, 50, 5000, { level = 13, xp = 5000 }),
+        })
+        assert.equals("You are here — finish before you leave", z[1].reason)
+        assert.equals("Next zone — walk south", z[2].reason)
+      end)
+    end)
+
+    -- 0.9.0 Task 3: while the guide leads the player to a zone (state.travelTo, set by the advisor
+    -- while its legs are followed), that zone holds the pin in place of the player's own: a zone
+    -- the trip passes through does not take it over.
+    describe("the zone the player travels to (state.travelTo)", function()
+      local here = { cand(1, 1439, 10, 10, 5000), cand(2, 1439, 90, 90, 5000) }
+
+      it("is pinned first in place of the player's zone, and the player's zone is no 'finish here'", function()
+        local d = zoneDb({ 1500 })
+        local list = { here[1], here[2], cand(3, 1500, 50, 50, 100), cand(4, 1440, 50, 50, 2000) }
+        assert.same({ 1439, 1440, 1500 }, mapIDs(ZoneScore.rank(d, S18, list)))
+        local z = ZoneScore.rank(d, with(S18, { travelTo = 1500 }), list)
+        assert.same({ 1500, 1439, 1440 }, mapIDs(z))
+        assert.is_true(z[2].isHere)
+        assert.are_not.equal("You are here — finish before you leave", z[2].reason)
+        -- the destination itself, with one quest, is pinned all the same
+        assert.equals(1, z[1].questCount)
+      end)
+
+      it("weighs no expiring value while it is pinned, as for the player's zone", function()
+        local d = zoneDb({ 1500, 1501 })
+        local z = ZoneScore.rank(d, with(S18, { travelTo = 1440 }), {
+          cand(1, 1440, 50, 50, 10),
+          cand(3, 1500, 50, 50, 1000, { level = 18, xp = 1000 }),
+          cand(4, 1501, 50, 50, 1000, { level = 13, xp = 1000 }),
+        })
+        assert.same({ 1440, 1500, 1501 }, mapIDs(z))
+        assert.equals(z[2].score, z[3].score)
+      end)
+
+      it("leaves the player's pin as it is when the zone has nothing to rank, or is the player's own", function()
+        local list = { here[1], here[2], cand(4, 1440, 50, 50, 9000) }
+        assert.same({ 1439, 1440 }, mapIDs(ZoneScore.rank(db, with(S18, { travelTo = 1432 }), list)))
+        local z = ZoneScore.rank(db, with(S18, { travelTo = 1439 }), list)
+        assert.same({ 1439, 1440 }, mapIDs(z))
+        assert.equals("You are here — finish before you leave", z[1].reason)
+      end)
+    end)
   end)
 end)
 

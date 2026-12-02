@@ -85,8 +85,9 @@ end
     assert.equals(0, code, out)
     assert.is_nil(out:find("engine-smoke:", 1, true), out)
     local r = parse(out)
-    -- the TOC lists the five Data files and Core/DB.lua plus the Engine files
-    assert.same({ data = 5, engine = 17 }, r.files)
+    -- the TOC lists the five Data files and Core/DB.lua plus the Engine files (0.9.0 Task 2d:
+    -- Engine/JourneyOrder.lua, the 18th)
+    assert.same({ data = 5, engine = 18 }, r.files)
     -- the report counts what the Data files hold
     local D = ns.Data
     assert.same({ quests = count(D.quests), npcs = count(D.npcs), zones = count(D.zones),

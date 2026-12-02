@@ -34,6 +34,7 @@ when you edit a string.
 | Objectives | Objectifs | `OBJECTIVES_TRACKER_LABEL`, `TRACKER_HEADER_OBJECTIVE` |
 | Objective tracker | Suivi des objectifs | `HUD_EDIT_MODE_OBJECTIVE_TRACKER_LABEL` |
 | Waypoint | Point de passage | `OPTION_TOOLTIP_SHOW_IN_GAME_NAVIGATION` |
+| Flight master | Maître de vol | `MINIMAP_TRACKING_FLIGHTMASTER` |
 | Map pin | Repère cartographique | `MAP_PIN` |
 | Map | Carte | `WORLD_MAP`, `BRAWL_TOOLTIP_MAP` |
 | World Map | Carte du monde | `WORLDMAP_BUTTON` |

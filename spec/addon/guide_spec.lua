@@ -96,6 +96,50 @@ describe("Guide", function()
     end)
   end)
 
+  -- the target reads one route model per result, plan and arrived name, not one per ask
+  describe("the route model", function()
+    local builds
+    local function countBuilds()
+      builds = 0
+      local route = ns.UI.Model.route
+      ns.UI.Model.route = function(...)
+        builds = builds + 1
+        return route(...)
+      end
+    end
+
+    it("is not built again for the asks of an update with nothing changed", function()
+      load()
+      countBuilds()
+      local t = Guide.target()
+      assert.same(t, Guide.target())
+      Guide.describe()
+      Guide.debugLine()
+      assert.equal(0, builds)
+    end)
+
+    it("is built once for a new result", function()
+      load()
+      countBuilds()
+      fake.setState(took4763())
+      assert.equal(40, Guide.target().x)
+      Guide.describe()
+      assert.equal(1, builds)
+    end)
+
+    it("is built again when a name arrives: the target carries it", function()
+      load({ globals = { GetLocale = function() return "deDE" end } })
+      fake.useQuestTitles()
+      fake.useClock()
+      fake.flush() -- the plan's full order arrives
+      assert.equal("The Blackwood Corrupted", Guide.target().label)
+      fake.questTitles[4763] = "Der verdorbene Schwarzwald"
+      ns.Events.dispatch("QUEST_DATA_LOAD_RESULT", 4763, true)
+      fake.flush()
+      assert.equal("Der verdorbene Schwarzwald", Guide.target().label)
+    end)
+  end)
+
   describe("on each advisor result", function()
     it("the guide's waypoint carries its step", function()
       load()
@@ -875,8 +919,13 @@ describe("Guide", function()
     end)
 
     it("asks for a result when the live log finishes the target's objective", function()
-      load({ patch = patch, state = ui.g18({ [9201] = { complete = false } }) })
+      -- at objective 1's place: it is step 1 for time too (a fresh plan's step 1 is the
+      -- optimizer's, 0.9.0 Task 2f), so the guide's target once the optimizer's order is in
+      local s = ui.g18({ [9201] = { complete = false } })
+      s.x, s.y = 35.0, 43.0
+      load({ patch = patch, state = s })
       fake.flush()
+      assert.same({ 9201, "objective", 1 }, { Guide.target().questID, Guide.target().kind, Guide.target().objectiveIndex })
       local n = ns.Advisor.computes
       fake.setLog(9201, { complete = false, objectives = {
         { text = "Thistle Boar slain: 8/8", type = "monster", finished = true, numFulfilled = 8, numRequired = 8 },
@@ -925,7 +974,9 @@ describe("Guide", function()
     end
     local function update() ns.Events.dispatch("QUEST_LOG_UPDATE") end
 
-    it("progress on another route quest re-plans from where the player is: the next target is the stop there", function()
+    -- 0.9.0 Task 2c: progress marks the plan in place, and the plan is made again only off its
+    -- route (spec/addon/follow_plan_spec.lua has every trigger): here on the second result there.
+    it("progress far off the route: the plan's step stays the target; on the next result the plan is made from there", function()
       load()
       fake.useClock()
       liveLog(log966(0))
@@ -933,11 +984,23 @@ describe("Guide", function()
       fake.flush()
       assert.same({ 4763, "pickup" }, { Guide.target().questID, Guide.target().kind })
       local n = ns.Advisor.computes
+      local routes = ui.spy(ns.Engine, "route")
       liveLog(log966(1))
       ns.Adapter.snapshot = function() return walked() end
       update()
       fake.flush()
       assert.equal(n + 1, ns.Advisor.computes)
+      assert.equal(0, routes.n)
+      assert.same({ 4763, "pickup" }, { Guide.target().questID, Guide.target().kind })
+      fake.advance(3)
+      liveLog(log966(2))
+      update()
+      fake.flush()
+      assert.equal(n + 2, ns.Advisor.computes)
+      assert.equal(1, routes.n)
+      -- made again from here, keeping nothing (the player left the route, 0.9.0 Task 2f): it starts
+      -- with the ready step beside the player, 966's objective (30 yd); The Lost Mine first would
+      -- save only 5 s, under Tuning.ROUTE_FIRST_GAIN_S
       local t = Guide.target()
       assert.same({ 966, "objective" }, { t.questID, t.kind })
       at(fake.waypoints[#fake.waypoints], 1439, t.x / 100, t.y / 100)
@@ -1019,12 +1082,12 @@ describe("Guide", function()
         fake.advance(0.5)
       end
       assert.equal(n + 1, ns.Advisor.computes) -- t = 0, 0.5, 1: one ask
-      assert.equal(1, routes.n) -- one re-plan
+      assert.equal(0, routes.n) -- progress marks the plan in place: no re-plan (0.9.0 Task 2c)
       fake.advance(0.6) -- t = 2.1: the progress seen at 0.5 and 1 asks now
       update()
       fake.flush()
       assert.equal(n + 2, ns.Advisor.computes)
-      assert.equal(2, routes.n)
+      assert.equal(0, routes.n)
       update() -- nothing new: no ask
       fake.flush()
       assert.equal(n + 2, ns.Advisor.computes)
@@ -1046,7 +1109,7 @@ describe("Guide", function()
     end)
 
     for _, event in ipairs({ "QUEST_ACCEPTED", "QUEST_TURNED_IN", "QUEST_REMOVED", "ZONE_CHANGED_NEW_AREA" }) do
-      it(event .. " asks for a result that re-plans the top zone", function()
+      it(event .. " asks for a result; one result off the route keeps the plan and its step", function()
         load()
         fake.useClock()
         fake.flush()
@@ -1056,8 +1119,8 @@ describe("Guide", function()
         ns.Events.dispatch(event, 966)
         fake.flush()
         assert.equal(n + 1, ns.Advisor.computes)
-        assert.equal(1, routes.n)
-        assert.equal(966, Guide.target().questID)
+        assert.equal(0, routes.n)
+        assert.equal(4763, Guide.target().questID)
       end)
     end
 
@@ -1138,12 +1201,11 @@ describe("Guide", function()
       assert.equal(0, asks.n)
       ns.UI.Journey.stop("user")
       assert.equal(1, asks.n)
-      assert.is_nil(asks.calls[1][1]) -- nothing kept: the route starts again from here
       assert.same({}, env.errors)
     end)
 
     -- Fix round 1 (review M-1): the guide follows nothing of the route during a journey, so the
-    -- book opened then re-plans "Your route" from where the player stands.
+    -- book opened then asks for a fresh result for "Your route".
     it("opening the book while a Turn-in journey runs counts as progress", function()
       load({ state = ui.g18({ [966] = { complete = true } }) })
       fake.useClock()
@@ -1184,7 +1246,7 @@ describe("Guide", function()
       local n = ns.Advisor.computes
       fake.combat(true)
       liveLog(log966(1))
-      ns.Adapter.snapshot = function() return walked() end
+      ns.Adapter.snapshot = function() return took4763() end
       update()
       fake.flush()
       assert.equal(n, ns.Advisor.computes)
@@ -1192,22 +1254,24 @@ describe("Guide", function()
       ns.Events.dispatch("PLAYER_REGEN_ENABLED")
       fake.flush()
       assert.equal(n + 1, ns.Advisor.computes)
-      assert.equal(966, Guide.target().questID)
+      assert.equal(7003, Guide.target().questID)
     end)
 
     -- Minor 4: an accept is one ask and one re-plan, not a second one from the log update
-    -- that follows it inside the window.
+    -- that follows it inside the window. Since 0.9.0 Task 2c an accept re-plans only for a quest
+    -- the plan did not have that the route takes: Bathran's Hair (1010), given in Ashenvale, has
+    -- its objective in Darkshore here.
     it("an accept and the log update after it are one ask and one re-plan", function()
-      load()
+      load({ patch = function(data) data.quests[1010][13] = { { 1439, 45.0, 30.0 } } end })
       fake.useClock()
       liveLog(log966(0))
       update()
       fake.flush()
       local n = ns.Advisor.computes
       local routes = ui.spy(ns.Engine, "route")
-      ns.Adapter.snapshot = function() return ui.g18({ [7003] = { complete = false } }) end
-      liveLog({ [966] = { complete = false, counts = { 0 } }, [7003] = { complete = false } })
-      ns.Events.dispatch("QUEST_ACCEPTED", 7003)
+      ns.Adapter.snapshot = function() return ui.g18({ [1010] = { complete = false } }) end
+      liveLog({ [966] = { complete = false, counts = { 0 } }, [1010] = { complete = false } })
+      ns.Events.dispatch("QUEST_ACCEPTED", 1010)
       update()
       fake.flush()
       fake.advance(2.5)
@@ -1307,7 +1371,8 @@ describe("Guide", function()
       assert.equal(n, ns.Advisor.computes)
     end)
 
-    -- Minor 8: a re-plan keeps the current target unless another stop is 25% better.
+    -- Minor 8: progress near another stop does not move the guide off the plan's step (since 0.9.0
+    -- Task 2c progress never re-plans; Task 2f dropped the 25% switch gain of a re-plan).
     it("progress elsewhere does not pull the guide off its objective for a slightly better stop", function()
       local function rec(name, points, objectives)
         return { name, 1, nil, nil, 15, 18, 1, 1439, 0, nil, { 1, 3002, 1439, 80.0, 80.0 },
@@ -1319,11 +1384,13 @@ describe("Guide", function()
           { { 1, 601, "Thistle Boar", 8 }, { 1, 602, "Grell", 6 } })
       end, state = ui.g18({ [9201] = { complete = false } }) })
       fake.useClock()
-      assert.same({ 9201, 1 }, { Guide.target().questID, Guide.target().objectiveIndex })
       liveLog({ [966] = { complete = false, counts = { 0 } }, [9201] = { complete = false, counts = { 0, 0 } } })
       update()
       fake.flush()
-      -- the player moved to 33.8, 45.2: objective 2 (86 yd) scores 7% better than objective 1 (102 yd)
+      -- the plan's step 1 (the optimizer's for time, 0.9.0 Task 2f: Sentinel Shaya's 4763)
+      local first = { Guide.target().questID, Guide.target().kind }
+      assert.same({ 4763, "pickup" }, first)
+      -- the player moved to 33.8, 45.2: 9201's objective 2 is 86 yd away, step 1 297 yd
       ns.Adapter.snapshot = function()
         local s = ui.g18({ [9201] = { complete = false } })
         s.x, s.y = 33.8, 45.2
@@ -1332,10 +1399,12 @@ describe("Guide", function()
       liveLog({ [966] = { complete = false, counts = { 1 } }, [9201] = { complete = false, counts = { 0, 0 } } })
       update()
       fake.flush()
-      assert.same({ 9201, 1 }, { Guide.target().questID, Guide.target().objectiveIndex })
+      assert.same(first, { Guide.target().questID, Guide.target().kind })
     end)
 
-    it("Resume re-plans from where the player is", function()
+    -- 0.9.0 Task 2c: Resume goes on with the plan's current step; one result off its route is no
+    -- re-plan.
+    it("Resume goes on with the plan's current step", function()
       load()
       fake.flush()
       fake.setUserWaypoint(nil)
@@ -1345,8 +1414,8 @@ describe("Guide", function()
       ns.Adapter.snapshot = function() return walked() end
       Guide.continue()
       fake.flush()
-      assert.equal(1, routes.n)
-      assert.equal(966, Guide.target().questID)
+      assert.equal(0, routes.n)
+      assert.equal(4763, Guide.target().questID)
     end)
 
     it("without GetQuestObjectives the snapshot still sees quests come and go", function()

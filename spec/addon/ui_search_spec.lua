@@ -40,10 +40,46 @@ describe("quest search", function()
     end
     db.questIDs = function() return list end
     db.quest = function(self, id) return fakeQ[id] or real(self, id) end
+    -- the raw reads of the fake quests (the index and the order read these, not decoded quests)
+    db.questName = function(_, id) return fakeQ[id].name end
+    db.questLevel = function(_, id) return fakeQ[id].level end
     local r, n = ns.UI.Search.find(db, "wolf", state)
     assert.equal(50, #r)
     assert.equal(120, n)
     assert.equal('Showing 50 of 120 quests for "wolf"', ns.UI.Search.summary("wolf", 50, 120))
+  end)
+
+  -- Memory and time: the index reads names from the raw records, and a match is decoded only
+  -- when its order needs its availability (the raw record does not rule it out) or it is shown.
+  it("decodes no quest to build the index or to find nothing", function()
+    local decoded = {}
+    local quest = db.quest
+    db.quest = function(self, id) decoded[id] = true; return quest(self, id) end
+    local r, n = ns.UI.Search.find(db, "zzzzqq", state)
+    assert.same({ {}, 0 }, { r, n })
+    assert.is_nil(next(decoded))
+  end)
+
+  it("orders a match the raw record rules out without decoding it", function()
+    local d = ns.DB.new((function()
+      local data = ns.Advisor.db.data
+      local q = data.quests
+      -- two copies of 4763 named Zephyr: one horde only (ruled out by the raw faction), one open
+      for id, faction in pairs({ [9101] = 2, [9102] = 1 }) do
+        local r = {}
+        for k, v in pairs(q[4763]) do r[k] = v end
+        r[1], r[2], r[19] = "Zephyr " .. id, faction, nil
+        q[id] = r
+      end
+      return data
+    end)())
+    local decoded = {}
+    local quest = d.quest
+    d.quest = function(self, id) decoded[id] = true; return quest(self, id) end
+    local rows, total = ns.UI.Search.find(d, "zephyr", state, 1)
+    assert.equal(2, total)
+    assert.equal(9102, rows[1].questID) -- the open quest first
+    assert.is_nil(decoded[9101])        -- the other was ordered from its raw record
   end)
 
   it("summary counts of 1,000 and more read as before", function()

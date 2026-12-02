@@ -392,6 +392,7 @@ describe("game names at the display sites", function()
   local DE = { GetLocale = function() return "deDE" end }
   local NO_GUIDE = { settings = { guide = false } } -- nothing shown or asked for at login
   local SHAYA, SHAYA_DE = "Sentinel Shaya", "Schildwache Shaya" -- quest 4763's giver (NPC 3649)
+  local QNAME = "The Blackwood Corrupted" -- quest 4763
   local BLACKWOOD, BLACKWOOD_DE = "The Blackwood Corrupted", "Die verderbten Schwarzholzfurbolgs"
 
   local function load(opts)
@@ -582,12 +583,12 @@ describe("game names at the display sites", function()
     assert.is_true(asks > 0) -- asked for at once, before the box draws
     local line = box.lines[1]
     assert.is_true(box:IsShown())
-    assert.equal(ns.Locale.format("Talk to %s", SHAYA), line.text:GetText())
+    assert.equal(ns.Locale.format("Pick up %s from %s", QNAME, SHAYA), line.text:GetText())
     assert.is_false(line.iconFrame:IsShown())
     assert.is_nil(Mark.covering(line.icon))
     -- nothing else shows the NPC: the prefetch asks again and the box follows
     npcArrives(ns, fake, 3649, SHAYA_DE)
-    assert.equal(ns.Locale.format("Talk to %s", SHAYA_DE), line.text:GetText())
+    assert.equal(ns.Locale.format("Pick up %s from %s", QNAME, SHAYA_DE), line.text:GetText())
     assert.is_true(line.iconFrame:IsShown())
     local cover = Mark.covering(line.icon)
     assert.is_truthy(cover)
@@ -660,7 +661,7 @@ describe("game names at the display sites", function()
     assert.equal(1, refresh.n)
     fake.flush()
     assert.is_true(ns.UI.Section.frame:IsShown())
-    assert.equal(ns.Locale.format("Talk to %s", SHAYA), ns.UI.Section.frame.lines[1].text:GetText())
+    assert.equal(ns.Locale.format("Pick up %s from %s", QNAME, SHAYA), ns.UI.Section.frame.lines[1].text:GetText())
     assert.same({}, env.errors)
   end)
 
@@ -681,7 +682,7 @@ describe("game names at the display sites", function()
       { text = ns.Locale.format("Collect %s", "Schnupf"), progress = "0/5", sub = ns.Locale.format("Drops from: %s", "Boss"),
         mark = "Boss", done = false, questID = 1, objectiveIndex = 2 } } }, m)
     local p = ns.UI.TaskBox.model({ actions = { { 1, "pickup" } } }, db, {}, function() end, names)
-    assert.same({ title = "Jagd", lines = { { text = ns.Locale.format("Talk to %s", "Dughan (de)"), mark = "Dughan (de)",
+    assert.same({ title = "Jagd", lines = { { text = ns.Locale.format("Pick up %s from %s", "Jagd", "Dughan (de)"), mark = "Dughan (de)",
       markID = 100, done = false } } }, p)
   end)
 

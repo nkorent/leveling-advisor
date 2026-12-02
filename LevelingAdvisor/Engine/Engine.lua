@@ -53,11 +53,14 @@ local function candidatesFor(db, state, rec)
 end
 
 -- clock: optional function returning milliseconds; keep: optional current target to keep as
--- the first stop ({ questID, kind, objectiveIndex }, Route.forZone's opts.keep)
-function Engine.route(db, state, mapID, rec, clock, keep)
+-- the first stop ({ questID, kind, objectiveIndex }, Route.forZone's opts.keep); sliced: return
+-- the greedy route and the job that optimizes it in slices (RouteImprove.job), not the optimized
+-- route
+function Engine.route(db, state, mapID, rec, clock, keep, sliced)
   return ns.Route.forZone(db, state, mapID, candidatesFor(db, state, rec), {
     dungeonKey = rec and rec.dungeon and rec.dungeon.key,
     clock = clock,
     keep = keep,
+    sliced = sliced,
   })
 end

@@ -19,17 +19,25 @@ local function st(x, ...)        -- one step on Darkshore at (x, 50); 1 unit = 6
 end
 local START = { 1439, 50, 50 }
 
+-- RouteImprove.improve, with the route's length (yards) before and after added to its stats.
+local function improved(d, input, start, opts)
+  local steps, stats = RouteImprove.improve(d, input, start, opts)
+  stats.before = RouteImprove.length(d, input, start)
+  stats.after = RouteImprove.length(d, steps, start)
+  return steps, stats
+end
+
 describe("RouteImprove", function()
   it("fixes the greedy zig-zag", function()
     -- step 1 (at the start) stays; 51, 53, 48 after it becomes 48, 51, 53
-    local steps, stats = RouteImprove.improve(db, { st(50, 9000, "turnin"), st(51, 9001, "turnin"), st(53, 9002, "turnin"),
+    local steps, stats = improved(db, { st(50, 9000, "turnin"), st(51, 9001, "turnin"), st(53, 9002, "turnin"),
       st(48, 9003, "turnin") }, START, {})
     assert.same({ 50, 48, 51, 53 }, { steps[1].x, steps[2].x, steps[3].x, steps[4].x })
     assert.near(480, stats.before, 0.1); assert.near(420, stats.after, 0.1)
   end)
   -- Instances found by comparing the improver with one that has 2-opt (or
   -- longer Or-opt runs) switched off: each is solved better only with the
-  -- feature, so these fail if it stops working. Step 1 never moves (0.6.1 Task 13), so each
+  -- feature, so these fail if it stops working. Step 1 stays by default (0.6.1 Task 13), so each
   -- route starts with a step at the start point (turn-in 9000, order 0): the rest is the
   -- same problem as before, with the same lengths.
   local function pt(x, y, id)
@@ -50,7 +58,7 @@ describe("RouteImprove", function()
   describe("2-opt and Or-opt", function()
     it("reverses a segment (2-opt)", function()
       local input = route({ { 51, 57 }, { 77, 13 }, { 38, 90 }, { 75, 75 }, { 44, 55 } }, { 1439, 80, 97 })
-      local steps, stats = RouteImprove.improve(db, input, { 1439, 80, 97 }, {})
+      local steps, stats = improved(db, input, { 1439, 80, 97 }, {})
       assert.same({ 0, 4, 3, 5, 1, 2 }, order(steps))
       assert.near(7454.3, stats.after, 0.5)
       assert.near(12908.1, stats.before, 0.5)
@@ -58,43 +66,81 @@ describe("RouteImprove", function()
 
     it("moves a run of two steps (Or-opt)", function()
       local input = route({ { 12, 50 }, { 9, 71 }, { 78, 10 }, { 50, 60 }, { 3, 92 } }, { 1439, 30, 79 })
-      local steps, stats = RouteImprove.improve(db, input, { 1439, 30, 79 }, {})
+      local steps, stats = improved(db, input, { 1439, 30, 79 }, {})
       assert.near(8401.2, stats.after, 0.5)
       assert.same({ 0, 5, 2, 1, 4, 3 }, order(steps))
     end)
 
     it("moves a run of three steps (Or-opt)", function()
       local input = route({ { 28, 87 }, { 14, 55 }, { 69, 76 }, { 99, 0 }, { 61, 19 }, { 60, 30 } }, { 1439, 49, 64 })
-      local steps, stats = RouteImprove.improve(db, input, { 1439, 49, 64 }, {})
+      local steps, stats = improved(db, input, { 1439, 49, 64 }, {})
       assert.near(10925.7, stats.after, 0.5)
       assert.same({ 0, 2, 1, 3, 6, 5, 4 }, order(steps))
     end)
 
     it("never needs the length safety net", function()
       local input = route({ { 51, 57 }, { 77, 13 }, { 38, 90 }, { 75, 75 }, { 44, 55 } }, { 1439, 80, 97 })
-      local _, stats = RouteImprove.improve(db, input, { 1439, 80, 97 }, {})
+      local _, stats = improved(db, input, { 1439, 80, 97 }, {})
       assert.is_nil(stats.reverted)
       assert.is_nil(stats.invalidInput)
     end)
   end)
 
   it("keeps a pickup before its turn-in", function()
-    local steps = RouteImprove.improve(db, { st(60, 9001, "pickup"), st(52, 9001, "turnin") }, START, {})
+    local steps = improved(db, { st(60, 9001, "pickup"), st(52, 9001, "turnin") }, START, {})
     assert.equals("pickup", steps[1].actions[1][2])
   end)
   it("keeps a chain's turn-in before the follow-up pickup", function()   -- 4763 needs 4762
-    local steps = RouteImprove.improve(db, { st(60, 4762, "turnin"), st(51, 4763, "pickup") }, START, {})
+    local steps = improved(db, { st(60, 4762, "turnin"), st(51, 4763, "pickup") }, START, {})
     assert.equals(4762, steps[1].actions[1][1])
   end)
   it("merges steps that end up at the same point", function()
-    local steps = RouteImprove.improve(db, { st(50, 9001, "pickup"), st(60, 9002, "turnin"), st(50, 9003, "turnin") }, START, {})
+    local steps = improved(db, { st(50, 9001, "pickup"), st(60, 9002, "turnin"), st(50, 9003, "turnin") }, START, {})
     assert.equals(2, #steps); assert.equals(2, #steps[1].actions)
   end)
-  it("never moves step 1: the weighed next stop holds (0.6.1 Task 13)", function()
+  it("never moves step 1 by default: the kept step holds (0.6.1 Task 13)", function()
     -- from 50, going 48, 51, 53 would be shorter, but step 1 (51) is the route's choice
-    local steps, stats = RouteImprove.improve(db, { st(51, 9001, "turnin"), st(53, 9002, "turnin"), st(48, 9003, "turnin") }, START, {})
+    local steps, stats = improved(db, { st(51, 9001, "turnin"), st(53, 9002, "turnin"), st(48, 9003, "turnin") }, START, {})
     assert.equals(51, steps[1].x)
     assert.is_true(stats.after <= stats.before)
+  end)
+  -- 0.9.0 Task 2f: a route with no kept step leaves step 1 to the optimizer too (opts.fixed = 0),
+  -- the leg from the start counted; it starts at the step nearest to the start unless the free
+  -- order is Tuning.ROUTE_FIRST_GAIN_S (60 s, 420 yd at 7 yd/s) or more faster.
+  it("with opts.fixed = 0 moves step 1 too, the leg from the start counted, when that saves 60 s", function()
+    -- from 50: 45 (300 yd, the nearest), 60 and 30; east first (60, 45, 30) is 2400 yd, the best
+    -- from 45 is 3000 yd: 86 s
+    local input = { st(45, 9001, "turnin"), st(60, 9002, "turnin"), st(30, 9003, "turnin") }
+    local steps, stats = improved(db, input, START, { fixed = 0 })
+    assert.same({ 60, 45, 30 }, { steps[1].x, steps[2].x, steps[3].x })
+    assert.near(2400, stats.after, 0.1); assert.near(3000, stats.before, 0.1)
+    assert.is_nil(stats.nearFirst)
+    -- held (the default), 45 stays first
+    assert.equals(45, improved(db, input, START, {})[1].x)
+    -- job.free says whether step 1 may move
+    assert.is_true(RouteImprove.job(db, input, START, { fixed = 0 }).free)
+    assert.is_false(RouteImprove.job(db, input, START, {}).free)
+    assert.is_false(RouteImprove.job(db, input, START, { fixed = 2 }).free)
+  end)
+
+  it("with opts.fixed = 0 starts at the nearest step when the free order saves under 60 s", function()
+    -- from 50: 48, 51, 53 is 420 yd; from the nearest, 51 (60 yd): 51, 53, 48 is 480 yd (9 s more)
+    local input = { st(53, 9002, "turnin"), st(48, 9003, "turnin"), st(51, 9001, "turnin") }
+    local steps, stats = improved(db, input, START, { fixed = 0 })
+    assert.same({ 51, 53, 48 }, { steps[1].x, steps[2].x, steps[3].x })
+    assert.near(480, stats.after, 0.1)
+    assert.is_true(stats.nearFirst)
+  end)
+
+  it("starts at the nearest step even when that is longer than the input route", function()
+    -- the input 56, 48, 20 (2520 yd) is already the free order; from the nearest, 48 (120 yd):
+    -- 48, 56, 20 is 2760 yd (34 s more), so that is the route; the length safety net allows it
+    local input = { st(56, 9002, "turnin"), st(48, 9001, "turnin"), st(20, 9003, "turnin") }
+    local steps, stats = improved(db, input, START, { fixed = 0 })
+    assert.same({ 48, 56, 20 }, { steps[1].x, steps[2].x, steps[3].x })
+    assert.near(2760, stats.after, 0.1); assert.near(2520, stats.before, 0.1)
+    assert.is_true(stats.nearFirst)
+    assert.is_nil(stats.reverted)
   end)
   -- 0.6.1 Task 14: the book's "Your route" shows the first Tuning.ROUTE_SHOWN_STEPS steps, so
   -- those keep the greedy's weighed order (opts.fixed); the improver shortens the rest.
@@ -102,50 +148,52 @@ describe("RouteImprove", function()
     -- 50, 53, 48 stay; 49, 54, 47 after them become 47, 49, 54 (or the like): shorter
     local input = { st(50, 9001, "turnin"), st(53, 9002, "turnin"), st(48, 9003, "turnin"),
       st(54, 9004, "turnin"), st(47, 9005, "turnin"), st(49, 9006, "turnin") }
-    local steps, stats = RouteImprove.improve(db, input, START, { fixed = 3 })
+    local steps, stats = improved(db, input, START, { fixed = 3 })
     assert.same({ 50, 53, 48 }, { steps[1].x, steps[2].x, steps[3].x })
     assert.is_true(stats.after < stats.before)
     -- with step 1 only fixed (the default) the improver moves step 2 or 3 as well
-    local free = RouteImprove.improve(db, input, START, {})
+    local free = improved(db, input, START, {})
     assert.are_not.same({ 53, 48 }, { free[2].x, free[3].x })
   end)
   it("with opts.fixed at or past the route's length leaves the order alone", function()
     local input = { st(50, 9001, "turnin"), st(53, 9002, "turnin"), st(48, 9003, "turnin"), st(52, 9004, "turnin") }
-    local steps, stats = RouteImprove.improve(db, input, START, { fixed = 8 })
+    local steps, stats = improved(db, input, START, { fixed = 8 })
     assert.same({ 50, 53, 48, 52 }, { steps[1].x, steps[2].x, steps[3].x, steps[4].x })
     assert.equals(stats.before, stats.after)
   end)
-  it("stops at the time budget", function()
+  -- 150 scattered turn-ins: far more moves to evaluate than the cap allows
+  local function scattered()
+    local rnd, input = H.rng(777), {}
+    for i = 1, 150 do
+      local s = st(rnd() * 100, 9000 + i, "turnin"); s.y = rnd() * 100
+      input[i] = s
+    end
+    return input
+  end
+  it("stops at the time budget (Tuning.ROUTE_IMPROVE_MAX_MS in all)", function()
+    -- a clock past the budget at every read: the search stops at its first check
     local t = 0
-    local _, stats = RouteImprove.improve(db, { st(51, 9001, "turnin"), st(53, 9002, "turnin"), st(48, 9003, "turnin") },
-      START, { clock = function() t = t + 10; return t end })
-    assert.is_true(stats.passes <= 1)
+    local _, stats = improved(db, scattered(), START, { clock = function() t = t + 1000; return t end })
+    local _, free = improved(db, scattered(), START, {})
+    assert.is_true(stats.evaluated <= 100, "evaluated " .. stats.evaluated)
+    assert.is_true(free.evaluated > 10 * stats.evaluated)
   end)
   describe("without a clock", function()
-    -- 150 scattered turn-ins: far more moves to evaluate than the cap allows
-    local function scattered()
-      local rnd, input = H.rng(777), {}
-      for i = 1, 150 do
-        local s = st(rnd() * 100, 9000 + i, "turnin"); s.y = rnd() * 100
-        input[i] = s
-      end
-      return input
-    end
-
-    it("still stops after the evaluated-move cap", function()
-      local _, stats = RouteImprove.improve(db, scattered(), START, {})
+    it("still stops at the evaluated-move cap", function()
+      local _, stats = improved(db, scattered(), START, {})
       assert.is_true(stats.evaluated <= ns.Tuning.ROUTE_IMPROVE_MAX_EVALUATED)
-      assert.is_true(stats.passes <= 1)
+      -- the cap, not a local optimum, ended it
+      assert.is_true(stats.evaluated > ns.Tuning.ROUTE_IMPROVE_MAX_EVALUATED - 1000)
     end)
 
     it("still improves the route before the cap stops it", function()
-      local _, stats = RouteImprove.improve(db, scattered(), START, {})
+      local _, stats = improved(db, scattered(), START, {})
       assert.is_true(stats.moves > 0)
       assert.is_true(stats.after < stats.before)
     end)
 
     it("leaves a small route alone: the cap does not bite", function()
-      local _, stats = RouteImprove.improve(db, { st(51, 9001, "turnin"), st(53, 9002, "turnin"), st(48, 9003, "turnin") }, START, {})
+      local _, stats = improved(db, { st(51, 9001, "turnin"), st(53, 9002, "turnin"), st(48, 9003, "turnin") }, START, {})
       assert.is_true(stats.evaluated < ns.Tuning.ROUTE_IMPROVE_MAX_EVALUATED)
     end)
     -- Engine.route without a clock on the busiest synthetic zone: engine_spec's performance
@@ -164,8 +212,8 @@ describe("RouteImprove", function()
         input[i] = st(x, q, i % 2 == 1 and "pickup" or "turnin")
         deps[q] = { all = q > 9101 and { q - 1 } or {}, any = {} }
       end
-      local steps, stats = RouteImprove.improve(db, input, START, { deps = deps })
-      assert.equals(0, stats.evaluated)
+      local steps, stats = improved(db, input, START, { deps = deps })
+      assert.equals(0, stats.tried)
       assert.equals(0, stats.moves)
       for i, x in ipairs(xs) do assert.equals(x, steps[i].x) end
     end)
@@ -182,11 +230,11 @@ describe("RouteImprove", function()
     end
 
     it("runs Or-opt on a dense route within the in-game budget", function()
-      -- the fake clock allows about 1400 evaluated moves (the in-game 3 ms); the first 2-opt
-      -- pass used to take them all (and gain 8%)
+      -- the fake clock (0.5 ms per read, a read every 100 moves) allows about 12000 evaluated
+      -- moves, the in-game 60 ms; the first 2-opt pass of 0.6.0 used to take them all
       local t = 0
-      local steps, stats = RouteImprove.improve(db, triples(), START, { clock = function() t = t + 0.5; return t end })
-      assert.is_true(stats.evaluated <= 1400)
+      local steps, stats = improved(db, triples(), START, { clock = function() t = t + 0.5; return t end })
+      assert.is_true(stats.evaluated <= 12100)
       assert.is_true(stats.orOptMoves > 0, "Or-opt moves: " .. tostring(stats.orOptMoves))
       assert.is_true(stats.after < 0.6 * stats.before, string.format("%.0f -> %.0f yd", stats.before, stats.after))
       for q = 8000, 8019 do
@@ -195,91 +243,105 @@ describe("RouteImprove", function()
       end
     end)
 
-    it("counts no Or-opt move on a route Or-opt cannot shorten", function()
-      local _, stats = RouteImprove.improve(db, { st(50, 9001, "turnin"), st(51, 9002, "turnin"), st(52, 9003, "turnin") },
+    it("leaves a route nothing can shorten as it is", function()
+      local steps, stats = improved(db, { st(50, 9001, "turnin"), st(51, 9002, "turnin"), st(52, 9003, "turnin") },
         START, {})
-      assert.equals(0, stats.orOptMoves)
+      assert.same({ 50, 51, 52 }, { steps[1].x, steps[2].x, steps[3].x })
+      assert.equals(stats.before, stats.after)
     end)
   end)
 
   it("returns an empty list for an empty route", function()
-    local steps, stats = RouteImprove.improve(db, {}, START, {})
+    local steps, stats = improved(db, {}, START, {})
     assert.same({}, steps); assert.equals(0, stats.before)
   end)
   it("does not mutate its input", function()
     local input = { st(51, 9001, "turnin"), st(53, 9002, "turnin"), st(48, 9003, "turnin") }
-    RouteImprove.improve(db, input, START, {})
+    improved(db, input, START, {})
     assert.same({ 51, 53, 48 }, { input[1].x, input[2].x, input[3].x })
   end)
-  -- {38, 41} is S18's own position (the fixture route)
+  -- {38, 41} is S18's own position (the fixture route). In the zone with no kept step the route
+  -- starts at the ready step nearest to the player unless the free order is
+  -- Tuning.ROUTE_FIRST_GAIN_S faster (0.9.0 Task 2f), so it may be up to that much longer than the
+  -- greedy route (from 70, 70 it is).
   for _, p in ipairs({ { 38, 41 }, { 60, 20 }, { 45, 80 }, { 70, 70 }, { 20, 30 } }) do
-    it("never lengthens the route from player position " .. p[1] .. "," .. p[2], function()
+    it("never lengthens the route from player position " .. p[1] .. "," .. p[2] .. " but to start beside it", function()
       local s = with(S18, { mapID = 1439, x = p[1], y = p[2] })
       local c = Candidates.build(db, s)
       local start = { 1439, p[1], p[2] }
       local greedy = Route.forZone(db, s, 1439, c, { improve = false })
       local better = Route.forZone(db, s, 1439, c, {})
-      assert.is_true(RouteImprove.length(db, better, start) <= RouteImprove.length(db, greedy, start) + 1e-6)
+      local allowed = ns.Tuning.ROUTE_FIRST_GAIN_S * ns.Tuning.JOURNEY.WALK_YDS
+      assert.is_true(RouteImprove.length(db, better, start) < RouteImprove.length(db, greedy, start) + allowed)
       assert.is_true(stepOf(better, 4763, "pickup") <= stepOf(better, 4763, "objective"))
       assert.is_true(stepOf(better, 966, "objective") <= stepOf(better, 966, "turnin"))
       assert.is_true(stepOf(better, 4763, "objective") <= stepOf(better, 4763, "turnin"))
       assert.is_true(stepOf(better, 966, "turnin") <= stepOf(better, 967, "pickup"))
     end)
   end
-  it("makes at most Tuning.ROUTE_IMPROVE_MAX_PASSES passes", function()
-    local old = ns.Tuning.ROUTE_IMPROVE_MAX_PASSES
-    finally(function() ns.Tuning.ROUTE_IMPROVE_MAX_PASSES = old end)
-    ns.Tuning.ROUTE_IMPROVE_MAX_PASSES = 1
-    -- the 2-opt case above takes two passes without the limit
+  it("stops after Tuning.ROUTE_IMPROVE_MAX_KICKS kicks in a row find nothing shorter", function()
+    local old = ns.Tuning.ROUTE_IMPROVE_MAX_KICKS
+    finally(function() ns.Tuning.ROUTE_IMPROVE_MAX_KICKS = old end)
+    ns.Tuning.ROUTE_IMPROVE_MAX_KICKS = 2
+    -- the 2-opt case above: its first local optimum is the best there is
     local input = route({ { 51, 57 }, { 77, 13 }, { 38, 90 }, { 75, 75 }, { 44, 55 } }, { 1439, 80, 97 })
-    local _, stats = RouteImprove.improve(db, input, { 1439, 80, 97 }, {})
-    assert.equals(1, stats.passes)
+    local _, stats = improved(db, input, { 1439, 80, 97 }, {})
+    assert.equals(2, stats.kicks)
+    assert.near(7454.3, stats.after, 0.5)
   end)
   it("honours opts.deps with an already satisfied any", function()
     local input = { st(50, 7004, "turnin"), st(51, 7003, "pickup"), st(90, 965, "turnin"),
       st(91, 9001, "turnin"), st(95, 9002, "turnin"), st(92, 9003, "turnin") }
-    local _, stats = RouteImprove.improve(db, input, START, { deps = { [7003] = { all = {}, any = {} } } })
+    local _, stats = improved(db, input, START, { deps = { [7003] = { all = {}, any = {} } } })
     assert.is_true(stats.moves > 0)
     assert.is_true(stats.after < stats.before)
   end)
   it("requires at least one any turn-in before the pickup", function()
     local input = { st(60, 9001, "turnin"), st(70, 9002, "turnin"), st(51, 9003, "pickup") }
-    local steps = RouteImprove.improve(db, input, START, { deps = { [9003] = { all = {}, any = { 9001, 9002 } } } })
+    local steps = improved(db, input, START, { deps = { [9003] = { all = {}, any = { 9001, 9002 } } } })
     local first = math.min(stepOf(steps, 9001, "turnin"), stepOf(steps, 9002, "turnin"))
     assert.is_true(stepOf(steps, 9003, "pickup") > first)
   end)
   it("returns an invalid input unchanged and flags it", function()
     local input = { st(60, 9001, "turnin"), st(51, 9001, "pickup"), st(40, 9002, "turnin") }
-    local steps, stats = RouteImprove.improve(db, input, START, {})
+    local steps, stats = improved(db, input, START, {})
     assert.is_true(stats.invalidInput)
     assert.same({ 60, 51, 40 }, { steps[1].x, steps[2].x, steps[3].x })
   end)
   it("does not mutate inputs when merging", function()
     local input = { st(50, 9001, "pickup"), st(60, 9002, "turnin"), st(50, 9003, "turnin") }
     input[1].counts = { pickup = 1 }
-    RouteImprove.improve(db, input, START, {})
+    improved(db, input, START, {})
     assert.equals(1, #input[1].actions)
     assert.same({ pickup = 1 }, input[1].counts)
     assert.is_nil(input[1].merged)
     assert.equals(3, #input)
   end)
-  -- the improver gets the shown steps as fixed
-  it("Route.forZone keeps the greedy's order for the first Tuning.ROUTE_SHOWN_STEPS steps (0.6.1 Task 14)", function()
-    local N = ns.Tuning.ROUTE_SHOWN_STEPS
-    local checked = 0
+  -- 0.9.0 Task 2b: the whole route is optimized; the steps the book shows no longer keep the
+  -- greedy's order (0.6.1 Task 14 is superseded: Task 2c makes the guide follow the plan's order).
+  -- Away from the player's zone step 1 is kept (the way there leads to it); in it, with no kept
+  -- step, it is the optimizer's too (0.9.0 Task 2f), the leg from the player counted.
+  it("Route.forZone optimizes the whole route: steps 2-8 change where that is shorter, step 1 only in the player's zone", function()
+    local changed, checked = 0, 0
+    local c = Candidates.build(big(), S18)
     for _, id in ipairs(big():zoneIDs()) do
-      local c = Candidates.build(big(), S18)
       local greedy = Route.forZone(big(), S18, id, c, { improve = false })
-      if #greedy > N + 2 then
+      if #greedy > 10 then
         local better = Route.forZone(big(), S18, id, c, {})
-        for i = 1, N do
-          assert.same({ greedy[i].x, greedy[i].y, greedy[i].actions[1] }, { better[i].x, better[i].y, better[i].actions[1] },
-            "zone " .. id .. " step " .. i)
+        local start = id == S18.mapID and { id, S18.x, S18.y } or nil
+        if not start then
+          assert.same({ greedy[1].x, greedy[1].y, greedy[1].actions }, { better[1].x, better[1].y, better[1].actions },
+            "zone " .. id .. " step 1")
+        end
+        assert.is_true(RouteImprove.length(big(), better, start) <= RouteImprove.length(big(), greedy, start) + 1e-6)
+        for i = 2, 8 do
+          if better[i].x ~= greedy[i].x or better[i].y ~= greedy[i].y then changed = changed + 1; break end
         end
         checked = checked + 1
       end
     end
     assert.is_true(checked > 0)
+    assert.is_true(changed > 0)
   end)
   it("Route.forZone passes the clock through: one past the budget at every read stops the improver early", function()
     local id = H.busiestZone(big())
@@ -314,10 +376,9 @@ describe("RouteImprove", function()
     input[1].actions = { { 9000, "turnin" } }
     input[3].actions = { { 9002, "turnin" } }; input[4].actions = { { 9003, "turnin" } }
     input[5].actions = { { 9004, "turnin" } }
-    local _, stats = RouteImprove.improve(db, input, { 1439, 46, 89 }, {})
+    local _, stats = improved(db, input, { 1439, 46, 89 }, {})
     assert.is_true(stats.after < stats.before)
     assert.near(6084.6, stats.after, 0.5)
-    assert.is_true(stats.passes <= 2)
   end)
   -- Seeded random routes of 4-12 scattered turn-ins. Assertions are
   -- unconditional; `withStart` decides only whether the route has a start.
@@ -351,11 +412,10 @@ describe("RouteImprove", function()
     it("never lengthens random routes and keeps every action (fuzz, start " .. tostring(withStart) .. ")", function()
       local gained = 0
       for _, r in ipairs(randomRoutes(12345, 100, withStart)) do
-        local out, stats = RouteImprove.improve(db, r.input, r.start, {})
+        local out, stats = improved(db, r.input, r.start, {})
         assert.is_true(stats.after <= stats.before + 1e-6)
         assert.is_nil(stats.reverted)
         assert.is_nil(stats.invalidInput)
-        assert.is_true(stats.passes < ns.Tuning.ROUTE_IMPROVE_MAX_PASSES)
         assert.same(onceEach(r.n), tally(out))
         assert.same({ r.input[1].x, r.input[1].y, r.input[1].actions[1] }, { out[1].x, out[1].y, out[1].actions[1] })
         gained = gained + (stats.before - stats.after)
@@ -364,4 +424,25 @@ describe("RouteImprove", function()
       assert.is_true(gained > 0)
     end)
   end
+
+  -- 0.9.0 Task 2f: the search frees step 1 only after it has done all it does with step 1 held,
+  -- so the free order is never longer than the one with step 1 held; the route then starts at the
+  -- nearest step unless that costs Tuning.ROUTE_FIRST_GAIN_S or more. So it is never more than that
+  -- slower than with step 1 held, and often faster.
+  it("with step 1 free is never 60 s slower than with step 1 held, and often faster (fuzz)", function()
+    local yd = ns.Tuning.ROUTE_FIRST_GAIN_S * ns.Tuning.JOURNEY.WALK_YDS
+    local shorter, near = 0, 0
+    for _, r in ipairs(randomRoutes(4242, 100, true)) do
+      local held = improved(db, r.input, r.start, {})
+      local out, stats = improved(db, r.input, r.start, { fixed = 0 })
+      local heldYd, freeYd = RouteImprove.length(db, held, r.start), RouteImprove.length(db, out, r.start)
+      assert.is_true(freeYd < heldYd + yd)
+      assert.is_nil(stats.reverted)
+      assert.same(onceEach(r.n), tally(out))
+      if freeYd < heldYd - 1 then shorter = shorter + 1 end
+      if stats.nearFirst then near = near + 1 end
+    end
+    assert.is_true(shorter > 0)
+    assert.is_true(near > 0)
+  end)
 end)

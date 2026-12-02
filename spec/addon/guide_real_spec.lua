@@ -1,8 +1,10 @@
 -- The guide on the shipped data (0.6.1 Task 13, the owner's report): a level 30 Human Paladin
 -- in Stranglethorn Vale (1434) at Nesingwary's camp (35.6, 10.6). Panther Mastery 190 (Young
 -- Panthers at 35.0, 14.2), 191 (Panthers at 28.2, 16.6) and Tiger Mastery 185 (tigers at
--- 31.6, 8.2) start and end at the camp. The guide follows the player from point to point: each
--- progress event re-plans the zone from where the player stands. Skipped without the data.
+-- 31.6, 8.2) start and end at the camp. Since 0.9.0 Task 2c the guide follows the plan in order:
+-- progress marks the plan's actions done in place, and the plan is made again only when the
+-- player is off its route (spec/addon/follow_plan_spec.lua has every trigger). Skipped without
+-- the data.
 local ui = require("spec.helpers.ui")
 local H = require("spec.helpers.engine")
 
@@ -64,7 +66,9 @@ end
     return ns.Geo.distance(db, { mapID = STV, x = at[1], y = at[2] }, t)
   end
 
-  local function load(level, ignored)
+  -- s: the player when the first plan is made (default: at Booty Bay, before the camp's
+  -- quests were taken, the "old plan").
+  local function load(level, ignored, s)
     ns, env, fake = ui.load({ noData = true, state = false })
     H.loadData(ns)
     db = ns.DB.new(ns.Data)
@@ -72,111 +76,152 @@ end
     Guide = ns.UI.Guide
     fake.useClock()
     ns.Adapter.snapshot = function() return copy(state) end
-    -- the old plan: made at Booty Bay, before the camp's quests were taken
-    state = player(level, BOOTY_BAY, { [583] = true }, {}, ignored)
+    state = s or player(level, BOOTY_BAY, { [583] = true }, {}, ignored)
     syncLog()
     ns.Advisor.compute()
     ns.Events.dispatch("QUEST_LOG_UPDATE") -- the client's, at login
     fake.flush()
   end
 
-  -- The guide's target and the book's route agree: the target is step 1 of the plan.
-  local function routeStep1()
+  -- The guide's target and the book's route agree: the target is the plan's current step.
+  local function routeStep()
     local r = ns.UI.Model.route(ns.Advisor.plan(STV), ns.Advisor.last.state, db)
     return r.current, r.steps[r.current].place
   end
 
-  it("goes from point to point as the player gets things done", function()
+  -- The player goes to step's place and does every action of it (an objective finishes its
+  -- quest's objective; a turn-in completes the quest), and the client reports it (happen).
+  local function walk(step)
+    local s = copy(state)
+    s.x, s.y = step.x, step.y
+    local events = {}
+    for _, a in ipairs(step.actions) do
+      local id, kind = a[1], a[2]
+      if kind == "pickup" then
+        s.log[id] = { complete = false }
+        events[#events + 1] = "QUEST_ACCEPTED"
+      elseif kind == "objective" then
+        s.log[id].complete = true
+      else
+        s.log[id], s.completed[id] = nil, true
+        events[#events + 1] = "QUEST_TURNED_IN"
+      end
+    end
+    happen(s, unpack(events))
+  end
+
+  it("off the old plan's route at the camp: made again from there on the second result", function()
     load(30)
+    local old = ns.Advisor.plan(STV)
     local t = Guide.target()
     assert.equal(STV, t.mapID)
     assert.is_true(yardsTo(t, CAMP) > 2000, "the old plan starts far from the camp")
 
-    -- at the camp the player takes Panther Mastery: the plan is made again from here
+    -- at the camp the player takes Panther Mastery (the old plan's step 2): one result there is
+    -- no re-plan, the guide still sends them to the old plan's step 1
     happen(player(30, CAMP, { [583] = true }, { [190] = { complete = false } }), "QUEST_ACCEPTED")
-    t = Guide.target()
-    assert.same({ 185, "pickup" }, { t.questID, t.kind }) -- Tiger Mastery, given at the camp
-    assert.is_true(yardsTo(t, CAMP) < 10)
-    local i, place = routeStep1()
-    assert.same({ 1, t.x, t.y }, { i, place.x, place.y })
+    assert.equal(old, ns.Advisor.plan(STV))
+    assert.same({ t.x, t.y, t.questID, t.kind }, { Guide.target().x, Guide.target().y, Guide.target().questID,
+      Guide.target().kind })
 
-    -- ... and Tiger Mastery: the next stop is 190's Young Panthers
+    -- ... and Tiger Mastery: the second result off the route makes the plan again from the camp;
+    -- its first stop is 190's Young Panthers
     happen(player(30, CAMP, { [583] = true }, { [190] = { complete = false }, [185] = { complete = false } }),
       "QUEST_ACCEPTED")
+    assert.are_not.equal(old, ns.Advisor.plan(STV))
     t = Guide.target()
     assert.same({ 190, "objective", 1, 35.0, 14.2 }, { t.questID, t.kind, t.objectiveIndex, t.x, t.y })
-
-    -- the panthers are dead (the log's counts change): back to the camp to turn in
-    happen(player(30, { 35.0, 14.2 }, { [583] = true }, { [190] = { complete = true }, [185] = { complete = false } }))
-    t = Guide.target()
-    assert.same({ 190, "turnin" }, { t.questID, t.kind })
-    assert.is_true(yardsTo(t, CAMP) < 10)
-
-    -- 190 turned in and 191 taken: at level 30 Panther Mastery 191 (level 33) is orange and
-    -- waits in Later, so the nearest stop left is 185's tigers
-    happen(player(30, CAMP, { [583] = true, [190] = true }, { [191] = { complete = false }, [185] = { complete = false } }),
-      "QUEST_TURNED_IN", "QUEST_ACCEPTED")
-    t = Guide.target()
-    assert.same({ 185, "objective", 1 }, { t.questID, t.kind, t.objectiveIndex })
-    assert.is_true(yardsTo(t, { 31.6, 8.2 }) < 100)
+    local i, place = routeStep()
+    assert.same({ 1, t.x, t.y }, { i, place.x, place.y })
     assert.same({}, env.errors)
   end)
 
-  -- 0.6.1 Task 14: the book's "Your route" shows the plan's first 8 steps, so they keep the
-  -- weighed greedy order. A backtrack detour: leaving for a stop over 1000 yd away while an
-  -- objective or turn-in that could already be done lies within 500 yd of where the route leaves.
-  it("the plan's first 8 steps make no backtrack detour", function()
-    load(30)
-    happen(player(30, CAMP, { [583] = true }, { [190] = { complete = false } }), "QUEST_ACCEPTED")
-    local steps = ns.Advisor.plan(STV).steps
-    local N = ns.Tuning.ROUTE_SHOWN_STEPS
-    local pickedUp, objectivesLeft = { [190] = true }, {}
-    for _, s in ipairs(steps) do
-      for _, a in ipairs(s.actions) do
-        if a[2] == "objective" then objectivesLeft[a[1]] = (objectivesLeft[a[1]] or 0) + 1 end
+  -- 0.9.0 Task 2c (the owner, 2026-11-30 22:28: "send them in order"): the plan made at the camp,
+  -- the player walks it step by step. Each step done moves the guide to the plan's next step,
+  -- through Booty Bay and back as the plan says (Task 2b's order), and nothing makes it again.
+  -- Before the last step (one quest left) the zone no longer ranks first, but the player is still
+  -- there with that quest in the log: the plan finishes it, then the guide goes on to the next
+  -- zone's route with its legs (0.9.0 Task 3).
+  it("walking the plan step by step, the guide visits the steps in the plan's order", function()
+    load(30, nil, player(30, CAMP, { [583] = true }, {}))
+    local plan = ns.Advisor.plan(STV)
+    assert.is_nil(plan.improving)
+    local steps = plan.steps
+    assert.is_true(#steps >= 6)
+    local routes = ui.spy(ns.Engine, "route")
+    local visited, want = {}, {}
+    for i, step in ipairs(steps) do
+      if i < #steps then
+        assert.equal(i, (routeStep()), "before step " .. i)
+        assert.equal(STV, ns.UI.Model.topZone(ns.Advisor.last.rec).mapID)
+      else
+        -- one quest left: Wetlands ranks first, and the plan finishes the quest in the log
+        assert.equal(1437, ns.UI.Model.topZone(ns.Advisor.last.rec).mapID)
+        assert.is_true(plan.finishing)
+        assert.same({ step }, plan.steps)
       end
+      local t = Guide.target()
+      assert.same({ step.x, step.y, step.actions[1][1], step.actions[1][2] }, { t.x, t.y, t.questID, t.kind },
+        "the target before step " .. i)
+      visited[i] = string.format("%.1f,%.1f", t.x, t.y)
+      want[i] = string.format("%.1f,%.1f", step.x, step.y)
+      walk(step)
+      if i < #steps then assert.equal(plan, ns.Advisor.plan(STV), "after step " .. i) end
+      if i < #steps - 1 then assert.equal(steps, plan.steps) end
     end
-    local function ready(a)
-      if a[2] == "objective" then return pickedUp[a[1]] == true end
-      if a[2] == "turnin" then return pickedUp[a[1]] == true and (objectivesLeft[a[1]] or 0) == 0 end
-      return false
-    end
-    local firstBootyBay
-    for i = 1, math.min(N, #steps) do
-      local s = steps[i]
-      if i > 1 then
-        local from = steps[i - 1]
-        if ns.Geo.distance(db, from, s) > 1000 then
-          for j = i + 1, #steps do
-            for _, a in ipairs(steps[j].actions) do
-              assert.is_false(ready(a) and ns.Geo.distance(db, from, steps[j]) <= 500,
-                string.format("step %d leaves %s:%s at %.1f, %.1f undone", i, a[1], a[2], steps[j].x, steps[j].y))
-            end
-          end
-        end
-      end
-      if not firstBootyBay and yardsTo(s, BOOTY_BAY) < 300 then firstBootyBay = i end
-      for _, a in ipairs(s.actions) do
-        if a[2] == "pickup" then pickedUp[a[1]] = true end
-        if a[2] == "objective" then objectivesLeft[a[1]] = objectivesLeft[a[1]] - 1 end
-      end
-    end
-    -- the camp's own quests are done before the trip to Booty Bay
+    assert.same(want, visited)
+    for _, c in ipairs(routes.calls) do assert.are_not.equal(STV, c[3]) end -- STV's plan never made again
+    -- the route goes on in Wetlands, by the Turn-in route's legs from Booty Bay, where the last
+    -- step was: the boat to Ratchet, then the boat from Theramore to Menethil
+    local ahead = ns.Advisor.routePlan()
+    assert.equal(1437, ahead.mapID)
+    assert.same(ns.Journey.legs(db, ns.Advisor.last.state, ns.Advisor.last.state, ahead.steps[1],
+      ns.TravelMemory.opts(db)), ahead.legs)
+    assert.same({ "boat", 1413, "boat", 1437 }, { ahead.legs[1].kind, ahead.legs[1].to, ahead.legs[2].kind, ahead.legs[2].to })
+    local t = Guide.target()
+    assert.same({ STV, "travel", "boat", "Take the boat to The Barrens", 1437 },
+      { t.mapID, t.kind, t.travel.kind, t.label, t.zone })
+    assert.same({}, env.errors)
+  end)
+
+  -- 0.9.0 Task 2b: the whole plan is optimized for the time to clear the zone (step 1 too with no
+  -- kept step, Task 2f). This supersedes 0.6.1 Task 14's rule that the 8 shown steps keep the greedy's
+  -- order with no backtrack detour (Task 2c makes the guide follow the plan in order). Booty
+  -- Bay's 575 has its objective at the tigers: the plan takes it at Booty Bay first and does both
+  -- tiger objectives in one visit, two minutes faster than the greedy's camp, panthers, camp,
+  -- tigers, camp, Booty Bay and the tigers again.
+  it("the plan does Tiger Mastery's and Booty Bay's tigers in one visit, faster than the greedy order", function()
+    load(30, nil, player(30, CAMP, { [583] = true }, { [190] = { complete = false } }))
+    local plan = ns.Advisor.plan(STV)
+    assert.is_nil(plan.improving) -- the optimizer's frames have run: load flushes the timers
+    local steps = plan.steps
     local function stepOf(id, kind)
       for i, s in ipairs(steps) do
         for _, a in ipairs(s.actions) do if a[1] == id and a[2] == kind then return i end end
       end
     end
-    assert.is_number(firstBootyBay)
-    assert.is_true(stepOf(190, "turnin") < firstBootyBay)
-    assert.is_true(stepOf(185, "turnin") < firstBootyBay)
+    -- step 1 is the guide's target: Tiger Mastery at the camp
+    assert.same({ 185, "pickup" }, { steps[1].actions[1][1], steps[1].actions[1][2] })
+    assert.is_true(yardsTo(steps[1], CAMP) < 10)
+    assert.is_number(stepOf(575, "objective"))
+    assert.equals(stepOf(185, "objective"), stepOf(575, "objective"))
+    assert.is_true(yardsTo(steps[stepOf(185, "objective")], { 31.6, 8.2 }) < 100)
+    for _, id in ipairs({ 185, 575 }) do
+      assert.is_true(stepOf(id, "pickup") < stepOf(id, "objective"))
+      assert.is_true(stepOf(id, "objective") < stepOf(id, "turnin"))
+    end
+    assert.is_true(stepOf(190, "objective") < stepOf(190, "turnin"))
+    local state, rec = ns.Advisor.last.state, ns.Advisor.last.rec
+    local greedy = ns.Route.forZone(db, state, STV, ns.Candidates.build(db, state),
+      { improve = false, dungeonKey = rec.dungeon and rec.dungeon.key })
+    assert.is_true(H.seconds(ns, db, steps) < H.seconds(ns, db, greedy) - 60)
     assert.same({}, env.errors)
   end)
 
   -- 0.6.1 Task 14: the book's "Your route" follows the same plan; its first row is the guide's
-  -- target at every point, the panther area once both camp quests are taken.
+  -- target at every point.
   it("the book's Your route starts with the guide's target at every point", function()
-    load(30)
+    load(30, nil, player(30, CAMP, { [583] = true }, {}))
     ns.UI.open()
     local box = fake.scrollBoxes[1]
     local function firstStep()
@@ -190,44 +235,50 @@ end
       assert.equal(t.questID, s.quests[1].questID)
       return t, s
     end
-    happen(player(30, CAMP, { [583] = true }, { [190] = { complete = false } }), "QUEST_ACCEPTED")
+    local plan = ns.Advisor.plan(STV)
     local t = agrees()
-    assert.same({ 185, "pickup" }, { t.questID, t.kind }) -- the nearest stop: Tiger Mastery, at the camp
-    happen(player(30, CAMP, { [583] = true }, { [190] = { complete = false }, [185] = { complete = false } }),
-      "QUEST_ACCEPTED")
+    assert.same({ 185, "pickup" }, { t.questID, t.kind }) -- Tiger Mastery and Panther Mastery, at the camp
+    walk(plan.steps[1])
     local s
     t, s = agrees()
     assert.same({ 190, "objective", 35.0, 14.2 }, { t.questID, t.kind, s.place.x, s.place.y }) -- the panthers
     assert.equal("Panther Mastery — objectives", box.rows[2].frame.laStep.lines[1].text:GetText())
-    -- the camp's quests come before the trip to Booty Bay in the shown steps
-    local seen = {}
+    -- the shown steps follow the plan, in its order, from its current step
+    local k = 0
     for _, r in ipairs(box.rows) do
       if r.element.kind == "step" then
-        local step = r.element.step
-        if yardsTo(step.place, BOOTY_BAY) < 300 then
-          assert.is_true(seen["190turnin"] and seen["185turnin"], "Booty Bay before the camp's turn-ins")
-        end
-        for _, a in ipairs(step.actions) do seen[a[1] .. a[2]] = true end
+        k = k + 1
+        local place = r.element.step.place
+        assert.same({ plan.steps[k + 1].x, plan.steps[k + 1].y }, { place.x, place.y }, "row " .. k)
       end
     end
-    happen(player(30, { 35.0, 14.2 }, { [583] = true }, { [190] = { complete = true }, [185] = { complete = false } }))
+    assert.is_true(k >= 2)
+    walk(plan.steps[2])
     t = agrees()
-    assert.same({ 190, "turnin" }, { t.questID, t.kind })
+    assert.same({ plan.steps[3].x, plan.steps[3].y }, { t.x, t.y })
+    assert.equal(plan, ns.Advisor.plan(STV))
     assert.same({}, env.errors)
   end)
 
-  it("at level 31 without Tiger Mastery, 191 taken: the next stop is 191's Panthers", function()
-    load(31, { [185] = true })
-    happen(player(31, CAMP, { [583] = true }, { [190] = { complete = false } }, { [185] = true }), "QUEST_ACCEPTED")
+  it("at level 31 without Tiger Mastery, 191 taken at the camp: the guide follows the plan to 191's Panthers", function()
+    load(31, { [185] = true }, player(31, CAMP, { [583] = true }, { [190] = { complete = false } }, { [185] = true }))
+    local plan = ns.Advisor.plan(STV)
     local t = Guide.target()
     assert.same({ 190, "objective", 35.0, 14.2 }, { t.questID, t.kind, t.x, t.y })
-    happen(player(31, { 35.0, 14.2 }, { [583] = true }, { [190] = { complete = true } }, { [185] = true }))
+    walk(plan.steps[1])
     t = Guide.target()
     assert.same({ 190, "turnin" }, { t.questID, t.kind })
-    happen(player(31, CAMP, { [583] = true, [190] = true }, { [191] = { complete = false } }, { [185] = true }),
-      "QUEST_TURNED_IN", "QUEST_ACCEPTED")
+    walk(plan.steps[2])
+    -- 191 taken: the plan's next stop
     t = Guide.target()
-    assert.same({ 191, "objective", 1, 28.2, 16.6 }, { t.questID, t.kind, t.objectiveIndex, t.x, t.y })
+    assert.same({ plan.steps[3].x, plan.steps[3].y, plan.steps[3].actions[1][1] }, { t.x, t.y, t.questID })
+    assert.equal(plan, ns.Advisor.plan(STV))
+    local at191
+    for i, step in ipairs(plan.steps) do
+      if step.actions[1][1] == 191 and step.actions[1][2] == "objective" then at191 = i end
+    end
+    assert.is_number(at191)
+    assert.same({ 28.2, 16.6 }, { plan.steps[at191].x, plan.steps[at191].y })
     assert.same({}, env.errors)
   end)
 end)

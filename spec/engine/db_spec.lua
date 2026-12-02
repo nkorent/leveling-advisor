@@ -109,6 +109,35 @@ describe("DB", function()
     db:questLevel(4763)
     assert.is_nil(probe[1]) -- nothing was cached by the read
   end)
+  -- Raw reads: a screen or an index over thousands of quests reads fields straight from the
+  -- data, never decoding a quest it only filters.
+  it("reads a quest's name, gate and prerequisites without decoding it", function()
+    local probe = setmetatable({}, { __mode = "v" })
+    probe[1] = db:quest(4763)
+    collectgarbage(); collectgarbage()
+    assert.equals("The Blackwood Corrupted", db:questName(4763))
+    local faction, raceMask, classMask, prereq = db:gate(4763)
+    local q = H.data().quests[4763]
+    assert.same({ q[2], q[3], q[4], q[19] }, { faction, raceMask, classMask, prereq })
+    local all, any = db:questPrereqs(4763)
+    assert.same({ { 4762 }, nil }, { all, any })
+    all, any = db:questPrereqs(7003)
+    assert.same({ nil, { 7004, 965 } }, { all, any })
+    assert.is_nil(db:questPrereqs(1081)) -- no prerequisites
+    assert.is_nil(db:questName(123456))
+    assert.is_nil(db:gate(123456))
+    assert.is_nil(db:questPrereqs(123456))
+    assert.is_nil(probe[1]) -- nothing was cached by the reads
+  end)
+  it("reads a stub's prerequisites raw", function()
+    local data = H.data()
+    data.questStubs = { [6564] = { "Damp Note", 60, 58, 2, 178, 1, { all = { 6000 }, any = { 5 } } },
+      [6000] = { "Bare Stub" } }
+    local d = ns.DB.new(data)
+    assert.same({ { 6000 }, { 5 } }, { d:stubPrereqs(6564) })
+    assert.is_nil(d:stubPrereqs(6000))
+    assert.is_nil(d:stubPrereqs(123456))
+  end)
   it("indexes quests by giver zone", function()
     assert.same({ 991, 1007, 1010, 1100, 6382, 6563 }, db:questsInZone(1440))
     assert.same({}, db:questsInZone(9999))

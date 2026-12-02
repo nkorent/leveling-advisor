@@ -55,8 +55,10 @@ function Candidates.build(db, state)
   for _, id in ipairs(db:questIDs()) do
     local status = ns.Eligibility.logState(state, id)
     local level = db:questLevel(id)
-    -- only a quest in the log or in the level window is decoded (Eligibility would drop the rest)
-    if status or (level and level > grey and level <= ceiling) then
+    -- only a quest in the log, or in the level window that the raw record does not already rule
+    -- out, is decoded (Eligibility would drop the rest)
+    if status or (level and level > grey and level <= ceiling
+        and ns.Eligibility.mayPass(db, id, state)) then
       local quest = db:quest(id)
       if not status then
         status = ns.Eligibility.check(db, quest, state)

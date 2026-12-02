@@ -17,6 +17,11 @@ ns.Tuning = {
   -- Level fit: a zone's score counts its yellow and green quests at these weights (a complete
   -- quest of another colour counts at 1). Orange quests are not recommended at all.
   FIT_WEIGHT = { yellow = 1.0, green = 0.8 },
+  -- Green before grey (0.9.0): a zone's score adds this times its expiring value, the XP its
+  -- quests lose at the player's next level (each quest's XP x XP.loss). Chosen with the
+  -- two-zone simulation in the 0.9.0 Task 2 report: it changes the top zone only where doing
+  -- the expiring zone first pays in XP per hour.
+  ZONE_GREEN_URGENCY = 0.6,
   -- turnin and class sections are unlimited
   SECTION_LIMITS = { here = 6, chains = 4, next = 3, later = 12 },
   LINK_XP = { walk = 0, boat = 500, zeppelin = 500, tram = 300, portal = 200, flight = 300 },
@@ -25,30 +30,79 @@ ns.Tuning = {
   -- go before 1 at 150 yd, while 3 at 3000 yd do not.
   ROUTE_WEIGHT = { objective = 1.0, turnin = 1.0, pickup = 0.5 },
   ROUTE_NEAR_YD = 150,
-  -- A re-plan keeps the current target while it is ready unless another stop scores this many
-  -- times more (hysteresis: one kill elsewhere does not switch the target mid-grind).
-  ROUTE_SWITCH_GAIN = 1.25,
-  -- The book's main page shows a zone route's first this many steps ("Your route"). They
-  -- keep the weighed greedy order (each the best next stop from the one before);
-  -- the improver shortens only the steps after them.
+  -- The book's main page shows a zone route's first this many steps ("Your route").
   ROUTE_SHOWN_STEPS = 8,
-  ROUTE_IMPROVE_MAX_PASSES = 8,
-  ROUTE_IMPROVE_MAX_MS = 3,
-  -- Hard stop that needs no clock: the improver evaluates at most this many moves over all
-  -- passes, about 8.5 ms interpreted (luajit -joff) on the busiest synthetic zone, 232 steps
-  -- (about 2 ms with JIT). Moves the quest order rules out are skipped and not counted.
-  -- ROUTE_IMPROVE_MAX_MS is what limits in-game time.
-  ROUTE_IMPROVE_MAX_EVALUATED = 10000,
+  -- The guide follows the plan in order (0.9.0 Task 2c): progress never re-plans, but being off
+  -- the route on ROUTE_OFF_RESULTS advisor results in a row does (Advisor.plan). Off the route is
+  -- another zone (a cave's or a building's map under the zone counts as the zone, read on the
+  -- zone's map: Adapter.spot), or a spot nearer to a later step than to the current one by more than
+  -- ROUTE_OFF_YD that is also more than ROUTE_OFF_YD off the way to the current step (the detour
+  -- through it from the step before). 400 yd is about a minute's run (Tuning.JOURNEY.WALK_YDS),
+  -- well past a hub's own spread (HUB_RADIUS_YD around its point, so up to 300 yd across): doing
+  -- a step's objectives around its point never counts. The way-to rule keeps the plan when the
+  -- player stands at a step just done whose hub the route comes back to later, or walks on past
+  -- a later step; two results in a row keep one stray result (a border crossed and crossed back)
+  -- from re-planning. Not checked in game yet. Away from the zone, off the way its legs lead
+  -- there on ROUTE_OFF_RESULTS results in a row ends the trip and makes the legs again from where
+  -- the player stands (0.9.0 Task 3): more than ROUTE_OFF_YD, or ROUTE_LEG_OFF_SHARE of the way's
+  -- straight length, off it. A long walk between two rides bends with its roads (Tanaris to
+  -- Ratchet: 6000 yd, one spot on the road 450 yd off the straight line); the share keeps a walk
+  -- 20 % longer than straight on the way. Not checked in game yet.
+  ROUTE_OFF_YD = 400,
+  ROUTE_OFF_RESULTS = 2,
+  ROUTE_LEG_OFF_SHARE = 0.2,
+  -- The zone route's optimizer (RouteImprove, 0.9.0 Task 2b) minimizes the time to clear the
+  -- zone: travel at JOURNEY.WALK_YDS plus ROUTE_ACTION_S per action (pickup, objective, turn-in),
+  -- the cost model tools/route-eval.lua replays. A re-plan's kept step 1 (the step the player is
+  -- doing, 0.9.0 Task 2f) stays; without one step 1 is free too.
+  ROUTE_ACTION_S = 30,
+  -- A route with step 1 free (a fresh plan, or one made again off the route) starts at the ready
+  -- step nearest to the player unless the optimizer's order is at least this many seconds faster
+  -- than the best order that starts there (0.9.0 Task 2f ruling). The owner: "I hadn't even
+  -- finished the quest I was doing, the one right next to me": the route never walks away from a
+  -- step beside the player to save a few seconds.
+  ROUTE_FIRST_GAIN_S = 60,
+  -- In game the search runs in slices, one per frame, of at most ROUTE_IMPROVE_SLICE_MS, and
+  -- ROUTE_IMPROVE_MAX_MS in all.
+  ROUTE_IMPROVE_MAX_MS = 60,
+  ROUTE_IMPROVE_SLICE_MS = 8,
+  -- Hard stop that needs no clock: the search evaluates at most this many moves (a replay of the
+  -- route is charged as the moves it costs about the same time as); about 45 ms interpreted
+  -- (luajit -joff) on the densest zone, Riverglades. Moves the quest order rules out are skipped
+  -- and not counted.
+  ROUTE_IMPROVE_MAX_EVALUATED = 60000,
   ROUTE_IMPROVE_MIN_GAIN_YD = 1,
+  -- The search starts twice: from the greedy route, and from it with its first STAGE_STEPS steps
+  -- held (Route's weighed choices, the plan before 0.9.0) until a local optimum, then freed. A
+  -- local optimum is kicked (up to KICK_MOVES random moves of short runs, out of KICK_TRIES tries,
+  -- from a generator seeded with SEED: the same route every time) and searched again; the search
+  -- ends after MAX_KICKS kicks in a row find no shorter route.
+  ROUTE_IMPROVE_STAGE_STEPS = 8,
+  ROUTE_IMPROVE_MAX_KICKS = 30,
+  ROUTE_IMPROVE_KICK_MOVES = 3,
+  ROUTE_IMPROVE_KICK_TRIES = 20,
+  ROUTE_IMPROVE_SEED = 12345,
   -- The Turn-in journey (0.7.0), costs in seconds. WALK_YDS: a running player's yards per
   -- second, the floor of TravelMemory.speed(). A flight costs its straight line times
   -- FLIGHT_DETOUR at FLIGHT_YDS, plus FLIGHT_OVERHEAD_S (take-off and landing). LINK_S: a zone
   -- link's ride, the wait included. HEARTH_S: the Hearthstone's cast and loading screen; it is
-  -- used only when it saves at least HEARTH_MIN_GAIN_S. MAX_2OPT_MOVES: the moves one 2-opt
-  -- run may evaluate (a hard stop with no clock). SWIM_YDS: the swim speed when the client
+  -- used only when it saves at least HEARTH_MIN_GAIN_S. EPS_S: the seconds a 2-opt move, an
+  -- order or a Hearthstone choice must win by (Journey and JourneyOrder). MAX_2OPT_MOVES: the
+  -- moves one 2-opt run of today's order may evaluate (a hard stop with no clock). The fastest
+  -- order (0.9.0 Task 2d, Engine/JourneyOrder.lua): exact up to EXACT_MAX stops. The dynamic program's two tables
+  -- hold 2 x 2^n x n numbers, the most garbage of a plan: at 10 stops a plan makes at most 385 KB
+  -- under PUC Lua 5.5, which packs an array slot in 9 bytes; WoW's Lua 5.1 takes 16 (its TValue),
+  -- so about 0.6 MB there. 11 stops would be 0.7 MB under 5.5 and about 1.15 MB in WoW (measured
+  -- with tools/journey-eval.lua --perf). Above it a search of at most SEARCH_MOVES evaluated moves
+  -- (about 105 ms interpreted), kicked until SEARCH_KICKS kicks in a row find nothing faster (it
+  -- then matched the exact order on every evaluator case of 11 to 16 stops, and a search 125
+  -- times longer on 17 to 24). SWIM_YDS: the swim speed when the client
   -- gives none (an unbuffed character's, GetUnitSpeed's fourth return). SWIM_EFFORT: a swim's
   -- seconds count this many times when the journey picks its way (time and effort: the owner
-  -- swims only when it is clearly faster); the minutes it says are the swim's own.
+  -- swims only when it is clearly faster); the minutes it says are the swim's own. ARRIVE_YDS: a
+  -- ride whose landing point is this close has landed (Journey.landed). BOARD_YDS: the zone route's
+  -- ride is boarded once the player stands this close to its dock (the guide's waypoint there is
+  -- cleared on arrival within about 40 yd; Core/PlanLegs.lua), and the guide then points ahead.
   JOURNEY = {
     WALK_YDS = 7,
     FLIGHT_YDS = 32,
@@ -58,7 +112,13 @@ ns.Tuning = {
     HEARTH_S = 25,
     HEARTH_MIN_GAIN_S = 60,
     MAX_2OPT_MOVES = 5000,
+    EPS_S = 1e-3,
+    EXACT_MAX = 10,
+    SEARCH_MOVES = 400000,
+    SEARCH_KICKS = 200,
     SWIM_YDS = 4.72,
     SWIM_EFFORT = 1.5,
+    ARRIVE_YDS = 150,
+    BOARD_YDS = 50,
   },
 }

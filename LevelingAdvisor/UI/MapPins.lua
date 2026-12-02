@@ -10,6 +10,7 @@ local MapPins = {}
 ns.MapPins = MapPins
 
 local call, method = ns.Util.call, ns.Util.method
+local readable, readableNumber = ns.Util.readable, ns.Util.readableNumber
 local gameName = ns.Util.name -- the client's names (UI/Names.lua), else the data's
 local L, Locale = ns.L, ns.Locale
 
@@ -692,7 +693,7 @@ local listeners = {} -- MapPins.onWaypoint callbacks
 local hiddenByUs = setmetatable({}, { __mode = "k" }) -- sharing pins we hid
 
 local function waypointXY(wp)
-  local pos = wp.position
+  local pos = readable(wp.position)
   if type(pos) == "table" then
     if type(pos.x) == "number" and type(pos.y) == "number" then return pos.x, pos.y end
     return method(pos, "GetXY")
@@ -702,7 +703,7 @@ end
 
 -- The client's current user waypoint, or nil.
 local function userWaypoint()
-  local wp = type(C_Map) == "table" and call(C_Map.GetUserWaypoint) or nil
+  local wp = type(C_Map) == "table" and readable(call(C_Map.GetUserWaypoint)) or nil
   return type(wp) == "table" and wp or nil
 end
 
@@ -711,9 +712,10 @@ end
 function MapPins.isWaypointAt(spot)
   if type(spot) ~= "table" or type(spot.x) ~= "number" or type(spot.y) ~= "number" then return false end
   local wp = userWaypoint()
-  if not wp or wp.uiMapID ~= spot.mapID then return false end
+  if not wp or readableNumber(wp.uiMapID) ~= spot.mapID then return false end
   local x, y = waypointXY(wp)
-  if type(x) ~= "number" or type(y) ~= "number" then return false end
+  x, y = readableNumber(x), readableNumber(y)
+  if not (x and y) then return false end
   return math.abs(x - spot.x / 100) <= SAME_SPOT and math.abs(y - spot.y / 100) <= SAME_SPOT
 end
 
@@ -728,8 +730,9 @@ end
 function MapPins.arrivedAt(p)
   local db = ns.Advisor and ns.Advisor.db
   if not db or type(C_Map) ~= "table" or type(p) ~= "table" then return false end
-  local px, py = method(call(C_Map.GetPlayerMapPosition, p.mapID, "player"), "GetXY")
-  if type(px) ~= "number" or type(py) ~= "number" then return false end
+  local px, py = method(readable(call(C_Map.GetPlayerMapPosition, p.mapID, "player")), "GetXY")
+  px, py = readableNumber(px), readableNumber(py)
+  if not (px and py) then return false end
   local yards = call(ns.Geo.distance, db, { mapID = p.mapID, x = px * 100, y = py * 100 }, p)
   return type(yards) == "number" and yards <= MapPins.ARRIVAL_YARDS
 end
@@ -745,7 +748,7 @@ function MapPins.task()
   if trackedTask ~= nil and type(C_SuperTrack) == "table"
     and type(C_SuperTrack.GetSuperTrackedQuestID) == "function" then
     local ok, id = pcall(C_SuperTrack.GetSuperTrackedQuestID)
-    if ok and id == trackedID then return trackedTask end
+    if ok and readableNumber(id) == trackedID then return trackedTask end
   end
   if ourTask ~= nil and (MapPins.isOurWaypoint() or (reached and userWaypoint() == nil)) then
     return ourTask
@@ -1063,6 +1066,8 @@ function MapPins.install()
   WorldMapFrame:AddDataProvider(provider)
 
   if ns.Advisor and ns.Advisor.onUpdate then ns.Advisor.onUpdate(safe(refresh)) end
+  -- a plan's full order (Advisor.onPlan) moves the route pins
+  if ns.Advisor and type(ns.Advisor.onPlan) == "function" then ns.Advisor.onPlan(safe(refresh)) end
   -- a new map icon size redraws the shown pins at once
   ns.Settings.onChange(function(key)
     if key == "pinsAll" or key == "pinScale" then refresh() end

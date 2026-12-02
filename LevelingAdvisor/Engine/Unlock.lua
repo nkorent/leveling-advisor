@@ -286,15 +286,18 @@ end
 -- quests and stubs, as the path walks both) that list an id in prereq.all or prereq.any, and
 -- the memoised longest chain after each id. Built once per db; it does not depend on the player.
 local forwardByDB = setmetatable({}, { __mode = "k" })
+local NONE = {}
 
 local function forward(db)
   local f = forwardByDB[db]
   if f then return f end
   local followers = {}
-  local function add(id, r)
-    local seen = {}
-    for _, list in ipairs({ r.prereq.all, r.prereq.any }) do
-      for _, p in ipairs(list) do
+  -- the raw prerequisite lists, read without decoding the quest or stub
+  local function add(id, all, any)
+    local seen
+    for pass = 1, 2 do
+      for _, p in ipairs((pass == 1 and all or any) or NONE) do
+        seen = seen or {}
         if p ~= id and not seen[p] then
           seen[p] = true
           local of = followers[p]
@@ -304,9 +307,9 @@ local function forward(db)
       end
     end
   end
-  for _, id in ipairs(db:questIDs()) do add(id, db:quest(id)) end
+  for _, id in ipairs(db:questIDs()) do add(id, db:questPrereqs(id)) end
   if db.stubIDs then
-    for _, id in ipairs(db:stubIDs()) do add(id, db:stub(id)) end
+    for _, id in ipairs(db:stubIDs()) do add(id, db:stubPrereqs(id)) end
   end
   f = { followers = followers, after = {}, busy = {} }
   forwardByDB[db] = f

@@ -13,11 +13,12 @@ local PANEL_NAME = "Leveling Advisor"
 -- compass: the on-screen compass to the guide's waypoint (UI/Compass.lua); its dragged spot is
 -- compassPos (default nil).
 -- pinScale, fontScale, windowScale, compassScale: the map icon, text, window and compass sizes
--- (Settings_.RANGES).
+-- (Settings_.RANGES). sectionSteps: how many next steps the section shows (0.9.0); it changes no
+-- route, so it is not an engine setting.
 Settings_.DEFAULTS = { elite = true, dungeons = true, pinsAll = true, recorder = true, minimap = true,
   giverRibbon = true, guide = true, markerIcon = 7, taskBox = true, sectionCollapsed = false,
   compass = true, pinScale = 1, fontScale = 1, windowScale = 1,
-  compassScale = 1 }
+  compassScale = 1, sectionSteps = 10 }
 
 -- The sizes, each a factor of the normal size: the world map's pins (UI/MapPins.lua), the
 -- addon's text (UI/Style.lua font objects), the book window (UI/Window.lua) and the compass
@@ -28,6 +29,7 @@ Settings_.RANGES = {
   fontScale = { min = 0.85, max = 1.25, step = 0.05 },
   windowScale = { min = 0.7, max = 1.5, step = 0.05 },
   compassScale = { min = 0.6, max = 2.0, step = 0.1 },
+  sectionSteps = { min = 1, max = 10, step = 1 },
 }
 
 -- Kept per character (LevelingAdvisorCharDB.settings, made on the first write);
@@ -50,6 +52,7 @@ local TIPS = {
   fontScale = L["Drag to change the size of the addon's text."],
   windowScale = L["Drag to make the leveling book bigger or smaller."],
   compassScale = L["Drag to change the size of the compass."],
+  sectionSteps = L["Drag to change how many next steps the section shows."],
 }
 
 -- The tooltip text of setting `key`'s control, or nil.
@@ -208,6 +211,8 @@ local SLIDERS = {
   { key = "fontScale", label = L["Text size"] },
   { key = "windowScale", label = L["Window size"] },
   { key = "compassScale", label = L["Compass size"] },
+  -- a count, not a size: its value and range ends read as plain numbers
+  { key = "sectionSteps", label = L["Steps shown"], count = true },
 }
 -- The client's labelled slider; the deprecated copy of it if the first one is missing.
 local SLIDER_TEMPLATES = { "UISliderTemplateWithLabels", "OptionsSliderTemplate" }
@@ -220,6 +225,11 @@ local method = ns.Util.method
 -- 1.15 -> "115%".
 local function percent(v)
   return Locale.format("%d%%", math.floor(v * 100 + 0.5))
+end
+
+-- A slider's value or range end: "115%", or the number itself for a count.
+local function shownValue(opt, v)
+  return opt.count and Locale.number(v) or percent(v)
 end
 
 -- v on the slider's steps from its minimum, to two decimals (no float residue).
@@ -253,8 +263,8 @@ local function addSlider(frame, top, opt)
   s:SetValueStep(r.step)
   method(s, "SetObeyStepOnDrag", true)
   method(s.Text, "SetText", "")
-  method(s.Low, "SetText", percent(r.min))
-  method(s.High, "SetText", percent(r.max))
+  method(s.Low, "SetText", shownValue(opt, r.min))
+  method(s.High, "SetText", shownValue(opt, r.max))
   local value = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   value:SetPoint("LEFT", s, "RIGHT", 10, 0)
   s.laLabel, s.laValue = label, value
@@ -265,7 +275,7 @@ local function addSlider(frame, top, opt)
     if syncing or userInput == false or type(v) ~= "number" then return end
     local stepped = snap(v, r)
     if stepped ~= Settings_.number(opt.key) then Settings_.set(opt.key, stepped) end
-    value:SetText(percent(Settings_.number(opt.key)))
+    value:SetText(shownValue(opt, Settings_.number(opt.key)))
   end)
   function s:laRefresh()
     local v = Settings_.number(opt.key)
@@ -273,7 +283,7 @@ local function addSlider(frame, top, opt)
     local ok, err = pcall(self.SetValue, self, v)
     syncing = false
     if not ok then ns.Util.report(err) end
-    value:SetText(percent(v))
+    value:SetText(shownValue(opt, v))
   end
   s:laRefresh()
   tooltip(s, opt.label, TIPS[opt.key])

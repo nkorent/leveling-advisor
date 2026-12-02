@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.9.0 (beta), 2026-12-02
+
+- **The best route to clear a zone.** The guide now plans the whole zone for the shortest clear time, not one stop at a time. It batches an area's objectives into one visit and does a chain's returns together. On a grid of 104 real states (levels 10 to 58, both factions) the total time drops 6.4% and XP per hour rises 6.8%, and no state is slower. A level 43 in Riverglades on the Alliance side clears the zone in 2h55 instead of 3h00.
+- **The guide follows the plan, step by step.** Progress never reshuffles the list. It plans again only when you leave the route, take a new quest it would use, abandon one, a step becomes impossible, or a level-up or dungeon change alters the quests. A cave or building counts as its zone, so walking into one does not re-plan.
+- **The quest you are doing stays first.** Re-plans never pull you off the step you are on until it is done or can no longer be done (the Stranglethorn case: a kill re-plan used to send you to Offense of Grom'gol in the middle of a quest). A new plan starts with the nearest step, unless another order saves at least a minute.
+- **The route continues into the next zone, with real travel.** When a zone runs out, the guide leads you on with the boat, zeppelin, tram, portal, known flights or Hearthstone ("Take the boat to Tanaris", "Fly to …"), not a bare "Travel to". It finishes the quests already in your log before it leaves, a trip in progress is not taken over by a zone you pass through, and a boat ride follows its known route.
+- **The Turn-in route is the fastest order over the whole world.** "Turn in finished quests" is now exact up to 10 stops, including when to use the Hearthstone, and uses a stronger search above that. On real quest logs the mean gap to the best order went from 1.45% to 0%, the worst from 23% to 0%, and the total time dropped 2.8%.
+- **Talk-to quests and flights in the Turn-in route.** A talk-to (breadcrumb) quest counts as ready to turn in. A flight reads "Go to the flight master in A, fly to B", and the route then leads on to the quest giver. With no known flight point yet, the route asks once to open a flight master's map.
+- **Pickup steps read as pickups:** "Pick up *quest* from *NPC*", and "Pick up 4 quests from *NPC*" where space is short (the compass and the "Next:" lines).
+- **More steps in the section.** It shows up to 10 next steps, with several actions at one place on one line. The new setting "Steps shown" (1 to 10, default 10) changes the number.
+- **Zone choice** still prefers a zone whose quests are about to turn grey. The same idea inside a zone was measured slower and left out.
+- **Lighter and faster.** The first quest search makes about 1.2 MB of garbage instead of 14.5 MB, the first Unlock Path view 0.6 MB instead of 15.5 MB, and working out a level 58's recommendations about 2.3 MB instead of 4 to 5 MB. Old plans are no longer kept in memory. The zone optimizer and the Turn-in search run in small slices of at most about 8 ms after their first frame (a click on the Turn-in route takes about 10 to 14 ms).
+- **Restart the game after updating** (a /reload is not enough): there are new addon files (Core/Plan.lua, Core/PlanRules.lua, Core/PlanLegs.lua, Core/PlanRoute.lua and Engine/JourneyOrder.lua). Until you restart, the leveling route stays empty: the guide has no next step, the book's "Your route" is empty and the map shows no route pins. Only the Turn-in route works, without its new fastest order.
+- Under the hood: new specs and evaluators (`tools/route-eval.lua`, `tools/journey-eval.lua`) measure the zone route and the Turn-in order on real data.
+
 ## 0.8.1 (beta), 2026-11-30
 
 - **Nothing to turn in, no turn-in route.** When no finished quest in your log can be handed in, "Turn in finished quests" and "Continue turn-in route" are greyed out in the book, the minimap button's menu and the section's menu, and their tooltip says "You have no quests to turn in." "Resume leveling guide" works as before.

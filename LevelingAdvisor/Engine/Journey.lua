@@ -2,21 +2,31 @@ local _, ns = ...
 
 -- The Turn-in journey planner (0.7.0): the fastest order, with its travel legs, to hand in
 -- every completed quest in the log from where the player stands. Pure Lua: no client API, no
--- clock, no randomness, so the same input always gives the same plan.
+-- clock of its own (opts.clock only times the order job's slices), no randomness (the order
+-- search's generator is seeded), so the same input always gives the same plan.
 --
--- Journey.plan(db, state, opts) -> plan | nil, reason[, skipped]
+-- Journey.plan(db, state, opts[, sliced]) -> plan | nil, reason[, skipped]
 --   opts (each field optional): speed (yd/s: TravelMemory.speed()), swim (yd/s in the water:
 --   TravelMemory.swimSpeed()), flights (the known flight points: TravelMemory.flights(db)),
 --   hearth ({ point = {mapID, x, y}, name }: TravelMemory.hearth(), given only when the
---   Hearthstone is ready).
+--   Hearthstone is ready); clock, sliceMs, sliceMoves (the order job's slices: JourneyOrder.job).
+--   The plan is in the fastest order (0.9.0 Task 2d: Engine/JourneyOrder.lua). sliced: the plan is
+--   in today's order (below), and plan.job finds the fastest: job.run() does one slice of it and
+--   returns true once done; then job.result is the plan in the fastest order (the plan itself when
+--   today's order is the fastest; else the same as an unsliced plan). A job whose search breaks
+--   throws its error once; run again, it is done with the plan itself (today's order). Without
+--   Engine/JourneyOrder.lua (a /reload after the update, before a client restart) the plan is
+--   today's order, with no job.
 --   plan = { steps = { step, ... }, seconds = n, skipped = { questID, ... } }. A step is
---   { kind, mapID, x, y, label, to, quests, npcID, seconds, arrive }:
+--   { kind, mapID, x, y, label, to, quests, npcID, seconds, arrive, departure }:
 --     "turnin": at the NPC or object; quests (ascending) are the completed quests handed in
 --       there, label is its data name (the turn-in's, else its NPC's) and npcID its NPC ID
 --       (nil for an object);
 --     "boat" | "zeppelin" | "tram" | "portal": at the departure; to is the arrival zone and
 --       label its name;
---     "flight": at the start flight point; to is the end point's zone and label its name;
+--     "flight": at the start flight point (its flight master: the step's waypoint); to is the end
+--       point's zone and label its name; departure is the start point's name (0.9.0: "Go to the
+--       flight master in <departure>", then "Fly to <label>"). A name is the client's, else its zone's;
 --     "hearth": where the player stands when using it; to is the bind zone and label the
 --       bind's name;
 --     "swim": where the swim starts; to is the far zone and label its name.
@@ -29,6 +39,26 @@ local _, ns = ...
 --   reason: "nothing" (no completed quest with a reachable turn-in; skipped then lists the
 --   completed quests left to the player, maybe none) or "nowhere" (the player's map is not in
 --   the data, or there is no position).
+--
+-- Journey.legs(db, state, from, to, opts) -> steps | nil, reason (0.9.0 Task 3: the zone route
+--   goes on into the next zone with them)
+--   The rides from point `from` to point `to` ({ mapID, x, y }, either form), planned as a
+--   Turn-in journey to one stop at `to` (the same graph, costs and Hearthstone rule; state gives
+--   the faction, opts as Journey.plan's): its travel steps in order ("boat" | "zeppelin" | "tram"
+--   | "portal" | "flight" | "hearth" | "swim", as above), without a turn-in. {} when walking is
+--   the way. reason: "nowhere" (from or to is no point of the data, or to is in a zone the player
+--   cannot enter) or "unreachable" (no way leads there, neither from `from` nor, with the
+--   Hearthstone, from the bind spot).
+--
+-- Journey.landed(db, step, mapID, x, y, taxi, inTo) -> whether the player at mapID (x, y) has
+--   landed from travel step `step` (a turn-in never lands): in its `to` zone when the ride leaves
+--   its own zone, off the taxi, and not standing in `to` already when the step became current
+--   (inTo: a flight from across the border back into the zone, the Darnassus portal down to
+--   Rut'theran taken from Teldrassil); or within JOURNEY.ARRIVE_YDS of where it lands (a
+--   flight's end point, a Hearthstone within one zone; only with a position). A flight is one
+--   step from its flight master (the waypoint) to where it lands: reaching the flight master is
+--   not the flight. The Turn-in journey (UI/Journey.lua) and the zone route's legs
+--   (Core/PlanLegs.lua) move on by it.
 --
 -- The cost model (seconds, Tuning.JOURNEY). Nodes: the player, the stops (one per turn-in
 -- NPC or object), the zone links' departure and arrival points (merged where they coincide)
@@ -56,15 +86,18 @@ local _, ns = ...
 -- stop costs the cheaper of going there straight or from a transit node. A swim starts at a
 -- node, so a shorter swim from another stop's shore is found by the order (that stop first),
 -- not inside a leg; from a link or flight point it is found inside the leg.
--- The order: the nearest neighbour from the player, then 2-opt over the open path (the start
--- is fixed, the end is free). Costs are asymmetric (one-way links), so a reversed run is
--- priced backwards. The Hearthstone is tried as the first leg (the order searched again from
--- the bind spot) and before each later leg (both halves then shortened again); the single
--- best saving is kept when it is at least HEARTH_MIN_GAIN_S. A stop only the bind spot reaches
--- (from an island with no boat) puts a BIG leg in the order, and the stone saves about BIG
--- there, so it is used for that leg. When the player reaches no stop without it, the first
+-- Today's order (0.7.0; the fastest one starts from it): the nearest neighbour from the player,
+-- then 2-opt over the open path (the start is fixed, the end is free). Costs are asymmetric
+-- (one-way links), so a reversed run is priced backwards. The Hearthstone is tried as the first
+-- leg (the order searched again from the bind spot) and before each later leg (both halves then
+-- shortened again); the single best saving is kept when it is at least HEARTH_MIN_GAIN_S. A stop
+-- only the bind spot reaches (from an island with no boat) puts a BIG leg in the order, and the
+-- stone saves about BIG there, so it is used for that leg. When the player reaches no stop without it, the first
 -- leg is BIG: the stone becomes the first leg, or the stops before it are dropped as
 -- unreachable, which again makes it the first step.
+-- The transit part (the link and flight nodes and the costs between them) is kept from one call
+-- to the next with the same data, faction, speeds and flight points (addTransit): only the
+-- points and their costs are worked out again.
 local Journey = {}
 ns.Journey = Journey
 
@@ -73,7 +106,7 @@ local INF = math.huge
 -- An unreachable leg in the stop-to-stop costs: finite, so 2-opt's sums and differences stay
 -- numbers, and far above any real journey.
 local BIG = 1e9
-local EPS = 1e-3  -- seconds a 2-opt move or a Hearthstone choice must win by
+local EPS = ns.Tuning.JOURNEY.EPS_S -- seconds a 2-opt move or a Hearthstone choice must win by
 local FLIGHT = -1 -- a flight in the transit edge kinds (0: a straight leg; a link: its index)
 
 ---------------------------------------------------------------------------
@@ -282,6 +315,42 @@ local function buildTransit(g)
     end
   end
   g.E, g.EK = E, EK
+end
+
+-- The per-node arrays (setNode's), copied for the transit nodes.
+local NODE_FIELDS = { "map", "x", "y", "zw", "zh", "cont", "px", "py", "land", "swims" }
+
+-- The graph's static part, kept from the last build (0.9.0 Task 3: Journey.legs runs inside a
+-- zone plan): the transit nodes (their per-node values, indexed 1..T), the links, the flight
+-- points and their costs E and EK, for the data, the faction, the speeds and the flight points
+-- (the list itself: TravelMemory.flights gives the same list until one is added) it was built
+-- for. One entry: a build with any other of those builds it again. It is read only.
+local static = {}
+
+-- g's transit nodes, links, flights and costs E and EK (g.P and g.speed, g.swimRate set): the
+-- kept static part when it was built for the same inputs, else built and kept.
+local function addTransit(g, factionID, flights)
+  local s, P = static, g.P
+  if s.db == g.db and s.factionID == factionID and s.speed == g.speed and s.swimRate == g.swimRate
+      and s.flights == flights then
+    for _, f in ipairs(NODE_FIELDS) do
+      local from, to = s[f], g[f]
+      for t = 1, s.T do to[P + t] = from[t] end
+    end
+    g.T, g.links, g.flight, g.E, g.EK = s.T, s.links, s.flight, s.E, s.EK
+    return
+  end
+  addLinks(g, factionID)
+  addFlights(g, flights, factionID)
+  buildTransit(g)
+  s = { db = g.db, factionID = factionID, speed = g.speed, swimRate = g.swimRate, flights = flights,
+    T = g.T, links = g.links, flight = g.flight, E = g.E, EK = g.EK }
+  for _, f in ipairs(NODE_FIELDS) do
+    local from, to = g[f], {}
+    for t = 1, g.T do to[t] = from[P + t] end
+    s[f] = to
+  end
+  static = s
 end
 
 local function buildPoints(g)
@@ -501,6 +570,7 @@ local function rideStep(g, u, v, kind, seconds)
   if kind == FLIGHT then
     step.kind, step.to = "flight", g.map[to]
     step.label = g.flight[v].name or zoneName(g.db, g.map[to])
+    step.departure = g.flight[u].name or zoneName(g.db, g.map[from])
   else
     local l = g.links[kind]
     step.kind, step.to, step.label = l.kind, l.to, zoneName(g.db, l.to)
@@ -520,9 +590,9 @@ local function footLeg(g, steps, i, j, cost, walked)
   return 0, seconds
 end
 
--- Appends the leg from point k to stop j: a step per ride and per swim on the way, then the
--- turn-in. -> the leg's seconds, summed step by step (C's cost, a swim at its own time).
-local function addLeg(g, steps, k, j)
+-- Appends the way from point k to stop j: a step per ride and per swim on it. -> the seconds of
+-- the steps appended (C's cost, a swim at its own time), and the walk after the last of them.
+local function addTravel(g, steps, k, j)
   local T, S, P = g.T, g.S, g.P
   local E, EK, Pw, pred, chain = g.E, g.EK, g.Pw, g.pred, g.chain
   local kb = (k - 1) * T
@@ -556,11 +626,26 @@ local function addLeg(g, steps, k, j)
   else
     walked, took = footLeg(g, steps, P + prev, j, Pw[(j - 1) * T + prev], walked)
   end
-  total = total + took
+  return total + took, walked
+end
+
+-- Appends the leg from point k to stop j: its rides and swims (addTravel), then the turn-in.
+-- -> the leg's seconds, summed step by step.
+local function addLeg(g, steps, k, j)
+  local total, walked = addTravel(g, steps, k, j)
   local stop = g.stops[j]
   steps[#steps + 1] = { kind = "turnin", mapID = stop.mapID, x = stop.x, y = stop.y, label = stop.label,
     quests = stop.quests, npcID = stop.npcID, seconds = walked }
   return total + walked
+end
+
+-- Appends the Hearthstone, used at point prev. -> the bind spot's point, where it lands.
+local function addHearth(g, steps, prev)
+  local bind, hearth = g.BIND, g.hearth
+  steps[#steps + 1] = { kind = "hearth", mapID = g.map[prev], x = g.x[prev], y = g.y[prev], to = g.map[bind],
+    label = type(hearth.name) == "string" and hearth.name or zoneName(g.db, g.map[bind]),
+    seconds = ns.Tuning.JOURNEY.HEARTH_S, arrive = pointOf(g, bind) }
+  return bind
 end
 
 ---------------------------------------------------------------------------
@@ -573,58 +658,71 @@ local function nothing(skipped)
   return nil, "nothing", skipped
 end
 
-function Journey.plan(db, state, opts)
-  opts = opts or {}
-  local J = ns.Tuning.JOURNEY
-  local factionID = ns.Eligibility.FACTION_ID[state.faction]
-  local g = {
+local function newGraph(db)
+  return {
     db = db, map = {}, x = {}, y = {}, zw = {}, zh = {}, cont = {}, px = {}, py = {}, land = {}, swims = {},
     stops = {}, links = {}, flight = {}, T = 0,
   }
-  local skipped = {}
-  gatherStops(g, state, factionID, skipped)
-  local S = g.S
-  if S == 0 then return nothing(skipped) end
-  if state.mapID == nil or db:zone(state.mapID) == nil
-      or type(state.x) ~= "number" or type(state.y) ~= "number" then
-    return nil, "nowhere"
-  end
+end
 
+-- Whether (mapID, x, y) is a point of the data.
+local function known(db, mapID, x, y)
+  return mapID ~= nil and db:zone(mapID) ~= nil and type(x) == "number" and type(y) == "number"
+end
+
+-- The graph's points (its stops g.stops[1..g.S], then the player at mapID (x, y), then the bind
+-- spot when the data knows its map), its transit nodes and every cost from each point (the cost
+-- model above). Sets g.PLAYER, g.BIND (nil without the bind spot), g.P and g.hearth.
+local function build(g, mapID, x, y, opts, factionID)
+  local db, J = g.db, ns.Tuning.JOURNEY
   local speed, swim = opts.speed, opts.swim
   if type(speed) ~= "number" or not (speed > 0) or speed == INF then speed = J.WALK_YDS end
   if type(swim) ~= "number" or not (swim > 0) or swim == INF then swim = J.SWIM_YDS end
   g.speed, g.swim, g.swimRate = speed, swim, J.SWIM_EFFORT / swim
 
-  -- The points: the stops, the player, the bind spot (when the data knows its map).
+  local S = g.S
   for j = 1, S do
     local s = g.stops[j]
     setNode(g, j, s.mapID, s.x, s.y)
   end
   local PLAYER = S + 1
-  setNode(g, PLAYER, state.mapID, state.x, state.y)
+  setNode(g, PLAYER, mapID, x, y)
   local P = PLAYER
   local hearth = type(opts.hearth) == "table" and opts.hearth or nil
   if hearth and type(hearth.point) == "table" then
-    local m, x, y = ns.Geo.unpackPoint(hearth.point)
-    if m ~= nil and db:zone(m) and type(x) == "number" and type(y) == "number" then
+    local m, hx, hy = ns.Geo.unpackPoint(hearth.point)
+    if known(db, m, hx, hy) then
       P = P + 1
       g.BIND = P
-      setNode(g, P, m, x, y)
+      setNode(g, P, m, hx, hy)
     end
   end
-  g.P, g.PLAYER = P, PLAYER
+  g.P, g.PLAYER, g.hearth = P, PLAYER, hearth
 
-  addLinks(g, factionID)
-  addFlights(g, opts.flights, factionID)
-  buildTransit(g)
+  addTransit(g, factionID, opts.flights)
   buildPoints(g)
   g.C, g.pred, g.last, g.dist, g.done = {}, {}, {}, {}, {}
   for k = 1, P do costsFrom(g, k) end
+  g.used, g.fwd, g.bwd, g.chain, g.moved = {}, {}, {}, {}, {}
+end
+
+-- The plan's graph and the stops it orders: g (build's), the candidates cand[1..n] (the stops some
+-- way leads to, from the player or, with the stone, from the bind spot; ascending) and skipped (the
+-- quests left to the player so far). -> g, cand, n, skipped | nil, reason, skipped
+local function prepare(db, state, opts)
+  local factionID = ns.Eligibility.FACTION_ID[state.faction]
+  local g = newGraph(db)
+  local skipped = {}
+  gatherStops(g, state, factionID, skipped)
+  local S = g.S
+  if S == 0 then return nothing(skipped) end
+  if not known(db, state.mapID, state.x, state.y) then return nil, "nowhere" end
+  build(g, state.mapID, state.x, state.y, opts, factionID)
 
   -- Stops nothing leads to, from the player or (with the stone) from the bind spot, are left
   -- to the player.
   local C, cand, n = g.C, {}, 0
-  local pb, bb = (PLAYER - 1) * S, g.BIND and (g.BIND - 1) * S
+  local pb, bb = (g.PLAYER - 1) * S, g.BIND and (g.BIND - 1) * S
   for j = 1, S do
     if C[pb + j] < BIG or (bb and C[bb + j] < BIG) then
       n = n + 1
@@ -634,23 +732,21 @@ function Journey.plan(db, state, opts)
     end
   end
   if n == 0 then return nothing(skipped) end
+  return g, cand, n, skipped
+end
 
-  g.used, g.fwd, g.bwd, g.chain, g.moved = {}, {}, {}, {}, {}
-  local order = {}
-  nearest(g, PLAYER, cand, n, order)
-  twoOpt(g, PLAYER, order, 1, n)
-  local at = g.BIND and placeHearth(g, order, cand, n)
-
-  local steps, total, prev, turnins = {}, 0, PLAYER, 0
+-- The plan of order[1..n] with the Hearthstone before order[at] (nil: not used), the quests in
+-- `skipped` left to the player (the list is not changed).
+local function emit(g, order, n, at, skipped)
+  local J, C, S = ns.Tuning.JOURNEY, g.C, g.S
+  local left = {}
+  for i = 1, #skipped do left[i] = skipped[i] end
+  local steps, total, prev, turnins = {}, 0, g.PLAYER, 0
   for k = 1, n do
     local j = order[k]
     if k == at then
-      local bind = g.BIND
-      steps[#steps + 1] = { kind = "hearth", mapID = g.map[prev], x = g.x[prev], y = g.y[prev], to = g.map[bind],
-        label = type(hearth.name) == "string" and hearth.name or zoneName(db, g.map[bind]),
-        seconds = J.HEARTH_S, arrive = pointOf(g, bind) }
+      prev = addHearth(g, steps, prev)
       total = total + J.HEARTH_S
-      prev = bind
     end
     -- A leg the order could not make finite (a one-way link with no way back): left out.
     if C[(prev - 1) * S + j] < BIG then
@@ -658,10 +754,84 @@ function Journey.plan(db, state, opts)
       turnins = turnins + 1
       prev = j
     else
-      for _, id in ipairs(g.stops[j].quests) do skipped[#skipped + 1] = id end
+      for _, id in ipairs(g.stops[j].quests) do left[#left + 1] = id end
     end
   end
-  if turnins == 0 then return nothing(skipped) end
-  table.sort(skipped)
-  return { steps = steps, seconds = total, skipped = skipped }
+  if turnins == 0 then return nothing(left) end
+  table.sort(left)
+  return { steps = steps, seconds = total, skipped = left }
+end
+
+function Journey.plan(db, state, opts, sliced)
+  opts = opts or {}
+  local g, cand, n, skipped = prepare(db, state, opts)
+  if not g then return nil, cand, n end
+  -- today's order (0.7.0), then the fastest one (Engine/JourneyOrder.lua) from it
+  local order = {}
+  nearest(g, g.PLAYER, cand, n, order)
+  twoOpt(g, g.PLAYER, order, 1, n)
+  local at = g.BIND and placeHearth(g, order, cand, n)
+  -- a /reload after an update that added Engine/JourneyOrder.lua does not load it (a new TOC file
+  -- needs a client restart): today's order then, sliced or not, without a job
+  if not ns.JourneyOrder then return emit(g, order, n, at, skipped) end
+  local search = ns.JourneyOrder.job({ C = g.C, S = g.S, start = g.PLAYER, bind = g.BIND,
+    order = order, n = n, at = at }, opts, sliced)
+  if not sliced then
+    search.run()
+    return emit(g, search.order, n, search.at, skipped)
+  end
+  local plan, reason, left = emit(g, order, n, at, skipped)
+  if not plan then return nil, reason, left end
+  local job = { stats = search.stats, done = false }
+  job.run = function()
+    if job.done then return true end
+    if not search.run() then return false end
+    job.done = true
+    job.result = search.better and emit(g, search.order, n, search.at, skipped) or plan
+    return true
+  end
+  plan.job = job
+  return plan
+end
+
+-- The plan's graph before its order (tools/journey-eval.lua and the specs price orders with it):
+-- -> g, cand, n | nil, reason, skipped, as Journey.plan's. Read only: g.stops (the stops, by
+-- index), g.S, g.C (row-major points x stops: C[(k - 1) * g.S + j] is the cost from point k to stop
+-- j; BIG when nothing leads there), g.PLAYER and g.BIND (their point indices; BIND nil without the
+-- stone); cand[1..n] the stops it orders.
+function Journey.graph(db, state, opts)
+  local g, cand, n = prepare(db, state, opts or {})
+  if not g then return nil, cand, n end
+  return g, cand, n
+end
+
+function Journey.legs(db, state, from, to, opts)
+  opts = opts or {}
+  local factionID = ns.Eligibility.FACTION_ID[state.faction]
+  local fm, fx, fy = ns.Geo.unpackPoint(from)
+  local tm, tx, ty = ns.Geo.unpackPoint(to)
+  if not (known(db, fm, fx, fy) and known(db, tm, tx, ty) and ns.Travel.enterable(db:zone(tm), factionID)) then
+    return nil, "nowhere"
+  end
+  local g = newGraph(db)
+  g.stops[1], g.S = { mapID = tm, x = tx, y = ty }, 1
+  build(g, fm, fx, fy, opts, factionID)
+  -- the one stop: its cost from point k is C[k]
+  local C, prev = g.C, g.PLAYER
+  if not (C[prev] < BIG or (g.BIND and C[g.BIND] < BIG)) then return nil, "unreachable" end
+  local steps, order = {}, { 1 }
+  if g.BIND and placeHearth(g, order, order, 1) then prev = addHearth(g, steps, prev) end
+  addTravel(g, steps, prev, 1)
+  return steps
+end
+
+local spot = {} -- the player's spot for a distance, reused
+
+function Journey.landed(db, s, mapID, x, y, taxi, inTo)
+  if s.kind == "turnin" then return false end
+  if mapID == s.to and s.to ~= s.mapID and not taxi and not inTo then return true end
+  if type(s.arrive) ~= "table" or x == nil or y == nil then return false end
+  spot.mapID, spot.x, spot.y = mapID, x, y
+  local yards = ns.Geo.distance(db, spot, s.arrive)
+  return type(yards) == "number" and yards <= ns.Tuning.JOURNEY.ARRIVE_YDS
 end

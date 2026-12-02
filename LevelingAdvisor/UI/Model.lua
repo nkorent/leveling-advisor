@@ -295,13 +295,13 @@ function Model.openActions(step, state, db)
 end
 
 -- The steps "Your route" shows of a route model (Model.route): the open steps from the
--- current one, the first Tuning.ROUTE_SHOWN_STEPS of them, and how many open steps follow
--- them. Each keeps its plan number (`index`, the disc number). The quest giver ribbon reads
--- them too (UI/GiverRibbon.lua).
-function Model.shownSteps(route)
+-- current one, the first `limit` of them (the book's Tuning.ROUTE_SHOWN_STEPS without one), and
+-- how many open steps follow them. Each keeps its plan number (`index`, the disc number). The
+-- quest giver ribbon reads them too (UI/GiverRibbon.lua).
+function Model.shownSteps(route, limit)
   local shown, more = {}, 0
   if not (type(route) == "table" and route.current) then return shown, more end
-  local limit = ns.Tuning.ROUTE_SHOWN_STEPS
+  limit = limit or ns.Tuning.ROUTE_SHOWN_STEPS
   for i = route.current, #route.steps do
     local step = route.steps[i]
     if not step.done then
@@ -311,38 +311,85 @@ function Model.shownSteps(route)
   return shown, more
 end
 
--- A step's open actions in the task box's words: the box's first line ("Talk to Sentinel
+-- A step's open actions in the task box's words: the box's first line (the compact `words` when it has them: "Pick up 3 quests from X"; "Talk to Sentinel
 -- Shaya", "Kill Young Panther"; an objective step's is that objective's). nil when the box has
 -- nothing better than "Go to the waypoint" (its fallback: no usable data). The Leveling Advisor
 -- section words a Turn-in journey's next stops with it too. The second value is the box's model
 -- it read them from (nil when it made none): the compass takes its title when the words are nil.
-local function boxWords(actions, state, db)
+local function boxModel(actions, state, db)
   local first = actions[1]
   local TB = ns.UI.TaskBox
   if not (first and type(TB) == "table" and type(TB.model) == "function") then return nil end
   local m = TB.model({ actions = actions, objectiveIndex = first[3] }, db, state, nil, gameName)
-  if type(m) ~= "table" then return nil end
+  return type(m) == "table" and m or nil
+end
+
+local function boxWords(actions, state, db)
+  local m = boxModel(actions, state, db)
+  if not m then return nil end
   if m.fallback or type(m.lines) ~= "table" then return nil, m end
   local line = m.lines[1]
-  local text = type(line) == "table" and line.text
+  local text = m.words or (type(line) == "table" and line.text)
   if type(text) ~= "string" or text == "" then return nil, m end
   return text, m
 end
 Model.boxWords = boxWords
 
--- plan: Advisor.plan of the top recommended zone, the guide's (the same plan the guide and the
--- zone page read). The route's open steps from the current one: the first
--- Tuning.ROUTE_SHOWN_STEPS as the zone page's step models (Model.route; the first is the
+-- Adds text to the list of words unless it is empty or already there.
+local function addWords(parts, text)
+  if type(text) ~= "string" or text == "" then return end
+  for _, p in ipairs(parts) do
+    if p == text then return end
+  end
+  parts[#parts + 1] = text
+end
+
+-- A step's open actions as the one line "Next:" shows (0.9.0 Task 4b): each thing to do in the
+-- task box's words, joined with " + " ("Kill Young Panther + Kill Shadowmaw Panther"). " + " is
+-- the same in every language (a sign with the spaces a line of words needs), so it is no
+-- string to translate. A thing is an objective action (its own objective's words; all of the
+-- quest's objectives when the action names none), or the open actions of one other kind (the
+-- box groups them: "Pick up 3 quests from X"). Returns the first thing's words (what boxWords
+-- gives the step: nil when it has none) and the joined line (nil with one thing only).
+local function stepWords(open, state, db)
+  local parts, seenKind, firstWords = {}, {}, nil
+  for i, a in ipairs(open) do
+    local kind, unit = a[2], nil
+    if kind == "objective" then
+      unit = { a }
+    elseif not seenKind[kind] then
+      seenKind[kind] = true
+      unit = {}
+      for j = i, #open do
+        if open[j][2] == kind then unit[#unit + 1] = open[j] end
+      end
+    end
+    local m = unit and boxModel(unit, state, db)
+    if m and not m.fallback and type(m.lines) == "table" then
+      if kind == "objective" and a[3] == nil then
+        for _, line in ipairs(m.lines) do addWords(parts, line.text) end
+      else
+        addWords(parts, m.words or (m.lines[1] and m.lines[1].text))
+      end
+    end
+    if i == 1 then firstWords = parts[1] end
+  end
+  return firstWords, #parts > 1 and table.concat(parts, " + ") or nil
+end
+
+-- plan: the plan the route goes on with (Advisor.routePlan), the guide's (the same plan the guide
+-- and the zone page read). The route's open steps from the current one: the first
+-- Tuning.ROUTE_SHOWN_STEPS (or `limit`: the section shows more than the book) as the zone page's step models (Model.route; the first is the
 -- guide's target), each with `words`, what to do there in the task box's words (nil without
 -- them; an objective step is titled in them too, the Leveling Advisor section's "Next:" lines
--- read them), `more` the open steps after them, `count` all open steps, `quests` every quest
+-- read them; `line` joins the words of a step's several things to do, nil with one), `more` the open steps after them, `count` all open steps, `quests` every quest
 -- with an open action in a shown step (the sections below leave those out). nil without an open
 -- step: the section is hidden.
-function Model.yourRoute(plan, state, db)
+function Model.yourRoute(plan, state, db, limit)
   local route = Model.route(plan, state, db)
   if not (route and route.current) then return nil end
   state = state or {}
-  local steps, more = Model.shownSteps(route)
+  local steps, more = Model.shownSteps(route, limit)
   local out = { mapID = plan.mapID, steps = steps, more = more, count = #steps + more, quests = {},
     title = Locale.format("Your route · %s", route.zoneName) }
   for _, step in ipairs(steps) do
@@ -350,28 +397,28 @@ function Model.yourRoute(plan, state, db)
       if not q.done then out.quests[q.questID] = true end
     end
     local open = Model.openActions(plan.steps[step.index], state, db)
-    step.words = boxWords(open, state, db)
+    step.words, step.line = stepWords(open, state, db)
     if open[1] and open[1][2] == "objective" then step.title = step.words or step.title end
   end
   return out
 end
 
--- The top recommended zone of a result (rec.zones[1], with its mapID), or nil: the zone whose
--- plan the guide follows, "Your route" shows and the quest giver ribbon numbers by.
+-- The top recommended zone of a result (rec.zones[1], with its mapID), or nil. The route goes on
+-- with its plan until its route runs out (Advisor.routePlan).
 function Model.topZone(rec)
   local zones = type(rec) == "table" and rec.zones
   local top = type(zones) == "table" and zones[1]
   return type(top) == "table" and top.mapID ~= nil and top or nil
 end
 
--- "Your route" of a result: Model.yourRoute of the top recommended zone's plan (Advisor.plan
+-- "Your route" of the advisor's result: Model.yourRoute of the plan the route goes on with
+-- (Advisor.routePlan: the top zone's, or the next zone's once its route ran out; Advisor.plan
 -- keeps one per zone and result, so this computes no route when the guide or the book has
 -- planned already). The book's main page and the /advisor chat summary read it. nil without one.
-function Model.topRoute(rec, state, db)
-  local top = Model.topZone(rec)
+function Model.topRoute(state, db)
   local A = ns.Advisor
-  if not (top and db and A and A.plan) then return nil end
-  return Model.yourRoute(A.plan(top.mapID), state, db)
+  if not (db and A and A.routePlan) then return nil end
+  return Model.yourRoute(A.routePlan(), state, db)
 end
 
 ---------------------------------------------------------------------------

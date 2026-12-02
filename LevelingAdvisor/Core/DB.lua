@@ -120,6 +120,34 @@ function DB:questLevel(id)
   return r and r[6]
 end
 
+-- Raw reads: a quest's fields straight from the data, without decoding it (nil: unknown quest),
+-- for the screens and indexes that go over every quest. The lists they return are the data's own,
+-- not to be changed.
+function DB:questName(id)
+  local r = self.data.quests and self.data.quests[id]
+  return r and r[1]
+end
+
+-- faction, raceMask, classMask, prereq ({ all, any }, or nil) of a quest.
+function DB:gate(id)
+  local r = self.data.quests and self.data.quests[id]
+  if not r then return nil end
+  return r[2], r[3], r[4], r[19]
+end
+
+-- prereq.all, prereq.any of a quest / of a stub (nil lists: none).
+function DB:questPrereqs(id)
+  local r = self.data.quests and self.data.quests[id]
+  local p = r and r[19]
+  if p then return p.all, p.any end
+end
+
+function DB:stubPrereqs(id)
+  local r = self.data.questStubs and self.data.questStubs[id]
+  local p = r and r[7]
+  if p then return p.all, p.any end
+end
+
 -- An excluded quest that shipped quests need as a prerequisite (the data's questStubs), or nil.
 function DB:stub(id)
   local s = self.stubCache[id]

@@ -100,6 +100,44 @@ describe("Candidates level fit", function()
     assert.equals("complete", H.candidateFor(c, 991).status)
   end)
 
+  -- Memory and time: a quest the raw record already rules out (completed, ignored, the other
+  -- faction, a race or class mask, a prerequisite not done) is not decoded at all.
+  it("does not decode a quest the raw record rules out", function()
+    local base = 4763 -- level 18, an alliance quest (its prerequisite is cleared in the copies)
+    local d = H.dbWith(ns, function(data)
+      local function copy(id, edit)
+        local r = H.copyRec(data.quests[base]); r[19] = nil; edit(r); data.quests[id] = r
+      end
+      copy(9001, function() end)                       -- open: the control
+      copy(9002, function(r) r[2] = 2 end)             -- horde only
+      copy(9003, function(r) r[3] = 2 end)             -- race mask without the player's race
+      copy(9004, function(r) r[4] = 2 end)             -- class mask without the player's class
+      copy(9005, function(r) r[19] = { all = { 777777 } } end) -- a prerequisite not done
+      copy(9006, function(r) r[19] = { any = { 777777, 777778 } } end)
+      copy(9007, function() end)                       -- completed
+      copy(9008, function() end)                       -- ignored
+    end)
+    local seen = {}
+    local quest = d.quest
+    d.quest = function(self, id) seen[id] = true; return quest(self, id) end
+    local s = with(S18, { completed = { [9007] = true }, ignored = { [9008] = true } })
+    local c = ns.Candidates.build(d, s)
+    assert.is_true(seen[9001])
+    assert.is_not_nil(H.candidateFor(c, 9001))
+    for id = 9002, 9008 do
+      assert.is_nil(seen[id], "decoded " .. id)
+      assert.is_nil(H.candidateFor(c, id), "offered " .. id)
+    end
+  end)
+
+  it("does not decode anything for a player of unknown faction", function()
+    local seen = 0
+    local quest = db.quest
+    local d = setmetatable({ quest = function(self, id) seen = seen + 1; return quest(self, id) end }, { __index = db })
+    assert.same({}, ns.Candidates.build(d, with(S18, { faction = "Neutral", log = {} })))
+    assert.equals(0, seen)
+  end)
+
   describe("recommendable", function()
     local R
     before_each(function() R = ns.Candidates.recommendable end)
@@ -144,5 +182,37 @@ describe("Candidates.isGroupQuest", function()
     assert.is_false(g({ elite = false, groupSize = 1 }))
     assert.is_false(g({ elite = false }))
     assert.is_false(g({}))
+  end)
+end)
+
+-- The raw screen (Eligibility.mayPass) only saves decoding: the candidates are the ones the full
+-- Eligibility.check alone would give, on the shipped data.
+;(H.haveData() and describe or pending)("Candidates with the raw screen on the shipped data", function()
+  it("are the same as without it", function()
+    local ns = H.load()
+    H.loadData(ns)
+    local db, plain = ns.DB.new(ns.Data), ns.DB.new(ns.Data)
+    -- a gate that lets every quest through: each one in the window is decoded and checked
+    plain.gate = function() return 3 end
+    local completed = {}
+    for i = 1, 600 do completed[i * 7] = true end
+    local ignored = { [4763] = true }
+    local chars = {
+      { "Alliance", 1, "WARRIOR", 1 }, { "Alliance", 8, "DRUID", 1024 }, { "Alliance", 2 ^ 32, "MAGE", 128 },
+      { "Horde", 2, "WARRIOR", 1 }, { "Horde", 16, "ROGUE", 8 }, { "Horde", 2 ^ 33, "PRIEST", 16 },
+    }
+    for _, ch in ipairs(chars) do
+      for _, level in ipairs({ 5, 18, 33, 47, 58 }) do
+        local state = { faction = ch[1], raceMask = ch[2], classFile = ch[3], classMask = ch[4], level = level,
+          completed = completed, ignored = ignored, log = {}, recordedXP = {},
+          settings = { elite = true, dungeons = true } }
+        local a, b = ns.Candidates.build(db, state), ns.Candidates.build(plain, state)
+        assert.equals(#b, #a, ch[3] .. " " .. level)
+        for i = 1, #b do
+          assert.equals(b[i].quest.id, a[i].quest.id)
+          assert.equals(b[i].status, a[i].status)
+        end
+      end
+    end
   end)
 end)

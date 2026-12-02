@@ -303,15 +303,24 @@ describe("Journey.plan", function()
     it("as the first leg, also tries the nearest-neighbour order from the bind spot", function()
       -- Found by a search over this world: 2-opt from the order planned from the player gives
       -- W5 W2 W4 W1 (10 s longer); the nearest neighbour from the bind spot, then 2-opt, gives
-      -- W2 W4 W5 W1.
+      -- W2 W4 W5 W1. That is today's order (0.7.0), the one the route shows at once (the sliced
+      -- plan); the fastest order (0.9.0 Task 2d) hands in I3 first, on the player's island, and
+      -- then takes the stone: no boat.
       local s = player("Alliance", 201, 95, 55, { 31, 32, 33, 34, 35 })
-      local plan = ns.Journey.plan(db, s, { hearth = hearth(101, 35, 30) })
-      assert.same({ "hearth", "turnin", "turnin", "turnin", "turnin", "boat", "turnin" }, kinds(plan))
-      local order = {}
-      for _, step in ipairs(plan.steps) do
-        if step.quests then order[#order + 1] = step.quests[1] end
+      local function order(plan)
+        local out = {}
+        for _, step in ipairs(plan.steps) do
+          if step.quests then out[#out + 1] = step.quests[1] end
+        end
+        return out
       end
-      assert.same({ 32, 34, 35, 31, 33 }, order)
+      local today = ns.Journey.plan(db, s, { hearth = hearth(101, 35, 30) }, true)
+      assert.same({ "hearth", "turnin", "turnin", "turnin", "turnin", "boat", "turnin" }, kinds(today))
+      assert.same({ 32, 34, 35, 31, 33 }, order(today))
+      local fastest = ns.Journey.plan(db, s, { hearth = hearth(101, 35, 30) })
+      assert.same({ "turnin", "hearth", "turnin", "turnin", "turnin", "turnin" }, kinds(fastest))
+      assert.equal(33, order(fastest)[1])
+      assert.is_true(fastest.seconds < today.seconds - T.LINK_S.boat)
     end)
 
     it("as the first leg, also shortens the order planned from the player again from the bind spot", function()
@@ -389,11 +398,22 @@ describe("Journey.plan", function()
       local f = plan.steps[1]
       assert.same({ 101, 50, 45, 102, "East Roost" }, { f.mapID, f.x, f.y, f.to, f.label })
       assert.same({ 102, 50, 50 }, { f.arrive.mapID, f.arrive.x, f.arrive.y })
+      -- 0.9.0 Task 2e: the flight master it leaves from, by its name
+      assert.equal("West Roost", f.departure)
       local yards = ns.Geo.distance(db, { 101, 50, 45 }, { 102, 50, 50 })
       local walkTo = ns.Geo.distance(db, { 101, 50, 50 }, { 101, 50, 45 }) / T.WALK_YDS
       assert.near(walkTo + yards * T.FLIGHT_DETOUR / T.FLIGHT_YDS + T.FLIGHT_OVERHEAD_S, f.seconds, 1e-6)
       assert.is_true(plan.seconds < walk.seconds)
       assert.near(plan.seconds, sumSeconds(plan), 1e-6)
+    end)
+
+    -- 0.9.0 Task 2e: "Go to the flight master in West Roost", then "Fly to East Roost": the client's
+    -- names of both flight points, each its zone's name when the client gave none.
+    it("names both flight points, each its zone's name without the client's", function()
+      local s = player("Alliance", 101, 50, 50, { 11 })
+      local nameless = { node(1, nil, 101, 50, 45), node(2, nil, 102, 50, 50) }
+      local f = ns.Journey.plan(db, s, { flights = nameless }).steps[1]
+      assert.same({ "flight", "West Vale", "East Vale" }, { f.kind, f.departure, f.label })
     end)
 
     it("never flies without known flight points, with one known point, or to another continent", function()
@@ -778,5 +798,364 @@ describe("Journey.plan", function()
     local s = player("Horde", 101, 50, 50, {})
     for i = #done, 1, -1 do s.log[done[i]] = { complete = true } end
     assert.same(first, ns.Journey.plan(db, s, opts))
+  end)
+
+  -- 0.9.0 Task 2d: the fastest order over the whole world, the stone's choice included.
+  describe("the fastest order", function()
+    local function hearth(mapID, x, y)
+      return { point = { mapID = mapID, x = x, y = y }, name = "North Inn" }
+    end
+
+    -- The plan's order as stops of g (Journey.graph's), the stone's place, and its cost with the
+    -- stone's gain counted (the planner's rule).
+    local function priced(g, plan)
+      local byPoint = {}
+      for j = 1, g.S do
+        local st = g.stops[j]
+        byPoint[st.mapID .. ":" .. st.x .. ":" .. st.y] = j
+      end
+      local order, at = {}, nil
+      for _, st in ipairs(plan.steps) do
+        if st.kind == "hearth" then at = #order + 1 end
+        if st.kind == "turnin" then order[#order + 1] = byPoint[st.mapID .. ":" .. st.x .. ":" .. st.y] end
+      end
+      local total, prev = 0, g.PLAYER
+      for i, j in ipairs(order) do
+        if i == at then total, prev = total + T.HEARTH_S + T.HEARTH_MIN_GAIN_S, g.BIND end
+        total = total + g.C[(prev - 1) * g.S + j]
+        prev = j
+      end
+      return total, order, at
+    end
+
+    -- Brute force over every order of cand[1..n], with the stone before each stop or not at all,
+    -- its gain counted as a cost.
+    local function brute(g, cand, n)
+      local C, S, used, best = g.C, g.S, {}, math.huge
+      local function go(prev, depth, total, stone)
+        if total >= best then return end
+        if depth == n then best = total; return end
+        for m = 1, n do
+          local j = cand[m]
+          if not used[j] then
+            used[j] = true
+            go(j, depth + 1, total + C[(prev - 1) * S + j], stone)
+            if g.BIND and not stone then
+              go(j, depth + 1, total + T.HEARTH_S + T.HEARTH_MIN_GAIN_S + C[(g.BIND - 1) * S + j], true)
+            end
+            used[j] = false
+          end
+        end
+      end
+      go(g.PLAYER, 0, 0, false)
+      return best
+    end
+
+    local SPOTS = { { "Alliance", 101, 50, 50 }, { "Alliance", 201, 95, 55 }, { "Horde", 102, 70, 50 },
+      { "Horde", 202, 50, 50 } }
+    local BINDS = { false, hearth(101, 35, 30), hearth(201, 89, 83), hearth(202, 50, 50) }
+    local QUESTS = { 1, 3, 4, 5, 10, 11, 12, 13, 14, 19, 20, 21, 22, 31, 32, 33, 34, 35 }
+
+    it("equals brute force over every order and stone place, with the stone and without it", function()
+      local rnd, checked, faster, stones = H.rng(42), 0, 0, 0
+      for trial = 1, 48 do
+        local spot, bind = SPOTS[1 + trial % #SPOTS], BINDS[1 + math.floor(trial / #SPOTS) % #BINDS]
+        local done, pool = {}, {}
+        for i, id in ipairs(QUESTS) do pool[i] = id end
+        for _ = 1, 2 + trial % 6 do done[#done + 1] = table.remove(pool, 1 + math.floor(rnd() * #pool)) end
+        local s = player(spot[1], spot[2], spot[3], spot[4], done)
+        local opts = { hearth = bind or nil }
+        local g, cand, n = ns.Journey.graph(db, s, opts)
+        local plan = ns.Journey.plan(db, s, opts)
+        local today = ns.Journey.plan(db, s, opts, true)
+        if g then
+          assert.is_true(n <= 7)
+          local label = "trial " .. trial
+          local mine, order, at = priced(g, plan)
+          assert.equal(n, #order, label)
+          assert.near(brute(g, cand, n), mine, 1e-6, label)
+          assert.is_true(mine <= priced(g, today) + 1e-6, label)
+          checked = checked + 1
+          if mine < priced(g, today) - 1e-3 then faster = faster + 1 end
+          if at then stones = stones + 1 end
+        end
+      end
+      assert.is_true(checked >= 40 and faster >= 3 and stones >= 5,
+        string.format("%d checked, %d faster than today's, %d with the stone", checked, faster, stones))
+    end)
+
+    it("still skips the other faction's capital and the turn-ins with no place or no way", function()
+      -- 6: Red Keep (the Horde's capital), 7: no turn-in, 8: no point, 9: Lost Isle (no link)
+      local s = player("Alliance", 201, 95, 55, { 6, 7, 8, 9, 31, 32, 33, 34, 35 })
+      local opts = { hearth = hearth(101, 35, 30) }
+      local plan = ns.Journey.plan(db, s, opts)
+      assert.same({ 6, 7, 8, 9 }, plan.skipped)
+      local planned = {}
+      for _, st in ipairs(plan.steps) do
+        for _, id in ipairs(st.quests or {}) do planned[#planned + 1] = id end
+      end
+      table.sort(planned)
+      assert.same({ 31, 32, 33, 34, 35 }, planned)
+      -- the order is not today's here (the stone after I3: see "as the first leg, also tries ...")
+      local today = ns.Journey.plan(db, s, opts, true)
+      assert.is_true(plan.seconds < today.seconds)
+      assert.same({ 6, 7, 8, 9 }, today.skipped)
+    end)
+
+    it("sliced: today's order at once, and its job's result is the unsliced plan", function()
+      local s = player("Alliance", 201, 95, 55, { 31, 32, 33, 34, 35 })
+      local opts = { hearth = hearth(101, 35, 30) }
+      local whole = ns.Journey.plan(db, s, opts)
+      local today = ns.Journey.plan(db, s, { hearth = hearth(101, 35, 30), sliceMoves = 20 }, true)
+      assert.equal("hearth", today.steps[1].kind) -- today's order (placeHearth's)
+      local runs = 1
+      while not today.job.run() do runs = runs + 1 end
+      assert.is_true(runs > 1)
+      assert.same(whole, today.job.result)
+      assert.is_true(today.job.run()) -- done stays done
+      -- today's order the fastest already: the result is the plan itself
+      local s2 = player("Alliance", 101, 50, 50, { 1, 2, 3, 4, 5 })
+      local p2 = ns.Journey.plan(db, s2, {}, true)
+      local job = p2.job
+      while not job.run() do end
+      assert.equal(p2, job.result)
+      p2.job = nil
+      assert.same(ns.Journey.plan(db, s2, {}), p2)
+    end)
+
+    it("sliced: a search that breaks throws once, and the job is then done with today's plan", function()
+      local real = ns.JourneyOrder.job
+      ns.JourneyOrder.job = function(...)
+        local job = real(...)
+        job.run = function()
+          job.done = true
+          job.run = function() return true end
+          error("the search broke", 0)
+        end
+        return job
+      end
+      local plan = ns.Journey.plan(db, player("Alliance", 201, 95, 55, { 31, 32, 33, 34, 35 }),
+        { hearth = hearth(101, 35, 30) }, true)
+      local ok, err = pcall(plan.job.run)
+      assert.same({ false, "the search broke" }, { ok, err })
+      assert.is_nil(plan.job.result)
+      assert.is_true(plan.job.run())
+      assert.equal(plan, plan.job.result)
+    end)
+
+    -- A /reload after an update that added Engine/JourneyOrder.lua does not load it (a new TOC
+    -- file needs a client restart): the plan is today's order, without an error.
+    it("without Engine/JourneyOrder.lua is today's order (nearest neighbour, 2-opt, one stone)", function()
+      local s = player("Alliance", 201, 95, 55, { 31, 32, 33, 34, 35 })
+      local opts = { hearth = hearth(101, 35, 30) }
+      local today = ns.Journey.plan(db, s, opts, true)
+      today.job = nil
+      ns.JourneyOrder = nil
+      local plan = ns.Journey.plan(db, s, opts)
+      assert.same(today, plan)
+      assert.same({ "hearth", "turnin", "turnin", "turnin", "turnin", "boat", "turnin" }, kinds(plan))
+      -- sliced too: today's order, and no job
+      local sliced = ns.Journey.plan(db, s, opts, true)
+      assert.same(today, sliced)
+      assert.is_nil(sliced.job)
+      -- the stops left to the player as before
+      assert.same({ 6, 7, 8, 9 }, ns.Journey.plan(db, player("Alliance", 201, 95, 55, { 6, 7, 8, 9, 31 }), opts).skipped)
+    end)
+
+    it("is the same plan as today's where today's order is the fastest", function()
+      -- every trial whose order did not get faster gives today's very steps
+      local rnd, same = H.rng(7), 0
+      for trial = 1, 24 do
+        local spot, bind = SPOTS[1 + trial % #SPOTS], BINDS[1 + trial % #BINDS]
+        local done, pool = {}, {}
+        for i, id in ipairs(QUESTS) do pool[i] = id end
+        for _ = 1, 2 + trial % 5 do done[#done + 1] = table.remove(pool, 1 + math.floor(rnd() * #pool)) end
+        local s = player(spot[1], spot[2], spot[3], spot[4], done)
+        local opts = { hearth = bind or nil }
+        local plan, today = ns.Journey.plan(db, s, opts), ns.Journey.plan(db, s, opts, true)
+        if plan and not (plan.seconds < today.seconds - 1e-3) then
+          today.job = nil
+          assert.same(today, plan)
+          same = same + 1
+        end
+      end
+      assert.is_true(same >= 10, same .. " the same")
+    end)
+  end)
+end)
+
+-- 0.9.0 Task 3: the zone route goes on into the next zone with the Turn-in journey's legs.
+describe("Journey.legs", function()
+  local ns, db, T
+
+  local function load(edit)
+    db = ns.DB.new(world(edit))
+  end
+
+  before_each(function()
+    ns = H.load()
+    T = ns.Tuning.JOURNEY
+    load()
+  end)
+
+  local function legKinds(legs)
+    local out = {}
+    for i, s in ipairs(legs) do out[i] = s.kind end
+    return out
+  end
+
+  local function hearth(mapID, x, y, name)
+    return { point = { mapID = mapID, x = x, y = y }, name = name or "North Inn" }
+  end
+
+  local function node(id, name, mapID, x, y)
+    local continent, cx, cy = ns.Geo.continentPoint(db, mapID, x, y)
+    return { nodeID = id, name = name, mapID = mapID, x = x, y = y, continent = continent, cx = cx, cy = cy }
+  end
+
+  it("takes the boat to another continent: the Turn-in journey's ride step", function()
+    local legs = ns.Journey.legs(db, player("Alliance", 101, 50, 50), { 101, 50, 50 }, { mapID = 201, x = 50, y = 50 })
+    assert.same({ "boat" }, legKinds(legs))
+    local boat = legs[1]
+    assert.same({ 101, 20, 50, 201, "North Isle" }, { boat.mapID, boat.x, boat.y, boat.to, boat.label })
+    assert.same({ 201, 80, 50 }, { boat.arrive.mapID, boat.arrive.x, boat.arrive.y })
+    -- 30 % of West Vale's 7200 yd to the dock, then the ride
+    assert.near(2160 / T.WALK_YDS + T.LINK_S.boat, boat.seconds, 1e-6)
+  end)
+
+  it("is the Turn-in journey's plan to a turn-in at `to` without its turn-in: one planner", function()
+    local cases = {
+      { player("Alliance", 101, 50, 50, { 4 }), {} },
+      { player("Alliance", 102, 50, 50, { 4 }), { hearth = hearth(201, 45, 52) } },
+      { player("Horde", 102, 80, 52, { 10 }), {} },
+      { player("Alliance", 101, 50, 50, { 11 }), { flights = { node(1, "West Roost", 101, 50, 45), node(2, "East Roost", 102, 50, 50) } } },
+    }
+    for i, c in ipairs(cases) do
+      local s, opts = c[1], c[2]
+      local plan = ns.Journey.plan(db, s, opts)
+      local stop = plan.steps[#plan.steps]
+      assert.equals("turnin", stop.kind, "case " .. i)
+      local rides = {}
+      for k = 1, #plan.steps - 1 do rides[k] = plan.steps[k] end
+      assert.same(rides, ns.Journey.legs(db, s, s, stop, opts), "case " .. i)
+    end
+  end)
+
+  it("is {} when walking is the way, across zones of one continent too", function()
+    assert.same({}, ns.Journey.legs(db, player("Alliance", 101, 50, 50), { 101, 50, 50 }, { 101, 60, 40 }))
+    assert.same({}, ns.Journey.legs(db, player("Alliance", 101, 50, 50), { 101, 50, 50 }, { 102, 52, 50 }))
+  end)
+
+  it("uses the Hearthstone where the player stands when it saves enough, and lands at the bind spot", function()
+    local s = player("Alliance", 102, 50, 50)
+    local legs = ns.Journey.legs(db, s, s, { 201, 50, 50 }, { hearth = hearth(201, 45, 52, "North Inn") })
+    assert.same({ "hearth" }, legKinds(legs))
+    local h = legs[1]
+    assert.same({ 102, 50, 50, 201, "North Inn" }, { h.mapID, h.x, h.y, h.to, h.label })
+    assert.same({ 201, 45, 52 }, { h.arrive.mapID, h.arrive.x, h.arrive.y })
+    -- not when it saves under HEARTH_MIN_GAIN_S: a bind spot beside the player
+    assert.same({}, ns.Journey.legs(db, player("Alliance", 101, 50, 50), { 101, 50, 50 }, { 101, 60, 50 },
+      { hearth = hearth(101, 58, 50) }))
+  end)
+
+  it("follows the Hearthstone with the rides from the bind spot", function()
+    -- bound in East Vale beside the Horde zeppelin; the Horde player stands on North Isle's far west
+    local s = player("Horde", 201, 5, 50)
+    local legs = ns.Journey.legs(db, s, s, { 202, 50, 50 }, { hearth = hearth(102, 79, 50, "East Inn") })
+    assert.same({ "hearth", "zeppelin" }, legKinds(legs))
+    assert.same({ 201, 5, 50, 102 }, { legs[1].mapID, legs[1].x, legs[1].y, legs[1].to })
+    assert.same({ 102, 80, 50, 202 }, { legs[2].mapID, legs[2].x, legs[2].y, legs[2].to })
+  end)
+
+  it("flies between known flight points", function()
+    local s = player("Alliance", 101, 50, 50)
+    local legs = ns.Journey.legs(db, s, s, { 102, 52, 50 },
+      { flights = { node(1, "West Roost", 101, 50, 45), node(2, "East Roost", 102, 50, 50) } })
+    assert.same({ "flight" }, legKinds(legs))
+    assert.same({ 101, 50, 45, 102, "East Roost" }, { legs[1].mapID, legs[1].x, legs[1].y, legs[1].to, legs[1].label })
+    -- the leveling guide's way to the next zone words it as the Turn-in route does (0.9.0 Task 2e)
+    assert.equal("West Roost", legs[1].departure)
+  end)
+
+  it("never takes the other faction's zeppelin", function()
+    local alliance = player("Alliance", 102, 80, 52)
+    assert.same({ "boat" }, legKinds(ns.Journey.legs(db, alliance, alliance, { 202, 50, 50 })))
+    local horde = player("Horde", 102, 80, 52)
+    assert.same({ "zeppelin" }, legKinds(ns.Journey.legs(db, horde, horde, { 202, 50, 50 })))
+  end)
+
+  it("says unreachable when no way leads there, and nowhere for a point it cannot use", function()
+    local s = player("Alliance", 101, 50, 50)
+    -- Lost Isle has no link at all; with the Hearthstone bound there it is reached
+    assert.same({ nil, "unreachable" }, { ns.Journey.legs(db, s, s, { 301, 50, 50 }) })
+    assert.same({ "hearth" }, legKinds(ns.Journey.legs(db, s, s, { 301, 50, 50 }, { hearth = hearth(301, 40, 40) })))
+    -- the only way to South Isle is the Horde's zeppelin once the boat is gone
+    load(function(data) data.zones[101].links, data.zones[201].links = {}, {} end)
+    assert.same({ nil, "unreachable" }, { ns.Journey.legs(db, s, s, { 202, 50, 50 }) })
+    assert.same({ nil, "nowhere" }, { ns.Journey.legs(db, s, { 999999, 50, 50 }, { 101, 60, 50 }) })
+    assert.same({ nil, "nowhere" }, { ns.Journey.legs(db, s, { 101 }, { 101, 60, 50 }) })
+    assert.same({ nil, "nowhere" }, { ns.Journey.legs(db, s, s, { 101, nil, 50 }) })
+    -- the other faction's capital is no place to go
+    assert.same({ nil, "nowhere" }, { ns.Journey.legs(db, s, s, { 103, 50, 50 }) })
+  end)
+
+  it("keeps the transit part for the same inputs and builds it again for new flight points or speeds", function()
+    local s = player("Alliance", 101, 50, 50)
+    local to = { 102, 52, 50 }
+    -- one known flight point flies nowhere; a second one, in a new list, makes the flight
+    local one = { node(1, "West Roost", 101, 50, 45) }
+    local near = { node(1, "West Roost", 101, 50, 45), node(2, "East Roost", 102, 50, 50) }
+    assert.same({}, ns.Journey.legs(db, s, s, to, { flights = one }))
+    assert.same({}, ns.Journey.legs(db, s, s, to, { flights = one }))
+    assert.same({ "flight" }, legKinds(ns.Journey.legs(db, s, s, to, { flights = near })))
+    -- fast enough on foot, the flight is no longer worth it
+    assert.same({}, ns.Journey.legs(db, s, s, to, { flights = near, speed = 60 }))
+    assert.same({ "flight" }, legKinds(ns.Journey.legs(db, s, s, to, { flights = near })))
+    -- the Turn-in journey shares it and plans as before
+    local plan = ns.Journey.plan(db, player("Alliance", 101, 50, 50, { 11 }), { flights = near })
+    assert.same({ "flight", "turnin" }, kinds(plan))
+  end)
+end)
+
+describe("Journey.landed (the Turn-in journey's arrival rule, the zone route's legs too)", function()
+  local ns, db
+  before_each(function()
+    ns = H.load()
+    db = ns.DB.new(world())
+  end)
+
+  local boat = { kind = "boat", mapID = 101, x = 20, y = 50, to = 201, arrive = { mapID = 201, x = 80, y = 50 } }
+  local flight = { kind = "flight", mapID = 101, x = 50, y = 45, to = 101, arrive = { mapID = 101, x = 70, y = 45 } }
+
+  it("lands in the ride's `to` zone off the taxi, unless the player stood there when it became current", function()
+    assert.is_true(ns.Journey.landed(db, boat, 201, 10, 10, false, false))
+    assert.is_true(ns.Journey.landed(db, boat, 201, nil, nil, false, false))
+    assert.is_false(ns.Journey.landed(db, boat, 201, 10, 10, true, false))
+    assert.is_false(ns.Journey.landed(db, boat, 201, 10, 10, false, true))
+    assert.is_false(ns.Journey.landed(db, boat, 101, 20, 50, false, false))
+  end)
+
+  it("lands within ARRIVE_YDS of where it lands (a ride within one zone), only with a position", function()
+    local yd = ns.Tuning.JOURNEY.ARRIVE_YDS
+    assert.equals(150, yd)
+    -- 1 % of West Vale is 72 yd east-west
+    assert.is_true(ns.Journey.landed(db, flight, 101, 72, 45, false, true))
+    assert.is_false(ns.Journey.landed(db, flight, 101, 73, 45, false, false))
+    assert.is_false(ns.Journey.landed(db, flight, 101, nil, nil, false, false))
+    assert.is_true(ns.Journey.landed(db, boat, 201, 81, 50, true, true))
+  end)
+
+  -- 0.9.0 Task 2e: a flight's step points at the flight master it leaves from; reaching him is not
+  -- the flight (it lands only where it lands, or in its `to` zone off the taxi).
+  it("never lands a flight at the flight master it leaves from", function()
+    local across = { kind = "flight", mapID = 101, x = 50, y = 45, to = 102, arrive = { mapID = 102, x = 50, y = 50 } }
+    assert.is_false(ns.Journey.landed(db, across, 101, 50, 45, false, false))
+    assert.is_false(ns.Journey.landed(db, across, 101, 50, 45, true, false))
+    assert.is_false(ns.Journey.landed(db, flight, 101, 50, 45, false, false))
+    assert.is_true(ns.Journey.landed(db, across, 102, 50, 50, false, false))
+  end)
+
+  it("never lands a turn-in", function()
+    assert.is_false(ns.Journey.landed(db, { kind = "turnin", mapID = 101, x = 40, y = 50 }, 101, 40, 50, false, false))
   end)
 end)

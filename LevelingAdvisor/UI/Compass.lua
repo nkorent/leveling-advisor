@@ -318,7 +318,7 @@ local function stepWords()
   elseif type(task) == "table" then
     m = ns.Util.safe(ns.UI.TaskBox.model, task, db, state, nil, ns.Util.name)
   end
-  return words or (type(m) == "table" and m.title) or (place and ns.Util.mapName(db, place.mapID)) or nil
+  return words or (type(m) == "table" and (m.words or m.title)) or (place and ns.Util.mapName(db, place.mapID)) or nil
 end
 
 local function update()

@@ -85,6 +85,7 @@ The "Source" column names the GlobalStrings tag (or `QuestInfo:<id>`). "no Blizz
 | Client | 클라이언트 | `VIDEO_OPTIONS_NEED_CLIENTRESTART` | |
 | Version | 버전 | `VERSION` | |
 | Tram / portal / zeppelin / boat / flight | 지하철 / 차원문 / 비행선 / 배 / 비행 경로 | `DUNGEON_FLOOR_DEEPRUNTRAM1` (깊은굴 지하철), `SPELL_FAILED_CUSTOM_ERROR_66` (차원문); 비행선, 배, 비행 경로: no Blizzard term found | |
+| Flight master | 비행 조련사 | `MINIMAP_TRACKING_FLIGHTMASTER` | "Go to the flight master in %s" → "%s의 비행 조련사에게 이동" |
 | Quest chain | 연계 퀘스트 | no Blizzard term (closest: `QUEST_CLASSIFICATION_QUESTLINE` 이야기 전개) | |
 | Guide (the addon's auto-waypoint) | 길 안내 | no Blizzard term (`GUIDE` 길잡이 is the newcomer guide) | |
 | The leveling book (the addon window) | 레벨업 안내서 / 안내서 | no Blizzard term | |

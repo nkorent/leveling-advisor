@@ -60,7 +60,7 @@ describe("Settings", function()
     assert.is_nil(ns.Settings.get("compassPos"))
     assert.same({ elite = true, dungeons = true, pinsAll = true, recorder = true, minimap = true,
       giverRibbon = true, guide = true, markerIcon = 7, taskBox = true, sectionCollapsed = false,
-      compass = true, pinScale = 1, fontScale = 1, windowScale = 1, compassScale = 1 }, ns.Settings.DEFAULTS)
+      compass = true, pinScale = 1, fontScale = 1, windowScale = 1, compassScale = 1, sectionSteps = 10 }, ns.Settings.DEFAULTS)
     assert.is_nil(ns.Settings.PER_CHARACTER.markerIcon) -- per account
     assert.is_nil(ns.Settings.PER_CHARACTER.taskBox)
     assert.is_nil(ns.Settings.PER_CHARACTER.sectionPos)
@@ -129,10 +129,10 @@ describe("Settings", function()
 
   it("aboutLine with and without data meta", function()
     local ns = setup()
-    assert.equals("Leveling Advisor 0.8.1 — GPL-3.0 — " .. SOURCES .. " Game data not built.",
+    assert.equals("Leveling Advisor 0.9.0 — GPL-3.0 — " .. SOURCES .. " Game data not built.",
       ns.Settings.aboutLine())
     ns.Data = { meta = { gameData = "1.60.1" } }
-    assert.equals("Leveling Advisor 0.8.1 — GPL-3.0 — " .. SOURCES .. " Game data 1.60.1.",
+    assert.equals("Leveling Advisor 0.9.0 — GPL-3.0 — " .. SOURCES .. " Game data 1.60.1.",
       ns.Settings.aboutLine())
   end)
 

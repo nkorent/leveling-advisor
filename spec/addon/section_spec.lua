@@ -50,6 +50,7 @@ describe("the Leveling Advisor section", function()
   local NO_GUIDE = { settings = { guide = false } } -- no guide waypoint of its own
   local KILL = "Marine Tidehunter"
   local GIVER = "Sentinel Shaya" -- quest 4763's giver
+  local PICKUP = "Pick up The Blackwood Corrupted from " .. GIVER -- its pickup
   local EVENTS = { "QUEST_LOG_UPDATE", "QUEST_ACCEPTED", "QUEST_TURNED_IN", "QUEST_REMOVED" }
   -- a line's tooltip (0.8.0): what a click does, with or without Shift+click
   local STEP_TIP = "Click: show on the map."
@@ -157,7 +158,7 @@ describe("the Leveling Advisor section", function()
     assert.is_true(f:IsShown())
     assert.equal("Leveling Advisor", f.header.Text:GetText())
     assert.is_true(fake.visible(f.header.Text))
-    assert.is_true(fake.visible(fake.text("Talk to " .. GIVER)))
+    assert.is_true(fake.visible(fake.text(PICKUP)))
     assert.equal("The Blackwood Corrupted", f.title:GetText())
     assert.is_true(fake.visible(f.title))
     -- the client has no tracker fonts or templates here: the box's fonts and colours
@@ -266,11 +267,11 @@ describe("the Leveling Advisor section", function()
     assert.equal(0, hide.n)
     assert.is_true(f:IsShown())
     assert.is_true(fake.visible(fake.text("Turn in to " .. KILL)))
-    assert.is_nil(fake.text("Talk to " .. GIVER))
+    assert.is_nil(fake.text(PICKUP))
     waypoint(ns, { { 4763, "pickup" } }, 37.4, 40.1) -- and on to A
     fake.flush()
     assert.equal(0, hide.n)
-    assert.is_true(fake.visible(fake.text("Talk to " .. GIVER)))
+    assert.is_true(fake.visible(fake.text(PICKUP)))
     assert.is_nil(fake.text("Turn in to " .. KILL))
     assert.equal(GIVER, ns.UI.Mark.covering(f.lines[1].icon).laName)
     assert.same({}, env.errors)
@@ -565,7 +566,7 @@ describe("the Leveling Advisor section", function()
     assert.same({}, env2.errors)
   end)
 
-  it("setNext shows \"Next:\" and at most 2 dimmed lines; nil gives the guide's own back", function()
+  it("setNext shows \"Next:\" and the dimmed lines up to Steps shown (0.9.0 Task 4b); nil gives the guide's own back", function()
     local ns, env, fake, _, Section = load()
     killWaypoint(ns, fake, 3)
     local f = Section.frame
@@ -577,8 +578,12 @@ describe("the Leveling Advisor section", function()
     assert.is_true(fake.visible(f.nextLabel))
     assert.equal("Turn in Panther Mastery", f.next[1]:GetText())
     assert.equal("Kill Young Panther", f.next[2]:GetText())
-    assert.is_nil(f.next[3])
-    assert.is_nil(fake.text("A third step"))
+    assert.equal("A third step", f.next[3]:GetText()) -- no longer cut to 2
+    ns.Settings.set("sectionSteps", 2)
+    fake.flush()
+    assert.is_false(fake.visible(f.next[3]))
+    ns.Settings.set("sectionSteps", 10)
+    fake.flush()
     for _, fs in ipairs({ f.nextLabel, f.next[1], f.next[2] }) do assert.same(GREY, { fs:GetTextColor() }) end
     assert.is_false(f.next[1].wordWrap) -- one line each
     assert.is_true(f:GetHeight() > h0)
@@ -599,14 +604,16 @@ describe("the Leveling Advisor section", function()
   end)
 
   it("while the guide runs, \"Next:\" shows the route's next 2 steps; paused, none", function()
-    local ns, env, fake, _, Section = load({ chardb = {} }) -- the guide is on: 4730's turn-in first
+    -- the guide is on: 4763's pickup first (the optimizer's step 1, 0.9.0 Task 2f), then Either
+    -- Way at 40, 40 and 4763's objectives
+    local ns, env, fake, _, Section = load({ chardb = {} })
     local f = Section.frame
     assert.is_true(f:IsShown())
-    assert.equal("Turn in to " .. KILL, f.lines[1].text:GetText())
+    assert.equal(PICKUP, f.lines[1].text:GetText())
     assert.is_true(fake.visible(f.nextLabel))
     -- in the task box's words (Model.yourRoute's `words`), else the route's own title
-    assert.equal("Talk to " .. GIVER, f.next[1]:GetText())
-    assert.equal("Darkshore (40.0, 40.0)", f.next[2]:GetText())
+    assert.equal("Darkshore (40.0, 40.0)", f.next[1]:GetText())
+    assert.equal("Objectives near (52.5, 33.4)", f.next[2]:GetText())
     ns.UI.Guide.pause()
     fake.flush()
     assert.is_true(ns.UI.Guide.paused())
@@ -620,15 +627,59 @@ describe("the Leveling Advisor section", function()
     assert.same({}, env.errors)
   end)
 
+  -- 0.9.0 Task 2b: the optimizer's full order replaces the plan's steps in place a few frames
+  -- after the greedy route (Advisor.onPlan). Lines the section drew before the swap must not stay.
+  it("\"Next:\" follows the plan's full order when it replaces the steps the section drew", function()
+    local ns, env, fake, _, Section = load({ chardb = {} }) -- the guide is on
+    local A, Model = ns.Advisor, ns.UI.Model
+    -- the job's order: the greedy route with steps 2 and 3 swapped, an order the lines can tell
+    local route = ns.Engine.route
+    ns.Engine.route = function(...)
+      local steps, job = route(...)
+      if job then
+        local out = {}
+        for i, s in ipairs(steps) do out[i] = s end
+        out[2], out[3] = out[3], out[2]
+        job = { run = function() return true end, result = out }
+      end
+      return steps, job
+    end
+    -- the job's frames (after(0)) wait until the section has drawn the greedy route
+    local held, after = {}, env.C_Timer.After
+    env.C_Timer.After = function(d, fn)
+      if d == 0 then held[#held + 1] = fn else after(d, fn) end
+    end
+    -- re-plans (a new key): the greedy route now, the job queued. It keeps the step the plan was
+    -- on, 4763's pickup (0.9.0 Task 2f), then the Marine Tidehunter's turn-in and Either Way.
+    fake.setState(ui.with("S18", { ignored = { [7007] = true } }))
+    local plan = A.cachedPlan(Model.topZone(A.last.rec).mapID)
+    assert.is_true(plan.improving)
+    fake.flush() -- the section draws
+    assert.equal(PICKUP, Section.frame.lines[1].text:GetText())
+    assert.equal("Turn in to " .. KILL, Section.frame.next[1]:GetText())
+    env.C_Timer.After = after
+    assert.is_true(#held > 0)
+    for _, fn in ipairs(held) do fn() end -- the job's slice: the steps replaced, onPlan heard
+    fake.flush()
+    assert.is_nil(plan.improving)
+    local want = Model.yourRoute(plan, A.last.state, A.db).steps[2]
+    assert.equal("Darkshore (40.0, 40.0)", want.words or want.title)
+    assert.equal("Darkshore (40.0, 40.0)", Section.frame.next[1]:GetText())
+    assert.same({}, env.errors)
+  end)
+
   it("Your route keeps each step's words: the book models them once, the section reads them", function()
     local ns, env, fake = load({ chardb = {} })
     local A, Model = ns.Advisor, ns.UI.Model
     local route = Model.yourRoute(A.cachedPlan(Model.topZone(A.last.rec).mapID), A.last.state, A.db)
     local words, titles = {}, {}
-    for i = 1, 5 do words[i], titles[i] = route.steps[i].words or false, route.steps[i].title end
-    assert.same({ "Turn in to " .. KILL, "Talk to " .. GIVER, false, false, "Kill " .. KILL }, words)
+    -- the optimized route (0.9.0 Task 2b) goes to 60.3, 20.3 before 966's objective, and (its step
+    -- 1 too, Task 2f) takes 4763's pickup first and the Marine Tidehunter's turn-in last
+    for i = 1, 7 do words[i], titles[i] = route.steps[i].words or false, route.steps[i].title end
+    assert.same({ PICKUP, false, false, false, "Kill " .. KILL, "Turn in to " .. GIVER, "Turn in to " .. KILL }, words)
     -- a pickup or turn-in step keeps its NPC title; an objective step is titled in its words
-    assert.same({ KILL, GIVER, "Darkshore (40.0, 40.0)", "Objectives near (52.5, 33.4)", "Kill " .. KILL }, titles)
+    assert.same({ GIVER, "Darkshore (40.0, 40.0)", "Objectives near (52.5, 33.4)", "Darkshore (60.3, 20.3)",
+      "Kill " .. KILL, GIVER, KILL }, titles)
     -- the section asks the box model for its own step only, not for the route's
     local model = ui.spy(ns.UI.TaskBox, "model")
     ns.UI.Section.refresh()
@@ -783,7 +834,7 @@ describe("the Leveling Advisor section", function()
     -- a pickup's line: the step's place
     waypoint(ns, { { 4763, "pickup" } }, 37.4, 40.1)
     fake.flush()
-    assert.equal("Talk to " .. GIVER, f.lines[1].text:GetText())
+    assert.equal(PICKUP, f.lines[1].text:GetText())
     leftClick(f.lines[1])
     assert.same({ 1439, 37.4, 40.1 }, shown(show)[5])
     -- a quest tracked on the map (no waypoint of ours): its place
@@ -799,10 +850,10 @@ describe("the Leveling Advisor section", function()
     local ns, env, fake, _, Section = load({ chardb = {} }) -- the guide's route (see above)
     local f = Section.frame
     local show = ui.spy(ns.UI.MapPulse, "show", function() end)
-    assert.equal("Talk to " .. GIVER, f.next[1]:GetText())
+    assert.equal("Darkshore (40.0, 40.0)", f.next[1]:GetText())
     leftClick(f.nextHits[1])
     leftClick(f.nextHits[2])
-    assert.same({ { 1439, 37.4, 40.1 }, { 1439, 40.0, 40.0 } }, shown(show))
+    assert.same({ { 1439, 40.0, 40.0 }, { 1439, 52.5, 33.4 } }, shown(show))
     -- setNext's places: a line without one gets no click area (no click, highlight or tooltip)
     Section.setNext({ "Turn in Panther Mastery", "Kill Young Panther" }, { { mapID = 1440, x = 10, y = 20 } })
     fake.flush()
@@ -1269,7 +1320,7 @@ describe("the Leveling Advisor section", function()
       fake.flush()
       assert.equal(0, env.C_SuperTrack.GetSuperTrackedQuestID())
       assert.same({ actions = { { 4763, "pickup" } } }, ns.MapPins.task())
-      assert.is_true(fake.visible(fake.text("Talk to " .. GIVER)))
+      assert.is_true(fake.visible(fake.text(PICKUP)))
       -- the player tracks 966 again (the quest tracker): it wins while the waypoint stays
       fake.superTrackedQuest = 966
       ns.Events.dispatch("SUPER_TRACKING_CHANGED")
@@ -1294,7 +1345,7 @@ describe("the Leveling Advisor section", function()
       fake.flush()
       assert.is_true(ns.MapPins.isOurWaypoint())
       assert.same({ actions = { { 4763, "pickup" } } }, ns.MapPins.task())
-      assert.is_true(fake.visible(fake.text("Talk to " .. GIVER)))
+      assert.is_true(fake.visible(fake.text(PICKUP)))
       assert.is_true(ns.UI.Nav.showQuest(966))
       fake.flush()
       assert.is_true(ns.MapPins.isOurWaypoint()) -- the guide's waypoint is still there
@@ -1303,13 +1354,13 @@ describe("the Leveling Advisor section", function()
       assert.is_true(Section.frame:IsShown())
       assert.equal("Kill " .. KILL, Section.frame.lines[1].text:GetText())
       assert.equal("3/10", Section.frame.lines[1].progress:GetText())
-      assert.is_nil(fake.text("Talk to " .. GIVER))
+      assert.is_nil(fake.text(PICKUP))
       -- resuming sets its waypoint again: the client tracks it instead of the quest
       assert.equal("set", ns.UI.Guide.continue())
       fake.flush()
       assert.equal(0, env.C_SuperTrack.GetSuperTrackedQuestID())
       assert.same({ actions = { { 4763, "pickup" } } }, ns.MapPins.task())
-      assert.equal("Talk to " .. GIVER, Section.frame.lines[1].text:GetText())
+      assert.equal(PICKUP, Section.frame.lines[1].text:GetText())
       assert.same({}, env.errors)
     end)
   end)
@@ -1410,7 +1461,7 @@ describe("the Leveling Advisor section", function()
       waypoint(ns, { { 4763, "pickup" } }, 37.4, 40.1)
       fake.flush()
       assert.same({ actions = { { 4763, "pickup" } } }, ns.MapPins.task())
-      assert.equal("Talk to " .. GIVER, Section.frame.lines[1].text:GetText())
+      assert.equal(PICKUP, Section.frame.lines[1].text:GetText())
       assert.same({}, env.errors)
     end)
 
@@ -1449,7 +1500,7 @@ describe("the Leveling Advisor section", function()
       cleared(ns, fake)
       assert.is_false(ns.UI.Guide.paused())
       assert.is_true(Section.frame:IsShown())
-      assert.equal("Talk to " .. GIVER, Section.frame.lines[1].text:GetText())
+      assert.equal(PICKUP, Section.frame.lines[1].text:GetText())
       assert.same({}, env.errors)
     end)
   end)
@@ -1463,12 +1514,12 @@ describe("the Leveling Advisor section", function()
       fake.setLog(4730, { complete = true, objectives = {} }) -- in the log, as in S18
       waypoint(ns, { { 4763, "pickup" }, { 4730, "turnin" } }, 37.4, 40.1)
       fake.flush()
-      assert.is_true(fake.visible(fake.text("Talk to " .. GIVER)))
+      assert.is_true(fake.visible(fake.text(PICKUP)))
       fake.setLog(4763, { objectives = {} }) -- accepted: in the log now
       ns.Events.dispatch("QUEST_ACCEPTED", 4763)
       fake.flush()
       assert.is_true(fake.visible(fake.text("Turn in to " .. KILL)))
-      assert.is_nil(fake.text("Talk to " .. GIVER))
+      assert.is_nil(fake.text(PICKUP))
       waypoint(ns, { { 4763, "pickup" } }, 37.4, 40.1)
       fake.flush()
       assert.is_false(Section.frame:IsShown())
@@ -1526,7 +1577,7 @@ describe("the Leveling Advisor section", function()
       -- a pickup is for a quest not in the log yet
       waypoint(ns, { { 4763, "pickup" } }, 37.4, 40.1)
       fake.flush()
-      assert.equal("Talk to " .. GIVER, Section.frame.lines[1].text:GetText())
+      assert.equal(PICKUP, Section.frame.lines[1].text:GetText())
       assert.is_true(Section.frame:IsShown())
       assert.same({}, env.errors)
     end)

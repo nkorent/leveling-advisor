@@ -487,13 +487,15 @@ describe("the map pulse", function()
     end)
 
     it("a \"Next:\" line rings its step: the guide's route and a Turn-in journey's stops", function()
-      load({ chardb = {} }) -- the guide on: 4730's turn-in, then 4763's pickup and Either Way at 40, 40
+      -- the guide on: 4763's pickup (the optimizer's step 1, 0.9.0 Task 2f), then Either Way at
+      -- 40, 40 and 4763's objectives at 52.5, 33.4
+      load({ chardb = {} })
       local f = ns.UI.Section.frame
-      assert.equal("Talk to Sentinel Shaya", f.next[1]:GetText())
+      assert.equal("Darkshore (40.0, 40.0)", f.next[1]:GetText())
       leftClick(f.nextHits[1])
-      near({ 374, -200.5 }, spot())
-      leftClick(f.nextHits[2])
       near({ 400, -200 }, spot())
+      leftClick(f.nextHits[2])
+      near({ 525, -167 }, spot())
       -- a journey: Gelkak Gyromast first, then Marine Tidehunter at 37, 44 and the boat at 32, 44
       load({ state = withDone(FOUR), chardb = {} })
       env.C_Map.GetBestMapForUnit = function() return 1439 end

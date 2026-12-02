@@ -650,8 +650,9 @@ function UI.playerInfo()
   return info
 end
 
--- Advisor results re-render the open book.
+-- Advisor results re-render the open book, and so does a plan's full order (Advisor.onPlan).
 ns.Advisor.onUpdate(function() UI.refresh() end)
+if type(ns.Advisor.onPlan) == "function" then ns.Advisor.onPlan(function() UI.refresh() end) end
 -- So does a new text size: the fonts are re-sized, the text is measured again.
 Style.onFontScale(function() UI.refresh() end)
 -- A new window size (the Options slider; the grip has already applied its own).

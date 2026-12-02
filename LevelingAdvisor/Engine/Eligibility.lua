@@ -7,6 +7,7 @@ local _, ns = ...
 local Eligibility = {}
 ns.Eligibility = Eligibility
 
+local EMPTY = {}
 local STATE_FACTION = { Alliance = 1, Horde = 2 }
 -- The data's faction id by the player state's faction (shared with Unlock, Travel,
 -- ZoneScore and Dungeons).
@@ -58,9 +59,44 @@ function Eligibility.levelWindow(state)
     state.level + ns.Tuning.MAX_LEVELS_ABOVE
 end
 
+-- The first of "faction", "race", "class" a quest's raw gate fails for the player, else nil. `faction`
+-- is the data's faction id (3: both); an unknown faction, either side's, fails. Shared by `check`
+-- (which names the reason) and `mayPass`.
+local function gateFailure(state, faction, raceMask, classMask)
+  local f = STATE_FACTION[state.faction]
+  if f == nil or faction == nil or (faction ~= 3 and faction ~= f) then return "faction" end
+  if not maskAllows(raceMask, state.raceMask) then return "race" end
+  if not maskAllows(classMask, state.classMask) then return "class" end
+end
+
+-- Whether a quest's prerequisites ({ all, any }, or nil: none) are done: every one of `all` and,
+-- when `any` is not empty, at least one of it.
+local function prereqsMet(prereq, completed)
+  if not prereq then return true end
+  for _, p in ipairs(prereq.all or EMPTY) do
+    if not completed[p] then return false end
+  end
+  local any = prereq.any or EMPTY
+  if #any == 0 then return true end
+  for _, p in ipairs(any) do
+    if completed[p] then return true end
+  end
+  return false
+end
+
+-- Whether `check` can pass quest `id` at all: false when the raw record (`db:gate`) already rules it
+-- out by what `check` tests first (completed, ignored, faction, race, class, a prerequisite not
+-- done), so the quest need not be decoded; true otherwise (the full `check` decides).
+function Eligibility.mayPass(db, id, state)
+  local completed = state.completed or EMPTY
+  if completed[id] or (state.ignored and state.ignored[id]) then return false end
+  local faction, raceMask, classMask, prereq = db:gate(id)
+  return gateFailure(state, faction, raceMask, classMask) == nil and prereqsMet(prereq, completed)
+end
+
 function Eligibility.check(db, quest, state)
   local id = quest.id
-  local completed = state.completed or {}
+  local completed = state.completed or EMPTY
   if completed[id] then return nil, "completed" end
   if Eligibility.logState(state, id) then return nil, "in-log" end
   if state.ignored and state.ignored[id] then return nil, "ignored" end
@@ -70,10 +106,8 @@ function Eligibility.check(db, quest, state)
     return nil, "no-data"
   end
 
-  local f = STATE_FACTION[state.faction]
-  if f == nil or (quest.faction ~= 3 and quest.faction ~= f) then return nil, "faction" end
-  if not maskAllows(quest.raceMask, state.raceMask) then return nil, "race" end
-  if not maskAllows(quest.classMask, state.classMask) then return nil, "class" end
+  local failure = gateFailure(state, quest.faction, quest.raceMask, quest.classMask)
+  if failure then return nil, failure end
 
   for _, other in ipairs(quest.exclusiveTo or {}) do
     if done(state, other) then return nil, "exclusive" end
@@ -87,20 +121,7 @@ function Eligibility.check(db, quest, state)
     return nil, "breadcrumb"
   end
 
-  local prereq = quest.prereq
-  if prereq then
-    for _, p in ipairs(prereq.all or {}) do
-      if not completed[p] then return nil, "prereq" end
-    end
-    local any = prereq.any or {}
-    if #any > 0 then
-      local ok = false
-      for _, p in ipairs(any) do
-        if completed[p] then ok = true; break end
-      end
-      if not ok then return nil, "prereq" end
-    end
-  end
+  if not prereqsMet(quest.prereq, completed) then return nil, "prereq" end
 
   if quest.requiredLevel > state.level + ns.Tuning.SOON_LEVELS then return nil, "level" end
 

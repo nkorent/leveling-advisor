@@ -9,7 +9,9 @@ local Mark = ns.UI.Mark
 -- The Leveling Advisor section (0.7.0): what to do at the waypoint, beside the game's quest
 -- tracker and in its look. It replaces the 0.5.0–0.6.x task box and shows the same content:
 -- the task box's model (UI/TaskBox.lua, pure) of the task MapPins.task() names, the place, then
--- up to NEXT_MAX dimmed "Next:" lines (the guide's following steps, or Section.setNext's). The
+-- up to Settings sectionSteps (1 to 10, default 10) dimmed "Next:" lines, one per step (the
+-- guide's following steps, or Section.setNext's); fewer when they would run past the bottom of
+-- the screen. The
 -- header bar reads "Leveling Advisor", or Section.setHeader's text while one is set.
 --   * While a Turn-in journey runs (UI/Journey.lua) the header reads "Turn-in route · 5 of 12"
 --     and "Next:" names its next steps; the block is its step (the guide's waypoint task).
@@ -41,7 +43,8 @@ local DASH_W = 8 -- a line's "- " is its own font string, as on the tracker: wra
 local PAD = 4 -- between a line's text, its count and its icon; after the "Next:" label
 local LINE_GAP = 4 -- between lines (the tracker's lineSpacing)
 local LINE_H = 12 -- the least height of a line
-local NEXT_MAX = 2
+local NEXT_MAX = ns.Settings.RANGES.sectionSteps.max -- the most "Next:" lines (the setting's largest)
+local coord = ns.Util.readableNumber
 local THROTTLE = 0.25 -- one pending refresh at a time: about 4 per second
 local DIM = 0.4 -- the [✖] icons' alpha in combat
 local FALLBACK_X, FALLBACK_Y = -80, -260 -- from UIParent's top right: under the minimap
@@ -425,42 +428,60 @@ end
 -- "Next:": the guide's following steps, or what Section.setNext gives.
 ---------------------------------------------------------------------------
 local guideLines, guidePlaces = {}, {} -- the guide's next steps' words and places, reused
-local readFor = {} -- the advisor result, plan and name change guideLines were read for
+-- the advisor result, plan, plan steps, current leg and name change guideLines were read for
+local readFor = {}
 local namesSeen = 0 -- names that arrived (Names.onChange)
 
--- While the guide runs: "Your route"'s 2 steps after the current one (the guide's plan, never
--- planned here: Advisor.cachedPlan), each in the task box's words (Model.yourRoute's `words`),
--- else the route's own title, and their places. Read once per advisor result, plan and arrived
--- name; nil while the guide is off or paused (the section then shows another task).
+-- While the guide runs: the steps of its route after its target (NEXT_MAX of them; the lines
+-- show as many as Settings sectionSteps asks, so a change of it reads nothing again) (the plan the route goes on
+-- with, never planned here: Advisor.routePlan is a read), and their places. On the way to the
+-- route's zone (0.9.0 Task 3) its legs left after the current one come first, in the task box's
+-- ride words (Journey.targetOf), then "Your route"'s steps from its first; else "Your route"'s
+-- steps after the current one, each in the task box's words (Model.yourRoute's `line`: a step's
+-- several things to do joined with " + ", else its `words`), else the route's own title. Read once per advisor result, plan, plan steps (the optimizer's full order
+-- replaces them in place: Advisor.onPlan), leg and arrived name; nil while the guide is off or
+-- paused (the section then shows another task).
 local function guideNext()
   local G, A, Model = ns.UI.Guide, ns.Advisor, ns.UI.Model
   if not (type(G) == "table" and G.enabled() and not G.paused()) then return nil end
   local last = A.last
-  local top = last and Model.topZone(last.rec)
-  local plan = top and A.cachedPlan(top.mapID)
+  local plan = last and type(A.routePlan) == "function" and A.routePlan()
   if not plan then return nil end
-  if readFor.last ~= last or readFor.plan ~= plan or readFor.names ~= namesSeen then
-    readFor.last, readFor.plan, readFor.names = last, plan, namesSeen
-    local route = Model.yourRoute(plan, last.state, A.db)
+  if readFor.last ~= last or readFor.plan ~= plan or readFor.steps ~= plan.steps or readFor.leg ~= plan.leg
+      or readFor.names ~= namesSeen then
+    readFor.last, readFor.plan, readFor.steps, readFor.leg, readFor.names = last, plan, plan.steps, plan.leg,
+      namesSeen
+    local route = Model.yourRoute(plan, last.state, A.db, NEXT_MAX + 1) -- the target and NEXT_MAX after it
     local steps = route and route.steps or EMPTY
+    local leg, step = 2, A.leg(plan) and 1 or 2 -- the next leg left and "Your route" step to show
     for i = 1, NEXT_MAX do
-      local step = steps[i + 1]
-      guideLines[i] = step and (step.words or step.title) or nil
-      guidePlaces[i] = step and step.place or nil
+      local l = A.leg(plan, leg)
+      local t = l and ns.UI.Journey.targetOf(l)
+      if t then
+        guideLines[i], guidePlaces[i], leg = t.label, t, leg + 1
+      else
+        local s = steps[step]
+        guideLines[i] = s and (s.line or s.words or s.title) or nil
+        guidePlaces[i] = s and s.place or nil
+        step = step + 1
+      end
     end
   end
   return guideLines, guidePlaces
 end
 
--- The "Next:" label and up to NEXT_MAX dimmed lines, one line each, from y down; returns the y
--- below them. Each line's click area (frame.nextHits) keeps the line's place and shows with the
--- line when it has one. A route that fails to build costs these lines only.
+-- The "Next:" label and up to Settings sectionSteps dimmed lines, one line each, from y down;
+-- returns the y below them. A line that would end below the screen's bottom (the section's top,
+-- GetTop, with the lines so far; the bottom is 0) is left out, and so are the ones after it: no
+-- other frame moves for it. Each line's click area (frame.nextHits) keeps the line's place and
+-- shows with the line when it has one. A route that fails to build costs these lines only.
 local function layoutNext(y)
   local list, places = nextLines, nextPlaces
   if not list then list, places = ns.Util.safe(guideNext) end
   local label, x = frame.nextLabel, 0
+  local top = coord(method(frame, "GetTop"))
   local n = 0
-  for i = 1, NEXT_MAX do
+  for i = 1, ns.Settings.number("sectionSteps") do
     local text = type(list) == "table" and list[i]
     if type(text) ~= "string" or text == "" then break end
     if i == 1 then
@@ -469,7 +490,12 @@ local function layoutNext(y)
       label:Show()
       x = math.ceil(tonumber(label:GetStringWidth()) or 0) + PAD
     end
-    y = layoutText(frame.next[i], text, x, y)
+    local below = layoutText(frame.next[i], text, x, y)
+    if top and top - (HEADER_H + FROM_HEADER - below) < 0 then
+      frame.next[i]:Hide() -- past the bottom of the screen
+      break
+    end
+    y = below
     -- its click area only with a place to show
     local hit = frame.nextHits[i]
     setSpot(hit, type(places) == "table" and places[i] or nil)
@@ -556,7 +582,6 @@ function Section.defaultSpot(trackerRect, screenW, sectionW)
 end
 
 -- A readable coordinate: a finite number, never a secret value (not even compared).
-local coord = ns.Util.readableNumber
 
 local function scaleOf(f)
   local s = coord(method(f, "GetEffectiveScale"))
@@ -609,8 +634,10 @@ local function startDrag()
   if mover then mover.startDrag() end
 end
 
+-- A drop moves the top: how many lines fit above the screen's bottom is worked out again.
 local function stopDrag()
   if mover then mover.stopDrag() end
+  Section.refresh()
 end
 
 -- "Reset position", /advisor tracker reset (and /advisor box reset): forgets the dragged spot
@@ -670,7 +697,7 @@ function Section.setHeader(text)
   if frame then frame.header.Text:SetText(headline or Style.TITLE) end
 end
 
--- The "Next:" lines: a list of strings (the first NEXT_MAX show, one line each; {} shows none),
+-- The "Next:" lines: a list of strings (the first sectionSteps show, one line each; {} shows none),
 -- or nil for the guide's own next steps. places (optional): each line's place ({ mapID, x, y }),
 -- which a click on the line shows on the map; a line without one does nothing.
 function Section.setNext(lines, places)
@@ -914,7 +941,9 @@ local function build()
     f.next[i], f.nextHits[i] = fs, hit
   end
   for _, fs in ipairs({ f.title, f.place }) do fs:SetWordWrap(true) end
-  for _, fs in ipairs({ f.place, f.nextLabel, f.next[1], f.next[2] }) do fs:Hide() end
+  f.place:Hide()
+  f.nextLabel:Hide()
+  for i = 1, NEXT_MAX do f.next[i]:Hide() end
   f.lines = rows
   return f
 end
@@ -997,8 +1026,10 @@ end
 if type(ns.UI.Journey) == "table" and type(ns.UI.Journey.onChange) == "function" then
   ns.UI.Journey.onChange(syncJourney)
 end
--- a new advisor result: an action of the task may be done now, and the route moved on
+-- a new advisor result: an action of the task may be done now, and the route moved on; a plan's
+-- full order: the "Next:" lines follow it
 ns.Advisor.onUpdate(refreshSoon)
+if type(ns.Advisor.onPlan) == "function" then ns.Advisor.onPlan(refreshSoon) end
 -- the guide paused, resumed or moved on: its "Next:" lines follow
 if type(ns.UI.Guide) == "table" and type(ns.UI.Guide.onChange) == "function" then
   ns.UI.Guide.onChange(refreshSoon)
@@ -1006,7 +1037,7 @@ end
 -- a new text size: the lines are measured again (after UI/Style.lua re-sized the fonts)
 if type(Style.onFontScale) == "function" then Style.onFontScale(refreshSoon) end
 ns.Settings.onChange(function(key, value)
-  if key == "taskBox" or key == "markerIcon" then refreshSoon() end
+  if key == "taskBox" or key == "markerIcon" or key == "sectionSteps" then refreshSoon() end
   -- turned on: the names of the task it now shows
   if key == "taskBox" then call(prefetchTask) end
   if key == "sectionCollapsed" and frame then

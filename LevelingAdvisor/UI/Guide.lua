@@ -1,7 +1,8 @@
 local _, ns = ...; ns.UI = ns.UI or {}; ns.UI.Guide = ns.UI.Guide or {}
 
 -- The guide: keeps the game's user waypoint on the next step of the top
--- recommended zone's route. The route is the book's own (Advisor.plan +
+-- recommended zone's route, or the next zone's once it ran out, with the rides that lead there
+-- first (0.9.0 Task 3: Advisor.routePlan). The route is the book's own (Advisor.routePlan +
 -- UI.Model.route), so the book and the guide always agree.
 --   * On each advisor result it sets the waypoint (MapPins.setWaypoint, quiet)
 --     when the target changes; in combat it waits for PLAYER_REGEN_ENABLED.
@@ -20,25 +21,25 @@ local _, ns = ...; ns.UI = ns.UI or {}; ns.UI.Guide = ns.UI.Guide or {}
 --   * It also follows progress: an objective count change (the log's light
 --     snapshot, read once per burst of QUEST_LOG_UPDATE), QUEST_ACCEPTED, QUEST_TURNED_IN,
 --     QUEST_REMOVED and ZONE_CHANGED_NEW_AREA ask for a result at most once per
---     PROGRESS_ASK_S (progress inside the window asks once when it ends), and
---     that result re-plans the top zone from where the player stands
---     (Advisor.progressed), so the next step is the best one from here.
+--     PROGRESS_ASK_S (progress inside the window asks once when it ends). The plan follows
+--     it in order (0.9.0 Task 2c): progress marks its actions done in place and the target is
+--     always its current step; the plan is made again only on its own triggers (off the route,
+--     a quest come or abandoned, a planned quest ruled out, a level up that changes the route's
+--     quests: Core/Plan.lua, Advisor.plan).
 --   * The book's "Your route" is the same plan, so progress is followed
---     while the book is open too, with the guide off or paused: the list re-plans as the
---     guide would (the same rate limit; the route's first stop is kept as the guide's target
---     is). Opening the book while the guide is not running counts as progress (nothing
---     followed it while the book was closed). Turned on or resumed with the book open, the
---     guide keeps the list's first stop. The guide's own asks (its target done, level up,
---     login) stay the guide's.
+--     while the book is open too, with the guide off or paused (the same rate limit). Opening
+--     the book while the guide is not running counts as progress (nothing followed it while the
+--     book was closed). The guide's own asks (its target done, level up, login) stay the
+--     guide's.
 --   * A waypoint the player reached (the game clears it on arrival) is not set
 --     again for the same target, not even after a /reload.
 --   * While a Turn-in journey runs (UI/Journey.lua) its current step is the target instead of
 --     the route's, and the route's progress asks wait (the journey moves the waypoint itself);
---     when it stops, a progress ask re-plans the top zone from where the player stands.
+--     when it stops, a progress ask brings the plan's current step back.
 --   * The two modes (0.8.0): "Turn in finished quests" starts a Turn-in journey (paused while
 --     one runs, the entry is "Continue turn-in route": Guide.continue, the journey kept; greyed
 --     out when there is nothing to turn in, 0.8.1); "Resume leveling guide"
---     (Guide.resumeLeveling) goes back to the leveling route.
+--     (Guide.resumeLeveling) goes back to the leveling route, at the plan's current step.
 -- On/off is the per-character setting "guide" (Core/Settings.lua keeps it in
 -- LevelingAdvisorCharDB.settings). The pause, the guide's last waypoint and
 -- the reached target live in LevelingAdvisorCharDB.guideState, made on the
@@ -189,15 +190,38 @@ local function openActions(step, state, db)
   return out
 end
 
--- The route's target. cached: read the plan made already, never make one (Advisor.cachedPlan).
-local function routeTarget(cached)
+-- The route model (Model.route) of a plan, built once per advisor result, plan, plan steps (the
+-- optimizer's full order replaces them in place: Advisor.onPlan) and arrived name: the target is
+-- asked for on every result, plan and journey change, and by the status lines.
+local modelFor = {}
+local namesSeen = 0 -- names that arrived (Names.onChange)
+local function routeModel(plan, last, db)
+  if modelFor.last ~= last or modelFor.plan ~= plan or modelFor.steps ~= plan.steps
+      or modelFor.names ~= namesSeen then
+    modelFor.last, modelFor.plan, modelFor.steps, modelFor.names = last, plan, plan.steps, namesSeen
+    modelFor.route = ns.UI.Model.route(plan, last.state, db)
+  end
+  return modelFor.route
+end
+
+-- The route's target: the plan the route goes on with (Advisor.routePlan: the top zone's, or the
+-- next zone's once its route ran out), its current leg while it leads there from away (a ride, as
+-- a Turn-in journey's: Journey.targetOf, with `zone` the plan's; once the ride is boarded, at where
+-- it lands: the waypoint points ahead, never back at the dock), else its current step.
+local function routeTarget()
   local A = ns.Advisor
   local last = A and A.last
-  local top = last and ns.UI.Model.topZone(last.rec)
-  if not top then return nil end
-  local plan
-  if cached then plan = A.cachedPlan(top.mapID) else plan = A.plan(top.mapID) end
-  local route = ns.UI.Model.route(plan, last.state, A.db)
+  local plan = last and type(A.routePlan) == "function" and A.routePlan()
+  if not plan then return nil end
+  local leg = A.leg(plan)
+  if leg then
+    local t = ns.UI.Journey.targetOf(leg)
+    local land = A.boarded(plan) and leg.arrive
+    if type(land) == "table" then t.mapID, t.x, t.y = land.mapID, land.x, land.y end
+    t.zone = plan.mapID
+    return t
+  end
+  local route = routeModel(plan, last, A.db)
   local i = route and route.current
   local step = i and route.steps[i]
   if not (step and hasPoint(step.place)) then return nil end
@@ -213,19 +237,19 @@ local function routeTarget(cached)
 end
 
 -- A running Turn-in journey's step goes first.
-local function findTarget(cached)
+local function findTarget()
   if journeying() then return ns.UI.Journey.target() end
-  return routeTarget(cached)
+  return routeTarget()
 end
 
--- The next step of the top zone's route: { mapID, x, y, questID, kind, objectiveIndex,
--- label, actions } (kind "pickup" | "objective" | "turnin"; objectiveIndex the objective's
--- index for an objective whose point names one, else nil; actions every open action of the
--- step, the target's first), or nil when there is none. While a Turn-in journey runs, its
--- current step (Journey.target: a turn-in, or kind "travel" with travel = { kind, to, label }
--- and no quest).
+-- The next step of the route: { mapID, x, y, questID, kind, objectiveIndex, label, actions }
+-- (kind "pickup" | "objective" | "turnin"; objectiveIndex the objective's index for an objective
+-- whose point names one, else nil; actions every open action of the step, the target's first),
+-- or nil when there is none. On the way to the route's zone, its current leg: kind "travel" with
+-- travel = { kind, to, label }, no quest, and zone the route's zone. While a Turn-in journey
+-- runs, its current step (Journey.target: a turn-in, or kind "travel" with travel and no quest).
 function Guide.target()
-  return (ns.Util.safe(findTarget, false))
+  return (ns.Util.safe(findTarget))
 end
 
 -- The objective index is part of the target: objective 2 at objective 1's place is a new
@@ -265,7 +289,7 @@ local function taken(t)
 end
 
 local placing = false -- inside place(): its own super-tracking is no player choice
-local progressAsk, keepNow -- defined with the progress wiring below
+local progressAsk -- defined with the progress wiring below
 
 local function place(t)
   local previous = spot()
@@ -343,17 +367,16 @@ end
 
 -- Sets the current target at once, and asks for a fresh result: the last one
 -- may be older than the quest log (the book computes only while it is open),
--- and the new result re-plans the top zone from where the player is now and moves
--- the waypoint on from a step done since. With the book open its list is fresh (progress is
--- followed while it is open), so that target, the list's first stop, is kept unless another
--- is clearly better; with the book closed nothing is kept.
+-- and the new result moves the waypoint on to the plan's current step, past the steps done since
+-- (0.9.0 Task 2c: the plan goes on where it was, unless it is off its route).
 local function resume()
   setPaused(false)
   lastKey = nil
+  call(ns.Advisor.resumeRoute) -- a trip to the next zone goes on from here (Core/PlanRoute.lua)
   local status, t = update(true)
-  -- a Turn-in journey moves the waypoint itself: a route re-plan now would go unused (its stop
-  -- asks for one)
-  if not journeying() then progressAsk(bookShown() and keepNow() or nil) end
+  -- a Turn-in journey moves the waypoint itself: a result now would go unused (its stop asks for
+  -- one)
+  if not journeying() then progressAsk() end
   return status, t
 end
 
@@ -406,8 +429,8 @@ function Guide.resumable()
 end
 
 -- Back to the leveling route: a running Turn-in journey stops ("Turn-in route stopped."; its stop
--- re-plans the top zone from where the player stands), then the guide is turned on when it is
--- off (on resumes it) and resumed when it is paused. Its target is the route's again.
+-- asks for a fresh result), then the guide is turned on when it is off (on resumes it) and
+-- resumed when it is paused. Its target is the plan's current step again.
 function Guide.resumeLeveling()
   if journeyRunning() then ns.UI.Journey.stop("manual") end
   if not Guide.enabled() then
@@ -442,9 +465,13 @@ function Guide.describe()
   end
   local t = Guide.target()
   if not t then return L["Guide: on — no next step right now."] end
-  local zone = ns.Util.zoneName(ns.Advisor.db, t.mapID) or Locale.format("map %s", tostring(t.mapID))
-  return Locale.format("Guide: on — next: %s (%s), %s %s.", tostring(t.label),
-    WHAT[t.kind] or tostring(t.kind), zone, ns.UI.Style.coords(t.x, t.y))
+  local db = ns.Advisor.db
+  local zone = ns.Util.zoneName(db, t.mapID) or Locale.format("map %s", tostring(t.mapID))
+  -- a leg to the route's zone says where it leads; a Turn-in journey's ride is the turn-in route
+  local what = t.zone and Locale.format("Next zone — %s", ns.Util.zoneName(db, t.zone) or tostring(t.zone))
+    or WHAT[t.kind] or tostring(t.kind)
+  return Locale.format("Guide: on — next: %s (%s), %s %s.", tostring(t.label), what, zone,
+    ns.UI.Style.coords(t.x, t.y))
 end
 
 function Guide.debugLine()
@@ -475,7 +502,7 @@ local function onWaypointUpdated()
   if who == "none" and arrived(p) then
     setSpot(nil)
     setReached(lastKey)
-    return
+    return "reached"
   end
   setPaused(true, who == "none" and "removed" or "replaced")
 end
@@ -504,7 +531,8 @@ local function onSuperTracking()
   local ST = type(C_SuperTrack) == "table" and C_SuperTrack or nil
   if not ST or type(ST.GetSuperTrackedQuestID) ~= "function" then return end
   local ok, id = pcall(ST.GetSuperTrackedQuestID)
-  if ok and type(id) == "number" and id > 0 then setPaused(true, "tracking") end
+  id = ok and ns.Util.readableNumber(id) or nil
+  if id and id > 0 then setPaused(true, "tracking") end
 end
 
 -- Off: clears the user waypoint while it is still the one the guide set (a
@@ -548,8 +576,8 @@ local function logSnapshot()
     local id = type(info) == "table" and not info.isHeader and not info.isHidden and info.questID
     if type(id) == "number" and not parts[id] then
       local part = tostring(id) .. (call(Q.IsComplete, id) == true and "c" or "")
-      local objectives = call(Q.GetQuestObjectives, id)
-      if type(objectives) == "table" then
+      local objectives = ns.Adapter.liveObjectives(id)
+      if objectives then
         for _, o in ipairs(objectives) do
           if type(o) == "table" then
             part = part .. ":" .. tostring(o.numFulfilled) .. (o.finished and "f" or "")
@@ -565,31 +593,17 @@ local function logSnapshot()
   return table.concat(ids, ";")
 end
 
--- A progress-driven ask: the result re-plans the top zone from the player's position,
--- keeping the current target as the first stop unless another is clearly better (`keep`;
--- Resume passes none). The log seen now is the baseline: the log update that follows an
--- accept or a turn-in is no second progress. shot (optional): the log as readLog has just read
--- it (a snapshot string), so it is not read again; anything else (a timer's or an event's
--- argument, passed on by the callers below) is no read.
-function progressAsk(keep, shot)
+-- A progress-driven ask: a fresh result, which marks the plan's actions done (and checks it:
+-- Advisor.plan). The log seen now is the baseline: the log update that follows an accept or a
+-- turn-in is no second progress. shot (optional): the log as readLog has just read it (a
+-- snapshot string), so it is not read again; anything else (a timer's or an event's argument,
+-- passed on by the callers below) is no read.
+function progressAsk(shot)
   progressWaiting, timerRearmed = false, false
   lastProgressAsk = now()
   logShot = type(shot) == "string" and shot or logSnapshot()
-  call(ns.Advisor.progressed, keep)
+  call(ns.Advisor.progressed)
   askResult()
-end
-
--- The current target, for the re-plan to keep.
-local function keepOf(t)
-  if not t then return nil end
-  return { questID = t.questID, kind = t.kind, objectiveIndex = t.objectiveIndex }
-end
-
--- What a progress re-plan keeps first: the guide's target while it runs the route, else the
--- route's current first stop as the book shows it (the plan made already; none is made for it).
-function keepNow()
-  if active() and not journeying() then return keepOf(current) end
-  return keepOf(ns.Util.safe(routeTarget, true))
 end
 
 -- Calls fn in `wait` seconds; returns whether the timer was set (not without C_Timer).
@@ -614,7 +628,7 @@ local function progressDue(shot)
       return
     end
   end
-  progressAsk(keepNow(), shot)
+  progressAsk(shot)
 end
 
 -- Progress seen: ask at once, or once the window of the last progress ask ends. Without
@@ -624,7 +638,7 @@ local function onProgress(shot)
   if not following() then return end
   local t = now()
   if not (t and lastProgressAsk) or t - lastProgressAsk >= Guide.PROGRESS_ASK_S then
-    progressAsk(keepNow(), shot)
+    progressAsk(shot)
     return
   end
   if progressWaiting then return end
@@ -634,8 +648,8 @@ end
 
 -- The book opened while the guide is not running the route (off, paused, or a Turn-in journey
 -- moving it): nothing followed the progress (or the walk) made while it was closed, so the open
--- counts as progress: one re-plan from where the player is, rate-limited like any. The guide
--- running the route followed all along.
+-- counts as progress: one fresh result, rate-limited like any. The guide running the route
+-- followed all along.
 local function onBookShown()
   if active() and not journeying() then return end
   onProgress()
@@ -688,20 +702,34 @@ ns.Advisor.onUpdate(function(_, last)
   end
   update(false)
 end)
+-- A plan's full order arrived a few frames after it was made (Advisor.onPlan): a plan with no kept
+-- step may start elsewhere now (0.9.0 Task 2f), and the waypoint follows.
+if type(ns.Advisor.onPlan) == "function" then ns.Advisor.onPlan(function() update(false) end) end
 
 -- The Turn-in journey moved on: its step is the target now. Started, it continues the guide
--- itself (Guide.continue); stopped, the route comes back through a progress ask, which re-plans
--- the top zone from where the player stands.
+-- itself (Guide.continue); stopped, the route comes back through a progress ask: the plan's
+-- current step, past what the journey did.
 local function onJourney(why)
   if why == "start" then return end
   if why == "stop" then
-    if active() then progressAsk(nil) end
+    if active() then
+      call(ns.Advisor.resumeRoute)
+      progressAsk()
+    end
     return
   end
   update(false)
 end
 if type(ns.UI.Journey) == "table" and type(ns.UI.Journey.onChange) == "function" then
   ns.UI.Journey.onChange(onJourney)
+end
+
+-- a name the route shows arrived in the client's language
+ns.UI.Names.onChange(function() namesSeen = namesSeen + 1 end)
+
+-- the route's trip waits while the guide does not run it (Core/PlanRoute.lua: held)
+if ns.Plan then
+  ns.Plan.holdWhen(function() return not active() or journeyRunning() end)
 end
 
 ns.Settings.onChange(function(key, value)
@@ -719,7 +747,6 @@ if type(ns.UI.onBuild) == "function" then
   ns.UI.onBuild(function(f) ns.Util.method(f, "HookScript", "OnShow", onBookShown) end)
 end
 
-ns.Events.on("USER_WAYPOINT_UPDATED", onWaypointUpdated)
 ns.Events.on("SUPER_TRACKING_CHANGED", onSuperTracking)
 for event, seconds in pairs(Guide.AUTO_TRACK_S) do
   ns.Events.on(event, function() autoTracking(seconds) end)
@@ -728,6 +755,19 @@ ns.Events.on("QUEST_LOG_UPDATE", onQuestLog)
 for _, event in ipairs({ "QUEST_ACCEPTED", "QUEST_TURNED_IN", "QUEST_REMOVED", "ZONE_CHANGED_NEW_AREA" }) do
   ns.Events.on(event, onProgress)
 end
+-- On a leg to the route's zone (0.9.0 Task 3), a landing within the zone (off the taxi, in a new
+-- subzone or indoors: a flight's end, a Hearthstone) is progress too: the plan moves on to the
+-- next leg on a result (the events the Turn-in journey moves on by).
+local function onLanding()
+  if current and current.zone ~= nil and active() and not journeying() then onProgress() end
+end
+for _, event in ipairs({ "ZONE_CHANGED", "ZONE_CHANGED_INDOORS", "PLAYER_CONTROL_GAINED" }) do
+  ns.Events.on(event, onLanding)
+end
+-- reaching a leg's start (a dock) is progress too: the plan sees the ride boarded (onLanding)
+ns.Events.on("USER_WAYPOINT_UPDATED", function()
+  if onWaypointUpdated() == "reached" then onLanding() end
+end)
 ns.Events.on("PLAYER_LEVEL_UP", function()
   if active() then askResult() end
 end)

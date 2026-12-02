@@ -280,7 +280,9 @@ describe("Route.forZone: the weighed next stop", function()
     local data = H.data()
     data.quests = {}
     for i, p in ipairs(points) do
-      data.quests[9100 + i] = { "Hunt " .. i, 1, nil, nil, 15, 18, 1, 1439, 0, nil,
+      -- p[3]: the quest's level (default 18, yellow for S18), required 2 below
+      local level = p[3] or 18
+      data.quests[9100 + i] = { "Hunt " .. i, 1, nil, nil, level - 3, level, 1, 1439, 0, nil,
         { 1, 3001, 1439, 90.0, 90.0 }, { 1, 3001, 1439, 90.0, 90.0 }, { { 1439, p[1], p[2], 1 } },
         "Kill 10 beasts.", nil, nil, 1000, 1, nil, nil, nil, nil, nil, nil, nil,
         { { 1, 500 + i, "Beast " .. i, 10 } } }
@@ -303,11 +305,14 @@ describe("Route.forZone: the weighed next stop", function()
     -- 400 yd = 6.67 units east; 150 yd = 2.5 units west
     local d = dbOf({ { 16.67, 50.0 }, { 16.67, 50.5 }, { 16.67, 49.5 }, { 7.5, 50.0 } })
     local s = stateOf(4)
-    for _, improve in ipairs({ false, true }) do
-      local steps = Route.forZone(d, s, 1439, Candidates.build(d, s), { improve = improve })
-      assert.same({ 9101, 9102, 9103 }, firstIDs(steps))
-      assert.same({ 9104 }, firstIDs({ steps[2] }))
-    end
+    local steps = Route.forZone(d, s, 1439, Candidates.build(d, s), { improve = false })
+    assert.same({ 9101, 9102, 9103 }, firstIDs(steps))
+    assert.same({ 9104 }, firstIDs({ steps[2] }))
+    -- the route for time takes the one 150 yd west first, the turn-ins at 90, 90 being east past
+    -- the three (0.9.0 Task 2f: with no kept step, step 1 is the optimizer's too)
+    steps = Route.forZone(d, s, 1439, Candidates.build(d, s), {})
+    assert.same({ 9104 }, firstIDs(steps))
+    assert.same({ 9101, 9102, 9103 }, firstIDs({ steps[2] }))
   end)
 
   it("goes to 1 ready objective 150 yd away before 3 at 3000 yd", function()
@@ -461,9 +466,10 @@ describe("Route.forZone: fix round 1", function()
     end)
   end)
 
-  -- Minor 8: hysteresis. A re-plan keeps the current target (opts.keep: its quest, kind and
-  -- objective index) while it is ready, unless another stop scores ROUTE_SWITCH_GAIN (1.25)
-  -- times better.
+  -- A re-plan keeps the current target (opts.keep: its quest, kind and objective index) as step 1
+  -- while it is ready, whatever another stop scores (0.9.0 Task 2f: never leave the quest the
+  -- player is doing; until then another stop 25% better took over), and the optimizer leaves it
+  -- there. A route with no kept step leaves step 1 to the optimizer too, for time.
   describe("keeping the current target", function()
     -- The player at 10, 50; 9204's objective A at 15, 50 (300 yd east), 9205's objective B at
     -- x west of the player (B's distance sets its score). Turn-ins far off at 90, 90.
@@ -490,10 +496,15 @@ describe("Route.forZone: fix round 1", function()
       assert.equals(9204, first(d, s, KEEP_A))
     end)
 
-    it("switches when another stop is at least 25% better", function()
-      -- B at 204 yd: 1 / 354, 27% better than 1 / 450
-      local d, s = dbOf(6.6), state()
-      assert.equals(9205, first(d, s, KEEP_A))
+    it("keeps it however much better another stop scores", function()
+      -- B at 204 yd: 1 / 354, 27% better than 1 / 450; at 30 yd: 2.5 times better
+      for _, bx in ipairs({ 6.6, 9.5 }) do
+        local d, s = dbOf(bx), state()
+        assert.equals(9205, first(d, s))
+        assert.equals(9204, first(d, s, KEEP_A))
+        local steps = Route.forZone(d, s, 1439, Candidates.build(d, s), { keep = KEEP_A, improve = false })
+        assert.equals(9204, steps[1].actions[1][1])
+      end
     end)
 
     it("switches when the kept target is no longer ready", function()
@@ -501,8 +512,146 @@ describe("Route.forZone: fix round 1", function()
       assert.equals(9205, first(d, state({ [1] = { have = 10, need = 10, finished = true } }), KEEP_A))
     end)
 
-    it("has the gain in Tuning", function()
-      assert.equals(1.25, ns.Tuning.ROUTE_SWITCH_GAIN)
+    -- 0.9.0 final review, Minor 2: an objective with points at several hubs (49 in the data have
+    -- more than one point on a map) is kept at the one nearest the player, not the last in the
+    -- hubs' order. 9206's objective 1 at 15, 50 (300 yd east of the player) and at 40, 50 (1800 yd).
+    it("keeps the nearest place of a kept objective with points at several hubs", function()
+      local near, far = { 1439, 15.0, 50.0, 1 }, { 1439, 40.0, 50.0, 1 }
+      for _, points in ipairs({ { near, far }, { far, near } }) do
+        local data = H.data()
+        data.quests = { [9206] = rec("Hunt C", { 90.0, 90.0 }, points, { { 1, 801, "Boar", 10 } }) }
+        local d = ns.DB.new(data)
+        local s = with(S18, { x = 10.0, y = 50.0, completed = {}, log = { [9206] = { complete = false } } })
+        local keep = { questID = 9206, kind = "objective", objectiveIndex = 1 }
+        for _, improve in ipairs({ false, true }) do
+          local steps = Route.forZone(d, s, 1439, Candidates.build(d, s), { keep = keep, improve = improve })
+          assert.same({ 9206, "objective", 15.0, 50.0 },
+            { steps[1].actions[1][1], steps[1].actions[1][2], steps[1].x, steps[1].y })
+        end
+      end
+    end)
+
+    it("has no switch gain in Tuning", function()
+      assert.is_nil(ns.Tuning.ROUTE_SWITCH_GAIN)
+    end)
+
+    -- Without a kept step (a fresh plan, an off-route re-plan) step 1 is the optimizer's: 9301's
+    -- objective is 120 yd east of the player, on the way to 9302's three objectives 600 yd east
+    -- (their turn-ins further east at 90, 90). The weighed choice goes to the three first (3 / 750
+    -- over 1 / 270) and back; the route for time picks 9301 up on the way.
+    describe("a route with no kept step", function()
+      local function onTheWay()
+        local data = H.data()
+        data.quests = {}
+        data.quests[9301] = rec("Hunt A", { 90.0, 90.0 }, { { 1439, 12.0, 50.0, 1 } }, { { 1, 801, "Boar", 10 } })
+        data.quests[9302] = rec("Hunt B", { 90.0, 90.0 },
+          { { 1439, 20.0, 50.0, 1 }, { 1439, 20.0, 50.5, 2 }, { 1439, 20.0, 49.5, 3 } },
+          { { 1, 802, "Wolf", 10 }, { 1, 803, "Bear", 10 }, { 1, 804, "Cat", 10 } })
+        local s = with(S18, { x = 10.0, y = 50.0, completed = {},
+          log = { [9301] = { complete = false }, [9302] = { complete = false } } })
+        return ns.DB.new(data), s
+      end
+      local function seconds(d, steps, s)
+        return H.seconds(ns, d, steps, { 1439, s.x, s.y })
+      end
+
+      it("lets the optimizer choose step 1 for time", function()
+        local d, s = onTheWay()
+        local c = Candidates.build(d, s)
+        assert.equals(9302, Route.forZone(d, s, 1439, c, { improve = false })[1].actions[1][1])
+        local fresh = Route.forZone(d, s, 1439, c, {})
+        assert.equals(9301, fresh[1].actions[1][1])
+        -- faster than the route that keeps the weighed step 1
+        local held = Route.forZone(d, s, 1439, c, { keep = { questID = 9302, kind = "objective", objectiveIndex = 1 } })
+        assert.equals(9302, held[1].actions[1][1])
+        assert.is_true(seconds(d, fresh, s) < seconds(d, held, s))
+      end)
+
+      it("sliced: the greedy route now, and a job whose order may move step 1 (job.free)", function()
+        local d, s = onTheWay()
+        local c = Candidates.build(d, s)
+        local steps, job = Route.forZone(d, s, 1439, c, { sliced = true })
+        assert.equals(9302, steps[1].actions[1][1])
+        assert.is_true(job.free)
+        while not job.run() do end
+        assert.equals(9301, job.result[1].actions[1][1])
+        -- with a kept step, never
+        local _, kept = Route.forZone(d, s, 1439, c, { sliced = true,
+          keep = { questID = 9302, kind = "objective", objectiveIndex = 1 } })
+        assert.is_false(kept.free)
+        -- a kept step that is not ready is no kept step
+        local _, gone = Route.forZone(d, s, 1439, c, { sliced = true,
+          keep = { questID = 9399, kind = "objective" } })
+        assert.is_true(gone.free)
+      end)
+
+      -- The ruling on the free step 1 (0.9.0 Task 2f): the route starts with the ready step nearest
+      -- to the player unless the free order is Tuning.ROUTE_FIRST_GAIN_S (60 s) or more faster
+      -- than the best order that starts there. The player at 50, 50; 9311's objective (the nearest
+      -- ready step) `nx` west, 9312's objective at 60, 50 (600 yd east); both turn-ins at 20, 50
+      -- far west. The free order goes east first and does 9311 on the way back west.
+      local function nearOrFar(nx)
+        local data = H.data()
+        data.quests = {}
+        data.quests[9311] = rec("Near", { 20.0, 50.0 }, { { 1439, nx, 50.0, 1 } }, { { 1, 811, "Boar", 10 } })
+        data.quests[9312] = rec("Far", { 20.0, 50.0 }, { { 1439, 60.0, 50.0, 1 } }, { { 1, 812, "Wolf", 10 } })
+        local s = with(S18, { x = 50.0, y = 50.0, completed = {},
+          log = { [9311] = { complete = false }, [9312] = { complete = false } } })
+        local d = ns.DB.new(data)
+        local _, job = Route.forZone(d, s, 1439, Candidates.build(d, s), { sliced = true })
+        while not job.run() do end
+        return job
+      end
+
+      it("starts with the ready step nearest to the player while the free order saves under 60 s", function()
+        assert.equals(60, ns.Tuning.ROUTE_FIRST_GAIN_S)
+        -- 9311 at 47, 50 (180 yd): east first is 3000 yd, 9311 first 3360 yd: 51 s
+        local job = nearOrFar(47.0)
+        assert.equals(9311, job.result[1].actions[1][1])
+        assert.is_true(job.stats.nearFirst)
+      end)
+
+      it("keeps the free order when it saves 60 s or more", function()
+        -- 9311 at 45, 50 (300 yd): east first is 3000 yd, 9311 first 3600 yd: 86 s
+        local job = nearOrFar(45.0)
+        assert.equals(9312, job.result[1].actions[1][1])
+        assert.is_nil(job.stats.nearFirst)
+      end)
+
+      -- The fixture's Darkshore: having left the route to 966's objective (56, 26: 30 yd away), the
+      -- plan made again from there goes to The Lost Mine (345 yd) first in the free order, 5 s
+      -- faster than 966 first: it starts with 966.
+      it("made again beside 966's objective, starts there rather than at The Lost Mine", function()
+        local s = with(S18, { x = 56.0, y = 26.0, completed = { [4762] = true, [965] = true, [4730] = true, [5061] = true },
+          log = { [966] = { complete = false } } })
+        local steps = Route.forZone(db, s, 1439, Candidates.build(db, s), {})
+        assert.same({ 966, "objective" }, { steps[1].actions[1][1], steps[1].actions[1][2] })
+      end)
+
+      -- S18 at 38, 41: the ready step nearest is Sentinel Shaya's 4763 pickup (51 yd), step 1; the
+      -- Marine Tidehunter's turn-in (191 yd, 4730) is the weighed choice but not the nearest, and
+      -- the free order does it last. Beside the Tidehunter (25 yd) the turn-in is step 1.
+      it("starts with the nearest ready step: 4763's pickup at 38, 41, the ready turn-in beside it", function()
+        local function first(s, opts)
+          local a = Route.forZone(db, s, 1439, Candidates.build(db, s), opts)[1].actions[1]
+          return { a[1], a[2] }
+        end
+        local s = S18
+        assert.same({ 4730, "turnin" }, first(s, { improve = false }))
+        assert.same({ 4763, "pickup" }, first(s, {}))
+        assert.same({ 4730, "turnin" }, first(with(s, { x = 36.9, y = 44.8 }), {}))
+      end)
+
+      it("away from the zone step 1 stays the greedy's (its legs lead there)", function()
+        local d, s = onTheWay()
+        s = with(s, { mapID = 1440, x = 50.0, y = 50.0 })
+        local c = Candidates.build(d, s)
+        local steps, job = Route.forZone(d, s, 1439, c, { sliced = true })
+        assert.is_false(job.free)
+        while not job.run() do end
+        local function place(step) return { step.x, step.y, step.actions[1][1] } end
+        assert.same(place(steps[1]), place(job.result[1]))
+      end)
     end)
   end)
 end)

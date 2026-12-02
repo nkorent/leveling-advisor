@@ -882,6 +882,200 @@ describe("the Turn-in journey", function()
     end)
   end)
 
+  describe("the Leveling Advisor section, more steps (0.9.0 Task 4b)", function()
+    it("Next: names every step left up to Steps shown, and follows the setting at once", function()
+      load()
+      Journey.start()
+      fake.flush()
+      local f = ns.UI.Section.frame
+      -- 4 steps: the 3 after the current one (the section used to cut them to 2)
+      assert.equal("Turn in to Marine Tidehunter", f.next[1]:GetText())
+      assert.equal("Take the boat to Loch Modan", f.next[2]:GetText())
+      assert.equal("Filthy Paws", f.next[3]:GetText())
+      assert.is_true(fake.visible(f.next[3]))
+      local steps = ui.spy(Journey, "steps")
+      ns.Settings.set("sectionSteps", 2)
+      fake.flush()
+      assert.is_false(fake.visible(f.next[3]))
+      assert.is_true(fake.visible(f.next[2]))
+      -- the journey is not asked again: its lines are the same, only fewer show
+      assert.equal(0, steps.n)
+      ns.Settings.set("sectionSteps", 10)
+      fake.flush()
+      assert.is_true(fake.visible(f.next[3]))
+      assert.same({}, env.errors)
+    end)
+  end)
+
+  -- 0.9.0 Task 2d: the route is today's order at once; the order job (Engine/JourneyOrder.lua)
+  -- finds the fastest order, one slice per frame through the scheduler.
+  describe("the fastest order", function()
+    -- Journey.plan's sliced plan with a stand-in job: done on its `runs`-th slice (its slice
+    -- `failAt` throws), its result the same steps with the first two swapped, 600 s. -> the jobs
+    -- made, each { n = its slices run }
+    local function standIn(runs, failAt)
+      local real, jobs = ns.Journey.plan, {}
+      ns.Journey.plan = function(...)
+        local plan, reason, skipped = real(...)
+        if plan then
+          local steps = {}
+          for i, st in ipairs(plan.steps) do
+            local c = {}
+            for k, v in pairs(st) do c[k] = v end
+            if c.quests then c.quests = { unpack(st.quests) } end
+            steps[i] = c
+          end
+          steps[1], steps[2] = steps[2], steps[1]
+          local rec = { n = 0 }
+          jobs[#jobs + 1] = rec
+          plan.job = {
+            run = function()
+              rec.n = rec.n + 1
+              if rec.n == failAt then error("the search broke") end
+              if rec.n < runs then return false end
+              plan.job.result = { steps = steps, seconds = 600, skipped = plan.skipped }
+              return true
+            end,
+          }
+        end
+        return plan, reason, skipped
+      end
+      return jobs
+    end
+
+    it("is the fastest order at once when its job is done in the first slice, with its minutes", function()
+      load()
+      local jobs = standIn(1)
+      assert.is_true((Journey.start()))
+      assert.equal(1, jobs[1].n)
+      assert.same({ "turnin", { 4730 } }, { current().kind, current().quests })
+      assert.same({ 1, 4 }, { Journey.progress() })
+      lastWaypoint(1439, 37, 44)
+      assert.is_true(said(out, "Turn-in route: 3 stops, about 10 min."))
+      fake.flush()
+      assert.equal(1, jobs[1].n)
+      assert.same({ 4730 }, current().quests)
+      assert.same({}, env.errors)
+    end)
+
+    it("is today's order at once, and the fastest order once its job is done on a later frame", function()
+      load()
+      local jobs = standIn(3)
+      local changes = {}
+      Journey.onChange(function(why) changes[#changes + 1] = why end)
+      assert.is_true((Journey.start()))
+      assert.equal(1, jobs[1].n)
+      assert.same({ 965, 966 }, current().quests)
+      lastWaypoint(1439, 55, 24.9)
+      assert.is_true(said(out, "Turn-in route: 3 stops, about 13 min."))
+      fake.flush()
+      assert.equal(3, jobs[1].n)
+      assert.same({ "turnin", { 4730 } }, { current().kind, current().quests })
+      assert.same({ 1, 4 }, { Journey.progress() })
+      assert.equal("step", changes[#changes])
+      lastWaypoint(1439, 37, 44)
+      -- and is followed as any route: its turn-in takes its quest out
+      turnIn(4730)
+      assert.same({ 965, 966 }, current().quests)
+      assert.same({ 2, 4 }, { Journey.progress() })
+      assert.same({}, env.errors)
+    end)
+
+    it("keeps today's order once a quest of the route is handed in before the job is done", function()
+      load()
+      local jobs = standIn(3)
+      Journey.start()
+      turnIn(965)
+      fake.flush()
+      assert.equal(3, jobs[1].n)
+      assert.same({ 966 }, current().quests)
+      assert.same({ "turnin", "turnin", "boat", "turnin" }, kinds())
+      assert.same({}, env.errors)
+    end)
+
+    it("keeps today's order once a ride has landed before the job is done", function()
+      -- 1081 only: the boat across the sea first, then its turn-in
+      load({ state = withDone({ 1081 }) })
+      local jobs = standIn(3)
+      Journey.start()
+      assert.same({ "boat", "turnin" }, kinds())
+      local boat = current()
+      stand(boat.to, boat.arrive.x, boat.arrive.y)
+      ns.Events.dispatch("ZONE_CHANGED_NEW_AREA")
+      assert.same({ "turnin" }, kinds())
+      fake.flush()
+      assert.equal(3, jobs[1].n)
+      assert.same({ "turnin", { 1081 } }, { current().kind, current().quests })
+      assert.same({}, env.errors)
+    end)
+
+    it("drops the job of a route stopped or planned again", function()
+      load()
+      local jobs = standIn(2)
+      Journey.start()
+      Journey.stop("manual")
+      fake.flush()
+      assert.equal(1, jobs[1].n)
+      assert.is_false(Journey.active())
+      -- started again while the first route's job waits: only the new one's order is taken
+      Journey.start()
+      Journey.start()
+      fake.flush()
+      assert.same({ 1, 1, 2 }, { jobs[1].n, jobs[2].n, jobs[3].n })
+      assert.same({ 4730 }, current().quests)
+      assert.same({}, env.errors)
+    end)
+
+    it("runs no slice at once in combat: the job waits for the fight's end", function()
+      load()
+      local jobs = standIn(1)
+      fake.combat(true)
+      assert.is_true((Journey.start()))
+      assert.equal(0, jobs[1].n)
+      assert.same({ 965, 966 }, current().quests)
+      fake.flush()
+      assert.equal(0, jobs[1].n)
+      fake.combat(false)
+      ns.Events.dispatch("PLAYER_REGEN_ENABLED")
+      fake.flush()
+      assert.equal(1, jobs[1].n)
+      assert.same({ 4730 }, current().quests)
+      assert.same({}, env.errors)
+    end)
+
+    -- A /reload-only update does not load a new TOC file (Engine/JourneyOrder.lua): today's order.
+    it("without the order search (a /reload after the update) follows today's order, without an error", function()
+      load()
+      ns.JourneyOrder = nil
+      assert.is_true((Journey.start()))
+      assert.same({ "turnin", "turnin", "boat", "turnin" }, kinds())
+      assert.same({ 965, 966 }, current().quests)
+      assert.is_true(said(out, "Turn-in route: 3 stops, about 13 min."))
+      fake.flush()
+      turnIn(965, 966)
+      assert.same({ 4730 }, current().quests)
+      assert.same({}, env.errors)
+    end)
+
+    it("a job that breaks leaves today's order, its error reported once", function()
+      load()
+      local jobs = standIn(1, 1)
+      Journey.start()
+      assert.same({ 965, 966 }, current().quests)
+      assert.equal(1, #env.errors)
+      fake.flush()
+      assert.equal(1, jobs[1].n)
+      -- on a later slice: the scheduler reports it once and drops the job
+      Journey.stop()
+      jobs = standIn(3, 2)
+      Journey.start()
+      fake.flush()
+      assert.equal(2, jobs[1].n)
+      assert.same({ 965, 966 }, current().quests)
+      assert.equal(2, #env.errors)
+    end)
+  end)
+
   describe("fail-soft", function()
     it("costs nothing while no journey runs: no plan, no position read", function()
       load()

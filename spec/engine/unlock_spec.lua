@@ -584,6 +584,20 @@ describe("Unlock.path", function()
       assert.same({ "1/65", "64/100", "65/65" }, positions(quests, { 1, 64, 100 }))
     end)
 
+    it("builds the followers from the raw prerequisites, decoding no other quest or stub", function()
+      local quests = { [A] = Q("A"), [B] = Q("B", { all = { A } }), [C] = Q("C", { all = { B, X } }),
+        [D] = Q("D", { any = { A, X } }) }
+      db = ns.DB.new({ quests = quests, questStubs = { [X] = stub("S", { all = { A } }) } })
+      local decoded = {}
+      for _, name in ipairs({ "quest", "stub" }) do
+        local read = db[name]
+        db[name] = function(self, id) decoded[name .. id] = true; return read(self, id) end
+      end
+      -- A -> B -> C, A -> stub X -> C, and D after A or X: the longest chain after A is two
+      assert.same({ index = 1, length = 3 }, ns.Unlock.position(db, A, player()))
+      assert.same({ quest101 = true }, decoded) -- only the asked quest's own record
+    end)
+
     it("builds the followers once per database", function()
       local quests = { [A] = Q("A"), [B] = Q("B", { all = { A } }), [C] = Q("C", { all = { B } }) }
       db = ns.DB.new({ quests = quests })

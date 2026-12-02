@@ -27,6 +27,17 @@ local L = ns.L
 
 local PREFIX = "|cffffd100Leveling Advisor:|r "
 
+-- A list of names as one text: the first `max` joined by the list separator, then "+N more"
+-- for the rest. `names` holds at least min(total, max) of them; `total` is how many there are
+-- (default #names).
+function Util.nameList(names, max, total)
+  total = total or #names
+  local shown = {}
+  for i = 1, math.min(total, max) do shown[i] = names[i] end
+  if total > max then shown[#shown + 1] = ns.Locale.plural(total - max, "+%d more") end
+  return table.concat(shown, L[", @@the separator between the names of a list"])
+end
+
 -- pcall wrapper: returns fn's results, or nil when fn is not a function or throws.
 local function unwrap(ok, ...)
   if ok then return ... end
@@ -80,6 +91,9 @@ function Util.readableNumber(v)
   if Util.isSecret(v) or type(v) ~= "number" or v ~= v or v == math.huge or v == -math.huge then return nil end
   return v
 end
+
+-- Whether the player is on a flight (UnitOnTaxi), read fail-soft: false when it cannot tell.
+function Util.onTaxi() return Util.readable(Util.call(UnitOnTaxi, "player")) == true end
 
 -- Game names in the client's language (UI/Names.lua), looked up when used and fail-soft:
 -- a file added in an update is not loaded until the client restarts, and some specs load
@@ -201,6 +215,7 @@ end
 
 -- NPC id is the 6th "-" separated field of Creature-/Vehicle- GUIDs.
 function Util.npcIDFromGUID(guid)
+  guid = Util.readable(guid)
   if type(guid) ~= "string" then return nil end
   local kind, id = guid:match("^(%a+)%-[^-]*%-[^-]*%-[^-]*%-[^-]*%-(%d+)%-")
   if kind ~= "Creature" and kind ~= "Vehicle" then return nil end

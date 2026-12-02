@@ -22,7 +22,7 @@ local function printSummary()
     say(ns.Util.COMBAT_MSG)
     return
   end
-  local rec, err = A.compute()
+  local rec, err = A.compute(true) -- with the route: its "Your route" lines
   if not rec then
     say(Locale.format("Could not compute recommendations: %s", tostring(err)))
     return
@@ -30,7 +30,7 @@ local function printSummary()
   -- the book's "Your route" (UI/Model.lua); a route that fails to build costs the section only
   local Model = ns.UI and ns.UI.Model
   local route = Model and Model.topRoute
-    and ns.Util.safe(Model.topRoute, rec, A.last and A.last.state, A.db) or nil
+    and ns.Util.safe(Model.topRoute, A.last and A.last.state, A.db) or nil
   local lines = A.summaryLines(rec, route)
   if #lines == 0 then
     say(L["No recommendations for this character right now."])

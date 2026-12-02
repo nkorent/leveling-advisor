@@ -302,6 +302,48 @@ local QUESTS = "LevelingAdvisor/Data/Quests.lua"
   end)
 end)
 
+-- mayPass screens a quest by its raw gate (faction, race and class masks, prerequisites) before it
+-- is decoded: false only where Eligibility.check would also refuse it for that reason.
+describe("Eligibility.mayPass", function()
+  local E = H.load().Eligibility
+  local DRUID_NE = { faction = "Alliance", raceMask = 8, classMask = 1024, completed = {}, ignored = {} }
+
+  -- a db whose quest 1 has the given raw gate: faction, raceMask, classMask, prereq
+  local function pass(state, faction, raceMask, classMask, prereq)
+    local db = { gate = function() return faction, raceMask, classMask, prereq end }
+    return E.mayPass(db, 1, state)
+  end
+
+  it("lets a quest for the player's faction, race and class through", function()
+    assert.is_true(pass(DRUID_NE, 1, 8, 1024))
+    assert.is_true(pass(DRUID_NE, 3)) -- both factions, no masks
+  end)
+
+  it("refuses another faction, an unknown faction, and a missing record", function()
+    assert.is_false(pass(DRUID_NE, 2))
+    assert.is_false(pass(DRUID_NE, nil))
+    assert.is_false(pass({ completed = {}, ignored = {} }, 1)) -- the player's faction is unknown
+  end)
+
+  it("refuses a race or a class the masks leave out", function()
+    assert.is_false(pass(DRUID_NE, 1, 1, 1024))
+    assert.is_false(pass(DRUID_NE, 1, 8, 1))
+  end)
+
+  it("refuses a completed or an ignored quest", function()
+    assert.is_false(pass(H.with(DRUID_NE, { completed = { [1] = true } }), 3))
+    assert.is_false(pass(H.with(DRUID_NE, { ignored = { [1] = true } }), 3))
+  end)
+
+  it("needs every prerequisite of `all` and one of `any` done", function()
+    local done = H.with(DRUID_NE, { completed = { [10] = true, [11] = true, [20] = true } })
+    assert.is_true(pass(done, 3, nil, nil, { all = { 10, 11 }, any = { 20, 21 } }))
+    assert.is_false(pass(done, 3, nil, nil, { all = { 10, 12 } }))
+    assert.is_false(pass(done, 3, nil, nil, { any = { 21, 22 } }))
+    assert.is_true(pass(done, 3, nil, nil, { any = {} }))
+  end)
+end)
+
 describe("Eligibility.otherFaction", function()
   local ns = H.load()
   local other = ns.Eligibility.otherFaction

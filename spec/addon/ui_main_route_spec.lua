@@ -140,7 +140,7 @@ describe("main page: Your route", function()
     local p = plan()
     local steps = {}
     for i = 1, 12 do steps[i] = p.steps[(i - 1) % 6 + 1] end
-    ui.spy(ns.Advisor, "plan", function() return { mapID = 1439, steps = steps } end)
+    ui.spy(ns.Advisor, "routePlan", function() return { mapID = 1439, steps = steps } end)
     ns.UI.refresh()
     assert.equal(8, #stepRows(box))
     assert.equal("12", box.rows[1].frame.laHeader.count:GetText())
@@ -209,7 +209,7 @@ describe("main page: Your route", function()
 
     it("with an empty plan, and the sections keep their rows", function()
       local box = open({ state = "S18" })
-      ui.spy(ns.Advisor, "plan", function() return { mapID = 1439, steps = {} } end)
+      ui.spy(ns.Advisor, "routePlan", function() return { mapID = 1439, steps = {} } end)
       ns.UI.refresh()
       assert.is_nil(routeHeader(box))
       assert.is_truthy(fake.rowFrame(4730))
@@ -222,7 +222,7 @@ describe("main page: Your route", function()
       for _, step in ipairs(plan().steps) do
         for _, a in ipairs(step.actions) do done[a[1]] = true end
       end
-      ui.spy(ns.Advisor, "plan", (function()
+      ui.spy(ns.Advisor, "routePlan", (function()
         local p = plan()
         return function() return p end
       end)())
@@ -290,6 +290,8 @@ describe("main page: Your route", function()
       assert.equal(1, routes.n)
     end)
 
+    -- 0.9.0 Task 2c: progress marks the plan in place; off its route on two results in a row the
+    -- plan is made again (spec/addon/follow_plan_spec.lua).
     it("changes together with the guide after progress and a re-plan", function()
       local box = open()
       fake.useClock()
@@ -302,7 +304,16 @@ describe("main page: Your route", function()
       ns.Adapter.snapshot = function() return walked() end
       update()
       fake.flush()
-      assert.equal(1, routes.n) -- one re-plan, read by both
+      assert.equal(0, routes.n) -- one result off the route: the plan and its first step stay
+      assert.equal(4763, firstStep(box).quests[1].questID)
+      assert.equal(4763, Guide.target().questID)
+      fake.advance(3)
+      liveLog(log966(2))
+      update()
+      fake.flush()
+      assert.equal(1, routes.n) -- the second: one re-plan, read by both
+      -- leaving the route keeps nothing (0.9.0 Task 2f): the plan starts with the ready step beside
+      -- the player, 966's objective (The Lost Mine first would save only 5 s)
       local t = Guide.target()
       assert.same({ 966, "objective" }, { t.questID, t.kind })
       local first = firstStep(box)
@@ -311,7 +322,7 @@ describe("main page: Your route", function()
       assert.same({}, env.errors)
     end)
 
-    it("off, with the book open: progress re-plans the section, at most once per 2 s", function()
+    it("off, with the book open: progress off the route re-plans the list once, as the guide would", function()
       local box = open({ chardb = { settings = { guide = false } } })
       fake.useClock()
       liveLog(log966(0))
@@ -320,19 +331,25 @@ describe("main page: Your route", function()
       assert.equal(4763, firstStep(box).quests[1].questID)
       local routes = ui.spy(ns.Engine, "route")
       ns.Adapter.snapshot = function() return walked() end
-      for i = 1, 3 do
+      liveLog(log966(1))
+      update()
+      fake.flush()
+      assert.equal(0, routes.n) -- off the route on one result: no re-plan
+      assert.equal(4763, firstStep(box).quests[1].questID)
+      for i = 2, 3 do
+        fake.advance(0.5)
         liveLog(log966(i))
         update()
         fake.flush()
-        fake.advance(0.5)
       end
-      assert.equal(1, routes.n) -- t = 0, 0.5, 1: one re-plan
+      assert.equal(1, routes.n) -- and on the next: made again from here, once (beside the player)
       assert.same({ 1, 966, "objective" }, { firstStep(box).index, firstStep(box).quests[1].questID,
         plan().steps[1].actions[1][2] })
-      fake.advance(0.6) -- t = 2.1: the progress seen at 0.5 and 1 re-plans now
+      fake.advance(2.1)
+      liveLog(log966(4))
       update()
       fake.flush()
-      assert.equal(2, routes.n)
+      assert.equal(1, routes.n)
       -- turned on, the guide's target is the section's first row
       Guide.setEnabled(true)
       fake.flush()
@@ -358,8 +375,9 @@ describe("main page: Your route", function()
     end)
 
     -- Fix round 1 (review I1): a guide that is not running followed nothing while the book was
-    -- closed, so the book's open counts as progress: one re-plan from where the player is
-    -- (rate-limited like any progress ask), and the list shows what the guide will do.
+    -- closed, so the book's open counts as progress: one fresh result (rate-limited like any
+    -- progress ask), and the list shows what the guide will do. Since 0.9.0 Task 2c that result
+    -- marks the plan in place; off its route on it and the next one, the plan is made again.
     local function closedProgress(box, pausedOrOff)
       fake.useClock()
       liveLog(log966(0))
@@ -381,42 +399,47 @@ describe("main page: Your route", function()
     end
 
     for _, how in ipairs({ "paused", "off" }) do
-      it(how .. ", the book closed during progress: opening it re-plans once from where the player is", function()
+      it(how .. ", the book closed during progress: opening it asks for a result; the list shows what the guide will do", function()
         local box = open(how == "off" and { chardb = { settings = { guide = false } } } or nil)
         closedProgress(box, how)
         local routes = ui.spy(ns.Engine, "route")
+        local n = ns.Advisor.computes
         ns.UI.open()
         fake.flush()
-        assert.equal(1, routes.n)
+        assert.equal(n + 1, ns.Advisor.computes)
+        assert.equal(0, routes.n) -- one result off the route
         local first = firstStep(box)
-        assert.same({ 1, 966 }, { first.index, first.quests[1].questID })
+        assert.same({ 1, 4763 }, { first.index, first.quests[1].questID })
         local t = Guide.target()
         assert.same({ t.x, t.y }, { first.place.x, first.place.y })
-        -- followed again: Resume (or turning it on) keeps that stop; the waypoint goes where the list starts
+        -- followed again: Resume (or turning it on) asks for the next result, off the route too: the
+        -- plan is made from where the player is, and the waypoint goes where the list starts
         if how == "paused" then Guide.continue() else Guide.setEnabled(true) end
         fake.flush()
+        assert.equal(1, routes.n)
+        -- made again keeping nothing (0.9.0 Task 2f): it starts beside the player, at 966's objective
         t = Guide.target()
         assert.same({ 966, t.x, t.y }, { firstStep(box).quests[1].questID, firstStep(box).place.x, firstStep(box).place.y })
         assert.same({}, env.errors)
       end)
     end
 
-    it("opened again within 2 s, the book re-plans only once the window ends", function()
+    it("opened again within 2 s, the book asks for a result only once the window ends", function()
       local box = open({ chardb = { settings = { guide = false } } })
       closedProgress(box, "off")
-      local routes = ui.spy(ns.Engine, "route")
+      local n = ns.Advisor.computes
       ns.UI.open()
       fake.flush()
-      assert.equal(1, routes.n)
+      assert.equal(n + 1, ns.Advisor.computes)
       ns.UI.close()
       fake.advance(0.5)
       ns.UI.open()
       fake.flush()
-      assert.equal(1, routes.n)
+      assert.equal(n + 1, ns.Advisor.computes)
       fake.advance(2)
       update()
       fake.flush()
-      assert.equal(2, routes.n)
+      assert.equal(n + 2, ns.Advisor.computes)
     end)
 
     it("with the guide running, opening the book re-plans nothing (it followed all along)", function()
@@ -429,21 +452,8 @@ describe("main page: Your route", function()
       assert.equal(0, routes.n)
     end)
 
-    it("a re-plan that cannot read the route reports the error and still re-plans", function()
-      open({ chardb = { settings = { guide = false } } })
-      fake.flush()
-      ns.UI.close()
-      ns.Advisor.cachedPlan = function() error("cached plan broke") end
-      local routes = ui.spy(ns.Engine, "route")
-      ns.UI.open()
-      fake.flush()
-      assert.equal(1, routes.n)
-      assert.equal(1, #env.errors)
-      assert.truthy(env.errors[1]:find("cached plan broke", 1, true))
-    end)
-
-    -- Fix round 1 (review M1): turned on with the book open, the guide keeps the list's first stop
-    -- unless another is clearly better: step 1 does not flip because hysteresis held it.
+    -- Fix round 1 (review M1): turned on with the book open, the guide keeps the list's first stop:
+    -- since 0.9.0 Task 2c it goes on with the plan, and the list is that plan.
     it("turned on with the book open, the guide keeps the list's first stop", function()
       local function rec(name, points, objectives)
         return { name, 1, nil, nil, 15, 18, 1, 1439, 0, nil, { 1, 3002, 1439, 80.0, 80.0 },
@@ -458,7 +468,10 @@ describe("main page: Your route", function()
       liveLog({ [966] = { complete = false, kills = 0 }, [9201] = { complete = false, kills = 0 } })
       update()
       fake.flush()
-      -- at 33.8, 45.2 objective 2 scores 7% better: the list holds objective 1
+      -- the list's first stop: the plan's step 1 (the optimizer's for time, 0.9.0 Task 2f)
+      local first = plan().steps[1].actions[1]
+      local title = stepRows(box)[1].frame.laStep.title:GetText()
+      -- progress at 33.8, 45.2, near 9201's objective 2: the list holds its first stop
       ns.Adapter.snapshot = function()
         local s = g18({ [9201] = { complete = false } })
         s.x, s.y = 33.8, 45.2
@@ -467,19 +480,19 @@ describe("main page: Your route", function()
       liveLog({ [966] = { complete = false, kills = 1 }, [9201] = { complete = false, kills = 0 } })
       update()
       fake.flush()
-      assert.equal("Kill Thistle Boar", stepRows(box)[1].frame.laStep.title:GetText())
+      assert.equal(title, stepRows(box)[1].frame.laStep.title:GetText())
       fake.advance(3)
       local routes = ui.spy(ns.Engine, "route")
       Guide.setEnabled(true)
       fake.flush()
-      assert.equal(1, routes.n) -- turning it on still re-plans from where the player is
+      assert.equal(0, routes.n) -- turning it on goes on with the plan (0.9.0 Task 2c)
       local t = Guide.target()
-      assert.same({ 9201, "objective", 1 }, { t.questID, t.kind, t.objectiveIndex })
-      assert.equal("Kill Thistle Boar", stepRows(box)[1].frame.laStep.title:GetText())
+      assert.same({ first[1], first[2], first[3] }, { t.questID, t.kind, t.objectiveIndex })
+      assert.equal(title, stepRows(box)[1].frame.laStep.title:GetText())
       assert.same({}, env.errors)
     end)
 
-    it("off, the re-plan keeps the first stop unless another is clearly better", function()
+    it("off, progress near another stop keeps the list's first stop", function()
       local function rec(name, points, objectives)
         return { name, 1, nil, nil, 15, 18, 1, 1439, 0, nil, { 1, 3002, 1439, 80.0, 80.0 },
           { 1, 3002, 1439, 80.0, 80.0 }, points, "Kill them.", nil, nil, 1000, 1, nil, nil, nil, nil,
@@ -490,11 +503,13 @@ describe("main page: Your route", function()
           { { 1, 601, "Thistle Boar", 8 }, { 1, 602, "Grell", 6 } })
       end, state = g18({ [9201] = { complete = false } }), chardb = { settings = { guide = false } } })
       fake.useClock()
-      assert.same({ 9201, "objective", 1 }, plan().steps[1].actions[1])
       liveLog({ [966] = { complete = false, kills = 0 }, [9201] = { complete = false, kills = 0 } })
       update()
       fake.flush()
-      -- the player moved to 33.8, 45.2: objective 2 (86 yd) scores 7% better than objective 1 (102 yd)
+      -- the list's first stop: the plan's step 1 (the optimizer's for time, 0.9.0 Task 2f)
+      local first = plan().steps[1].actions[1]
+      local title = stepRows(box)[1].frame.laStep.title:GetText()
+      -- the player moved to 33.8, 45.2, 86 yd from 9201's objective 2
       ns.Adapter.snapshot = function()
         local s = g18({ [9201] = { complete = false } })
         s.x, s.y = 33.8, 45.2
@@ -503,8 +518,8 @@ describe("main page: Your route", function()
       liveLog({ [966] = { complete = false, kills = 1 }, [9201] = { complete = false, kills = 0 } })
       update()
       fake.flush()
-      assert.same({ 9201, "objective", 1 }, plan().steps[1].actions[1])
-      assert.equal("Kill Thistle Boar", stepRows(box)[1].frame.laStep.title:GetText())
+      assert.equal(first, plan().steps[1].actions[1])
+      assert.equal(title, stepRows(box)[1].frame.laStep.title:GetText())
     end)
   end)
 

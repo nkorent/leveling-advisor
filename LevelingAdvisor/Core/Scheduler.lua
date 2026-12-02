@@ -18,6 +18,9 @@ function Scheduler.new(deps)
     dirty = false,
     attempted = false,
     runs = 0,
+    jobs = {},
+    jobArmed = false,
+    jobsWaiting = false,
   }, Sched)
 end
 
@@ -65,7 +68,54 @@ function Sched:request(reason)
   end
 end
 
+-- Background work in slices (0.9.0 Task 2b: the zone route's optimizer, Advisor.plan). A job is
+-- a function that does one slice of its work and returns true once the work is done. The jobs
+-- run one slice per frame (after(0, ...)), one job after the other in the order given; in combat
+-- they wait for the fight's end. A job that throws is reported and dropped.
+function Sched:addJob(job)
+  local jobs = self.jobs
+  jobs[#jobs + 1] = job
+  local ok, err = pcall(self._armJobs, self)
+  if not ok then
+    -- no timer: the job would never run
+    if jobs[#jobs] == job then jobs[#jobs] = nil end
+    error(err, 0)
+  end
+end
+
+function Sched:_armJobs()
+  if self.jobArmed or #self.jobs == 0 then return end
+  if self.deps.inCombat() then
+    self.jobsWaiting = true
+    return
+  end
+  self.jobArmed = true
+  local ok, err = pcall(self.deps.after, 0, function() self:_jobSlice() end)
+  if not ok then
+    self.jobArmed = false
+    error(err, 0)
+  end
+end
+
+function Sched:_jobSlice()
+  self.jobArmed = false
+  local job = self.jobs[1]
+  if not job then return end
+  if self.deps.inCombat() then
+    self.jobsWaiting = true
+    return
+  end
+  local ok, done = pcall(job)
+  if not ok then ns.Util.report(done) end
+  if (not ok or done) and self.jobs[1] == job then table.remove(self.jobs, 1) end
+  self:_armJobs()
+end
+
 function Sched:onCombatEnd()
+  if self.jobsWaiting then
+    self.jobsWaiting = false
+    self:_armJobs()
+  end
   if not self.pending then return end
   self.pending = false
   local force = self.pendingForce

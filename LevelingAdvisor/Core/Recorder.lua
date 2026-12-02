@@ -122,54 +122,60 @@ end
 ---------------------------------------------------------------------------
 -- Real WoW API (every call fail-soft).
 ---------------------------------------------------------------------------
+-- Every value the recorder stores or compares is read through Util.readable / readableNumber: a
+-- secret value (the client hides some GUIDs, positions and ids) reads as none.
 local function g(name)
   return function(...)
-    return ns.Util.call(_G[name], ...)
+    return ns.Util.readableNumber(ns.Util.call(_G[name], ...))
   end
 end
 
 function Recorder.realApi()
-  local call = ns.Util.call
+  local call, readable, readableNumber = ns.Util.call, ns.Util.readable, ns.Util.readableNumber
   local function gossip()
     local out = {}
-    local list = type(C_GossipInfo) == "table" and call(C_GossipInfo.GetAvailableQuests) or nil
+    local list = type(C_GossipInfo) == "table" and readable(call(C_GossipInfo.GetAvailableQuests)) or nil
     if type(list) == "table" then
       for _, q in ipairs(list) do
-        out[#out + 1] = { questID = q.questID, questLevel = q.questLevel }
+        if type(q) == "table" and not ns.Util.isSecret(q) then
+          out[#out + 1] = { questID = readableNumber(q.questID), questLevel = readableNumber(q.questLevel) }
+        end
       end
     end
     return out
   end
   local function greeting()
     local out = {}
-    local n = tonumber(call(_G.GetNumAvailableQuests)) or 0
+    local n = readableNumber(call(_G.GetNumAvailableQuests)) or 0
     for i = 1, n do
-      local q = select(5, call(_G.GetAvailableQuestInfo, i))
-      local lvl = call(_G.GetAvailableLevel, i)
+      local q = readableNumber(select(5, call(_G.GetAvailableQuestInfo, i)))
+      local lvl = readableNumber(call(_G.GetAvailableLevel, i))
       if q then out[#out + 1] = { questID = q, questLevel = lvl } end
     end
     return out
   end
   return {
     questID = g("GetQuestID"),
-    npcGUID = function() return call(_G.UnitGUID, "npc") end,
+    npcGUID = function() return readable(call(_G.UnitGUID, "npc")) end,
     mapID = function()
-      return type(C_Map) == "table" and call(C_Map.GetBestMapForUnit, "player") or nil
+      return type(C_Map) == "table" and readableNumber(call(C_Map.GetBestMapForUnit, "player")) or nil
     end,
     position = function(mapID)
       if type(C_Map) ~= "table" then return nil end
-      local p = call(C_Map.GetPlayerMapPosition, mapID, "player")
+      local p = readable(call(C_Map.GetPlayerMapPosition, mapID, "player"))
       if type(p) ~= "table" then return nil end
       local x, y = call(p.GetXY, p)
+      x, y = readableNumber(x), readableNumber(y)
+      if not (x and y) then return nil end
       return x, y
     end,
     rewardXP = g("GetRewardXP"),
-    numChoices = function() return tonumber(call(_G.GetNumQuestChoices)) or 0 end,
-    choiceLink = function(i) return call(_G.GetQuestItemLink, "choice", i) end,
-    numRewards = function() return tonumber(call(_G.GetNumQuestRewards)) or 0 end,
-    rewardLink = function(i) return call(_G.GetQuestItemLink, "reward", i) end,
-    level = function() return call(_G.UnitLevel, "player") end,
-    now = function() return call(_G.time) end,
+    numChoices = function() return readableNumber(call(_G.GetNumQuestChoices)) or 0 end,
+    choiceLink = function(i) return readable(call(_G.GetQuestItemLink, "choice", i)) end,
+    numRewards = function() return readableNumber(call(_G.GetNumQuestRewards)) or 0 end,
+    rewardLink = function(i) return readable(call(_G.GetQuestItemLink, "reward", i)) end,
+    level = function() return readableNumber(call(_G.UnitLevel, "player")) end,
+    now = function() return readableNumber(call(_G.time)) end,
     gossipAvailable = gossip,
     greetingAvailable = greeting,
   }

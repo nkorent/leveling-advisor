@@ -29,13 +29,13 @@ describe("task box model", function()
 
   it("1. NPC pickup", function()
     local db = mkdb({ [1] = q(1, "Fresh Start") }, NPCS)
-    assert.same({ title = "Fresh Start", lines = { { text = "Talk to Marshal Dughan", mark = "Marshal Dughan", markID = 100, done = false } } },
+    assert.same({ title = "Fresh Start", lines = { { text = "Pick up Fresh Start from Marshal Dughan", mark = "Marshal Dughan", markID = 100, done = false } } },
       model(task({ 1, "pickup" }), db))
   end)
 
   it("2. object pickup has no mark", function()
     local db = mkdb({ [1] = q(1, "Wanted", { giver = { kind = 2, id = 5, mapID = 1, x = 1, y = 2, name = "Wanted Poster" } }) }, NPCS)
-    assert.same({ title = "Wanted", lines = { { text = "Look for Wanted Poster", done = false } } },
+    assert.same({ title = "Wanted", lines = { { text = "Pick up Wanted from Wanted Poster", done = false } } },
       model(task({ 1, "pickup" }), db))
   end)
 
@@ -43,15 +43,27 @@ describe("task box model", function()
     local qs = {}
     for i = 1, 5 do qs[i] = q(i, "Q" .. i) end
     local db = mkdb(qs, NPCS)
-    assert.same({ title = "3 quests", lines = {
-      { text = "Talk to Marshal Dughan", mark = "Marshal Dughan", markID = 100, done = false },
-      { text = "Q1", done = false }, { text = "Q2", done = false }, { text = "Q3", done = false } } },
+    assert.same({ title = "3 quests", words = "Pick up 3 quests from Marshal Dughan", lines = {
+      { text = "Pick up Q1, Q2, Q3 from Marshal Dughan", mark = "Marshal Dughan", markID = 100, done = false } } },
       model(task({ 1, "pickup" }, { 2, "pickup" }, { 3, "pickup" }), db))
-    assert.same({ title = "5 quests", lines = {
-      { text = "Talk to Marshal Dughan", mark = "Marshal Dughan", markID = 100, done = false },
-      { text = "Q1", done = false }, { text = "Q2", done = false }, { text = "Q3", done = false },
-      { text = "+2 more", done = false } } },
+    assert.same({ title = "5 quests", words = "Pick up 5 quests from Marshal Dughan", lines = {
+      { text = "Pick up Q1, Q2, Q3, +2 more from Marshal Dughan", mark = "Marshal Dughan", markID = 100, done = false } } },
       model(task({ 1, "pickup" }, { 2, "pickup" }, { 3, "pickup" }, { 4, "pickup" }, { 5, "pickup" }), db))
+  end)
+
+  -- one-line places (the compass, "Next:") read `words`: several quests are a count
+  it("3a. several pickups: the line names them, `words` counts them (one-line places)", function()
+    local qs = {}
+    for i = 1, 5 do qs[i] = q(i, "Q" .. i) end
+    local db = mkdb(qs, NPCS)
+    local m = model(task({ 1, "pickup" }, { 2, "pickup" }, { 3, "pickup" }, { 4, "pickup" }), db)
+    assert.equal("Pick up Q1, Q2, Q3, +1 more from Marshal Dughan", m.lines[1].text)
+    assert.equal("Pick up 4 quests from Marshal Dughan", m.words)
+    assert.equal("Pick up Q1, Q2, Q3 from Marshal Dughan", model(task({ 1, "pickup" }, { 2, "pickup" }, { 3, "pickup" }), db).lines[1].text)
+    assert.is_nil(model(task({ 1, "pickup" }), db).words) -- one quest: the line is short already
+    assert.equal("Pick up Q1 from Marshal Dughan", ns.UI.Model.boxWords({ { 1, "pickup" } }, {}, db))
+    assert.equal("Pick up 4 quests from Marshal Dughan",
+      ns.UI.Model.boxWords({ { 1, "pickup" }, { 2, "pickup" }, { 3, "pickup" }, { 4, "pickup" } }, {}, db))
   end)
 
   it("3b. several pickups at one object: no mark; another object's quest is not in the group", function()
@@ -59,8 +71,8 @@ describe("task box model", function()
     local db = mkdb({ [1] = q(1, "Bounty A", { giver = poster }), [2] = q(2, "Bounty B", { giver = poster }),
       [3] = q(3, "Bounty C", { giver = { kind = 2, id = 6, mapID = 1, x = 1, y = 2, name = "Old Crate" } }),
       [4] = q(4, "Fresh Start") }, NPCS)
-    assert.same({ title = "2 quests", lines = { { text = "Look for Wanted Poster", done = false },
-      { text = "Bounty A", done = false }, { text = "Bounty B", done = false } } },
+    assert.same({ title = "2 quests", words = "Pick up 2 quests from Wanted Poster",
+      lines = { { text = "Pick up Bounty A, Bounty B from Wanted Poster", done = false } } },
       model(task({ 1, "pickup" }, { 3, "pickup" }, { 2, "pickup" }, { 4, "pickup" }), db))
   end)
 
@@ -272,8 +284,9 @@ describe("task box model", function()
     local ZONES = { [1432] = { name = "Loch Modan" } }
     local db = mkdb({}, NPCS)
     db.zone = function(_, id) return ZONES[id] end
-    local function travel(kind, label, names, to)
-      return TaskBox.model({ travel = { kind = kind, to = to or 1432, label = label } }, db, {}, nil, names)
+    local function travel(kind, label, names, to, departure)
+      return TaskBox.model({ travel = { kind = kind, to = to or 1432, label = label, departure = departure } }, db, {},
+        nil, names)
     end
 
     it("is titled from its kind and the zone it leads to", function()
@@ -283,6 +296,20 @@ describe("task box model", function()
       }) do
         assert.same({ title = title, lines = {} }, travel(kind, "Loch Modan"))
       end
+    end)
+
+    -- 0.9.0 Task 2e: first to the flight master the flight leaves from (the waypoint), then the
+    -- flight; one step, done when it lands.
+    it("a flight: to the flight master it leaves from, then the flight (the client's names)", function()
+      assert.same({ title = "Go to the flight master in Ironforge, Dun Morogh",
+        lines = { { text = "Fly to Thelsamar, Loch Modan", done = false } },
+        words = "Go to the flight master in Ironforge, fly to Thelsamar" },
+        travel("flight", "Thelsamar, Loch Modan", nil, nil, "Ironforge, Dun Morogh"))
+      assert.same({ title = "Go to the flight master in Ironforge, Dun Morogh",
+        lines = { { text = "Fly to Loch Modan", done = false } },
+        words = "Go to the flight master in Ironforge, fly to Loch Modan" }, travel("flight", nil, nil, nil, "Ironforge, Dun Morogh"))
+      -- without the flight master's place (a ride planned before 0.9.0's words): the flight alone
+      assert.same({ title = "Fly to Thelsamar, Loch Modan", lines = {} }, travel("flight", "Thelsamar, Loch Modan", nil, nil, ""))
     end)
 
     it("a flight names its end point, the Hearthstone the bind (the client's names)", function()

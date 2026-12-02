@@ -52,6 +52,20 @@ describe("Difficulty and XP", function()
     assert.equals(0.1, XP.factor(20, 1))  -- d > 10 stays at 0.1
   end)
 
+  -- 0.9.0 (green before grey): the share of a quest's XP lost when the player gains one level,
+  -- XP.factor(P, L) - XP.factor(P + 1, L), for each step of the factor (d = P - L)
+  it("loss at the next level: none up to d = 4, 0.2 from d = 5 to 8, 0.1 at d = 9, none from 10", function()
+    for d = -3, 4 do assert.equals(0, XP.loss(43, 43 - d), "d = " .. d) end
+    for d = 5, 8 do assert.near(0.2, XP.loss(43, 43 - d), 1e-9, "d = " .. d) end
+    assert.near(0.1, XP.loss(43, 34), 1e-9)   -- d = 9: 0.2 -> 0.1
+    for d = 10, 12 do assert.equals(0, XP.loss(43, 43 - d), "d = " .. d) end
+    -- the owner's case: at 43 a 38 (d = 5) and a 37 (d = 6) lose value at 44, a 40 does not
+    assert.is_true(XP.loss(43, 38) > 0 and XP.loss(43, 37) > 0)
+    assert.equals(0, XP.loss(43, 40))
+    -- no level known: no loss
+    assert.equals(0, XP.loss(nil, 38)); assert.equals(0, XP.loss(43, nil))
+  end)
+
   it("goodAt: yellow level, never below the required level", function()
     assert.equals(18, D.goodAt({ level = 20 }))
     assert.equals(18, D.goodAt({ level = 20, requiredLevel = 10 }))

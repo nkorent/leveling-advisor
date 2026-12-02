@@ -86,6 +86,7 @@ The "Source" column names the GlobalStrings tag (or `QuestInfo:<id>`). "no Blizz
 | Client | 客户端 | `AUTH_VERSION_MISMATCH` | |
 | Version | 版本 | `VERSION` | |
 | Tram / portal / zeppelin / boat / flight | 地铁 / 传送门 / 飞艇 / 船 / 飞往 | `DUNGEON_FLOOR_DEEPRUNTRAM1` (矿道地铁), `SPELL_FAILED_CUSTOM_ERROR_66` (传送门); 飞艇, 船: no Blizzard term found | |
+| Flight master | 飞行管理员 | `MINIMAP_TRACKING_FLIGHTMASTER` | |
 | Quest chain | 任务链 | no Blizzard term (closest: `QUEST_CLASSIFICATION_QUESTLINE` 故事线) | |
 | Guide (the addon's auto-waypoint) | 指引 | no Blizzard term (`GUIDE` 向导 is the newcomer guide) | |
 | The leveling book (the addon window) | 升级手册 / 手册 | no Blizzard term | |

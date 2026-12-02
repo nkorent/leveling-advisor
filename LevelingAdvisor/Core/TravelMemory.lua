@@ -1,7 +1,7 @@
 local _, ns = ...
 
 -- Travel facts the client gives only at certain moments, kept per character for the Turn-in
--- journey (0.7.0):
+-- journey (0.7.0) and the zone route's way to the next zone (0.9.0, TravelMemory.opts):
 --   * Known flight points: the client says which ones the character knows only while a flight
 --     master's map is open. Each one seen as known is saved (LevelingAdvisorCharDB.flights =
 --     { [nodeID] = true }) and never forgotten: away from the flight master a node of another
@@ -24,14 +24,13 @@ local HEARTHSTONE_ITEM = 6948
 local BIND_SPELLS = { [8690] = true, [556] = true } -- the Hearthstone, Astral Recall
 local GCD_S = 1.5   -- a cooldown this short is the global cooldown, not the stone's
 local LANDING_S = 70 -- the landing after a bind spell comes within this many seconds
-local MAX_PARENTS = 4 -- map levels walked up from a map the data does not know
 local NONE = {}      -- flights() without a known flight point: shared, read only
 
 local taxiOpen = false -- a flight master's map is open
 local added = 0        -- flight points added this session (flights() builds again after one)
 local landingBy        -- GetTime() up to which a landing records the bind spot; nil: no watch
 local fastest = 0      -- the fastest readable run speed seen this session
-local api              -- Adapter.realApi(), made on first use (only mapID and position are used)
+local api              -- Adapter.realApi(), made on first use (only its map reads are used)
 
 local function text(v)
   v = readable(v)
@@ -147,46 +146,20 @@ end
 -- The bind spot and the Hearthstone.
 ---------------------------------------------------------------------------
 
--- The player's position on mapID (0-100, as Adapter.snapshot rounds it) -> mapID, x, y, or nil.
-local function spotOn(mapID)
-  local px, py = api.position(mapID)
-  px, py = number(px), number(py)
-  if not (px and py) then return nil end
-  return mapID, ns.Util.round1(px * 100), ns.Util.round1(py * 100)
-end
-
--- mapID's parent map (C_Map.GetMapInfo), or nil.
-local function parentOf(mapID)
-  local info = type(C_Map) == "table" and readable(call(C_Map.GetMapInfo, mapID))
-  local parent = type(info) == "table" and number(info.parentMapID)
-  return parent and parent > 0 and parent or nil
-end
-
 -- The player's spot -> mapID, x, y (0-100, to 0.1), or nil without a readable map and
 -- position. On a map the data does not know (an inn's or a city's sub-map, say) it is the spot
 -- on the nearest parent map the data knows; without one (or without the data) the player's own
--- map. The bind spot is recorded here, and the Turn-in journey (UI/Journey.lua) reads where the
--- player is with it.
+-- map: Adapter.spot, the walk the advisor's snapshot makes too. The bind spot is recorded here,
+-- and the Turn-in journey (UI/Journey.lua) reads where the player is with it.
 local function playerSpot()
   if not api then
     api = type(ns.Adapter) == "table" and call(ns.Adapter.realApi) or nil
     if not api then return nil end
   end
-  local mapID = number(api.mapID())
-  if not mapID then return nil end
   local db = type(ns.Advisor) == "table" and ns.Advisor.db or nil
-  if db and ns.Util.method(db, "zone", mapID) == nil then
-    local id = mapID
-    for _ = 1, MAX_PARENTS do
-      id = parentOf(id)
-      if not id then break end
-      if ns.Util.method(db, "zone", id) ~= nil then
-        local m, x, y = spotOn(id)
-        if m then return m, x, y end
-      end
-    end
-  end
-  return spotOn(mapID)
+  local mapID, x, y = ns.Adapter.spot(api, db)
+  if x == nil then return nil end
+  return mapID, x, y
 end
 
 TravelMemory.playerSpot = playerSpot
@@ -284,6 +257,14 @@ function TravelMemory.swimSpeed()
   swim = number(swim)
   if swim and swim > 0 then return swim end
   return nil
+end
+
+-- What the character knows of travel now, as Journey.plan's and Journey.legs' opts: { speed,
+-- swim, flights, hearth }. Each read is fail-soft on its own: one that fails is left out (the
+-- planner then skips that kind: no flight, no Hearthstone, the walking speed).
+function TravelMemory.opts(db)
+  return { speed = call(TravelMemory.speed), swim = call(TravelMemory.swimSpeed),
+    flights = call(TravelMemory.flights, db), hearth = call(TravelMemory.hearth) }
 end
 
 ---------------------------------------------------------------------------

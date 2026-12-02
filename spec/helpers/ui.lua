@@ -192,6 +192,7 @@
 -- the client's "Interface action failed" for addon code in combat.
 local addon = require("spec.helpers.addon")
 local load_addon = require("spec.helpers.load_addon")
+local chunkOf = require("spec.helpers.chunk")
 local mapcanvas = require("spec.helpers.mapcanvas")
 
 local ADDON_DIR = "LevelingAdvisor"
@@ -505,7 +506,7 @@ function W:GetStringHeight()
   if n == 0 then return 0 end
   local k = textScale(self)
   local width = self.width or 0
-  if width <= 0 then return 14 * k end
+  if width <= 0 or self.wordWrap == false then return 14 * k end -- no wrap: one line, cut to the width
   return 14 * k * math.ceil(n * 6 * k / width)
 end
 
@@ -1661,7 +1662,7 @@ function ui.load(opts)
 
   local ns = load_addon(ADDON_DIR, ui.FILES, env)
   if not opts.noData then
-    local chunk = assert(loadfile(FIXTURE))
+    local chunk = chunkOf(FIXTURE)
     setfenv(chunk, env)
     chunk("LevelingAdvisor", ns)
   end

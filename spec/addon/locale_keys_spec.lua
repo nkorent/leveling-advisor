@@ -587,7 +587,7 @@ describe("Counts in Russian", function()
       local m = ns.UI.TaskBox.model(task, db, state)
       local total = n + 3
       assert.equals(total .. " quests:" .. russian(total), m.title)
-      assert.equals(p("+%d more"), m.lines[#m.lines].text)
+      assert.equals("Pick up Q201, Q202, Q203, " .. p("+%d more") .. " from Bob", m.lines[1].text)
     end)
   end
 end)

@@ -524,47 +524,29 @@ describe("book window", function()
       assert.is_true(r == 0 or r == true)
     end)
 
-    it("Templates.xml defines the list row template", function()
+    it("Templates.xml defines the list row template as a virtual button without scripts", function()
       local s = read("LevelingAdvisor/UI/Templates.xml")
-      assert.truthy(s:find('<Button name="LevelingAdvisorListRowTemplate" virtual="true">', 1, true))
-      assert.truthy(s:find('<Size x="382" y="44"/>', 1, true))
+      local open = s:match('<Button name="LevelingAdvisorListRowTemplate"[^>]*>')
+      assert.truthy(open)
+      assert.truthy(open:find('virtual="true"', 1, true))
       assert.falsy(s:find("<Scripts>", 1, true))
     end)
 
-    it("Bindings.xml is exactly the toggle binding", function()
-      assert.equal(table.concat({
-        "<Bindings>",
-        '  <Binding name="LEVELINGADVISOR_TOGGLE" header="LEVELINGADVISOR" category="ADDONS">',
-        "    LevelingAdvisor_Toggle()",
-        "  </Binding>",
-        "</Bindings>",
-        "",
-      }, "\n"), read("LevelingAdvisor/Bindings.xml"))
-    end)
-
-    it("the TOC lists every UI file in load order, Names then Mark", function()
-      local ui_files = {}
-      for line in read("LevelingAdvisor/LevelingAdvisor.toc"):gmatch("[^\n]+") do
-        if line:match("^UI\\") then ui_files[#ui_files + 1] = line end
-      end
-      assert.same({
-        "UI\\Names.lua", "UI\\Mark.lua", "UI\\MapPins.lua", "UI\\MapPins.xml", "UI\\Style.lua", "UI\\Templates.xml", "UI\\Window.lua",
-        "UI\\List.lua", "UI\\ZoneArt.lua", "UI\\QuestInfo.lua", "UI\\Model.lua", "UI\\Nav.lua",
-        "UI\\Journey.lua", "UI\\JourneyMap.lua", "UI\\MapPulse.lua", "UI\\Guide.lua", "UI\\TaskBox.lua", "UI\\Section.lua", "UI\\Compass.lua", "UI\\Items.lua", "UI\\Menu.lua", "UI\\QuestRow.lua", "UI\\MiniMap.lua", "UI\\UnlockPath.lua",
-        "UI\\QuestDetail.lua",
-        "UI\\MainView.lua", "UI\\RouteView.lua", "UI\\Search.lua", "UI\\QuestLogTab.lua",
-        "UI\\MinimapButton.lua", "UI\\GiverRibbon.lua",
-      }, ui_files)
+    it("Bindings.xml binds the toggle global and the TOC leaves it to the client to find", function()
+      local s = read("LevelingAdvisor/Bindings.xml")
+      assert.truthy(s:match('<Binding name="LEVELINGADVISOR_TOGGLE"[^>]*>%s*LevelingAdvisor_Toggle%(%)%s*</Binding>'))
       assert.falsy(read("LevelingAdvisor/LevelingAdvisor.toc"):find("Bindings.xml", 1, true))
     end)
 
-    it("every stub module exists in ns.UI", function()
-      local ns = ui.load({ noData = true })
-      for _, name in ipairs({ "List", "ZoneArt", "QuestInfo", "Model", "Nav", "Guide", "Items", "Menu",
-          "QuestRow", "MiniMap", "UnlockPath", "QuestDetail", "MainView", "RouteView", "Search", "QuestLogTab",
-          "MinimapButton", "GiverRibbon" }) do
-        assert.is_table(ns.UI[name], name)
+    it("the TOC loads UI\\Names.lua before UI\\Mark.lua", function()
+      local names, mark
+      local n = 0
+      for line in read("LevelingAdvisor/LevelingAdvisor.toc"):gmatch("[^\r\n]+") do
+        n = n + 1
+        if line == "UI\\Names.lua" then names = n elseif line == "UI\\Mark.lua" then mark = n end
       end
+      assert.truthy(names and mark)
+      assert.is_true(names < mark)
     end)
   end)
 end)

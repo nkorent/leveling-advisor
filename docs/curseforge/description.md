@@ -4,7 +4,7 @@
 
 **Your leveling assistant for WoW: Forever: which quests to do next, where to go, and what to do when you get there.**
 
-Leveling Advisor reads your character's level, race, class, zone and quest log, and works out which quests fit your level. It then tells you the best zone and route for them, and which dungeon is worth running. You don't have to look anything up on a website, and you don't need a guide made by hand. It is built for players with many alts: every character gets advice for its own level, faction, race and class.
+Leveling Advisor reads your character's level, race, class, zone and quest log, and works out which quests fit your level. It then tells you the best zone and the fastest route to clear it, and which dungeon is worth running. You don't have to look anything up on a website, and you don't need a guide made by hand. It is built for players with many alts: every character gets advice for its own level, faction, race and class.
 
 ---
 
@@ -32,8 +32,10 @@ Leveling Advisor reads your character's level, race, class, zone and quest log, 
 
 ### A route through the zone
 Pick a zone and you get a step-by-step route: where to pick up, what to do, and where to turn in. Each step shows the quests and the XP it is worth.
-- **The next stop is worth the walk:** a spot where you can do several things beats a lone quest a little closer.
-- **It follows your progress:** each objective you finish counts, and the route is planned again from where you stand.
+- **Planned for the shortest clear time:** the whole zone is ordered at once. An area's objectives are batched into one visit and a chain's returns are done together. On real states it cuts the clear time by about 6% and raises XP per hour by about 7% against one stop at a time.
+- **It follows the plan:** the guide goes through the steps in order, and your progress never reshuffles the list. It plans again only when you leave the route, take or abandon a quest, a step becomes impossible, or a level-up changes the quests. The quest you are doing always stays first.
+- **It continues into the next zone,** after the quests already in your log are finished, with real travel: boat, zeppelin, tram, portal, the flights you know and your Hearthstone.
+- **Pickups read as pickups:** "Pick up *quest* from *NPC*" ("Pick up 4 quests from *NPC*" where space is short).
 
 ### Dungeons
 The dungeon that fits your level, chosen by its level range and the dungeon quests you have left (chains that end inside the dungeon count too), never by how far away it is. You get:
@@ -52,7 +54,7 @@ The dungeon that fits your level, chosen by its level range and the dungeon ques
   - Two clear modes, the same in the book, the minimap button's menu and the section's menu: **"Turn in finished quests"** (the Turn-in route) and **"Resume leveling guide"** (stops a running route, turns the guide on if it is off, and resumes it if it is paused).
   - "Guide: On/Off" is on the book's heading line, and `/advisor guide` works too.
   - Every button, menu item and setting has a tooltip that says what it does.
-- **The Leveling Advisor section.** A section next to the game's quest tracker, left of "All Objectives" with the top edges level, in the tracker's own look. It says what to do at your waypoint, with live counts: "Talk to …", "Turn in to …", "Kill Bloodtusk Raider 3/10", "Collect … — drops from …", "Look for Wanted Poster". Under the step it names the zone and, while the guide runs, the next two steps.
+- **The Leveling Advisor section.** A section next to the game's quest tracker, left of "All Objectives" with the top edges level, in the tracker's own look. It says what to do at your waypoint, with live counts: "Talk to …", "Turn in to …", "Kill Bloodtusk Raider 3/10", "Collect … — drops from …", "Look for Wanted Poster". Under the step it names the zone and, while the guide runs, the next steps (up to 10, set by "Steps shown", several actions at one place on one line).
   - Hover a line or the title to light it up, then click to open the world map at that place. A pulsing gold ring shows the spot and goes away when the map closes. An objective line opens its own place, and your waypoint stays as it is.
   - Fold it with its collapse button, and drag its header anywhere. Right-click the header for Pause guide, the two modes, Open the book, reset its position or hide it.
   - It finds its spot again after Edit Mode; `/advisor tracker reset` puts it back.
@@ -73,8 +75,9 @@ The dungeon that fits your level, chosen by its level range and the dungeon ques
 
 ## The Turn-in route
 
-Finished quests scattered all over the world? Press **"Turn in finished quests"** in the book or in the minimap button's right-click menu, or type `/advisor journey`. Leveling Advisor plans the fastest trip from where you stand to hand in every completed quest, and the guide takes you there step by step.
+Finished quests scattered all over the world? Press **"Turn in finished quests"** in the book or in the minimap button's right-click menu, or type `/advisor journey`. Leveling Advisor plans the fastest trip over the whole world, from where you stand, to hand in every completed quest (exact up to 10 stops, Hearthstone choice included), and the guide takes you there step by step.
 - **Every way to travel:** walking or riding at your own speed, boats, zeppelins, the Deeprun Tram, the portal between Rut'theran Village and Darnassus, the flight paths your character knows, and your Hearthstone when it is ready and saves time. It swims only when that is clearly faster.
+- **Talk-to quests and flights:** a talk-to (breadcrumb) quest counts as ready to turn in. A flight reads "Go to the flight master in A, fly to B", and with no known flight point the route asks once to open a flight master's map.
 - **Learned as you play:** your flight paths when you open a flight master's map, and your Hearthstone's spot when you bind at an innkeeper or after your first hearth.
 - **Step by step:** "Turn in to …", "Take the boat to Wetlands", "Fly to …", "Use your Hearthstone (…)". The waypoint and the compass follow each step, the Leveling Advisor section reads "Turn-in route · 3 of 9" with the next steps, and a **gold line on the world map** shows the way.
 - **It keeps up:** a quest you turn in or abandon drops its stop, and if you leave the planned path it plans the rest again from where you are.
@@ -100,7 +103,7 @@ Finished quests scattered all over the world? Press **"Turn in finished quests"*
 
 ## Settings
 
-Include elite and group quests · Recommend dungeons · Map pins for all recommended quest givers · Minimap button · "Recommended — take it" at quest givers · The guide (per character) · The Leveling Advisor section · The compass · The Shift+click marker icon · The local quest recorder · Map icon size · Text size · Window size.
+Include elite and group quests · Steps shown (1 to 10) · Recommend dungeons · Map pins for all recommended quest givers · Minimap button · "Recommended — take it" at quest givers · The guide (per character) · The Leveling Advisor section · The compass · The Shift+click marker icon · The local quest recorder · Map icon size · Text size · Window size.
 
 ---
 

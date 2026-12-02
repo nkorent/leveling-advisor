@@ -178,3 +178,102 @@ describe("Scheduler", function()
     assert.is_false(s.dirty)
   end)
 end)
+
+-- Background work in slices (0.9.0 Task 2b: the zone route's optimizer): a job does one slice
+-- per call and returns true when it is done; the scheduler calls it once per frame
+-- (after(0, ...)), the jobs one after the other, and holds them in combat.
+describe("Scheduler jobs", function()
+  -- A job of `slices` slices that logs each call as name .. n.
+  local function job(log, name, slices)
+    local n = 0
+    return function()
+      n = n + 1
+      log[#log + 1] = name .. n
+      return n >= slices
+    end
+  end
+
+  -- One timer callback at a time (one frame), returning how many ran.
+  local function frames(queue)
+    local n = 0
+    while #queue > 0 do table.remove(queue, 1)(); n = n + 1 end
+    return n
+  end
+
+  local function make(opts)
+    opts = opts or {}
+    local ns, env = addon.load(FILES)
+    local queue, delays, state = {}, {}, { combat = opts.combat or false }
+    local s = ns.Scheduler.new({
+      after = function(d, fn) delays[#delays + 1] = d; queue[#queue + 1] = fn end,
+      inCombat = function() return state.combat end,
+      isShown = function() return true end,
+      run = function() end,
+    })
+    return s, queue, state, delays, env
+  end
+
+  it("runs one slice per frame until the job is done", function()
+    local s, queue, _, delays = make()
+    local log = {}
+    s:addJob(job(log, "a", 3))
+    assert.same({}, log) -- nothing at once: the first slice is the next frame's
+    assert.equals(1, #queue)
+    queue[1]()
+    table.remove(queue, 1)
+    assert.same({ "a1" }, log)
+    assert.equals(3, 1 + frames(queue))
+    assert.same({ "a1", "a2", "a3" }, log)
+    for _, d in ipairs(delays) do assert.equals(0, d) end
+  end)
+
+  it("runs two jobs one after the other, in the order given", function()
+    local s, queue = make()
+    local log = {}
+    s:addJob(job(log, "a", 2))
+    s:addJob(job(log, "b", 2))
+    assert.equals(1, #queue) -- one timer for both
+    frames(queue)
+    assert.same({ "a1", "a2", "b1", "b2" }, log)
+  end)
+
+  it("holds the jobs in combat and goes on after the fight", function()
+    local s, queue, state = make()
+    local log = {}
+    s:addJob(job(log, "a", 2))
+    state.combat = true
+    frames(queue)
+    assert.same({}, log)
+    s:addJob(job(log, "b", 1))
+    assert.equals(0, #queue)
+    state.combat = false
+    s:onCombatEnd()
+    frames(queue)
+    assert.same({ "a1", "a2", "b1" }, log)
+  end)
+
+  it("drops a job that throws, reports it and runs the next", function()
+    local s, queue, _, _, env = make()
+    local log = {}
+    s:addJob(function() error("boom") end)
+    s:addJob(job(log, "b", 1))
+    frames(queue)
+    assert.same({ "b1" }, log)
+    assert.equals(1, #env.errors)
+  end)
+end)
+
+describe("Scheduler jobs without a timer", function()
+  it("does not keep a job its timer could not take", function()
+    local ns = addon.load(FILES)
+    local s = ns.Scheduler.new({
+      after = function() error("no timer") end,
+      inCombat = function() return false end,
+      isShown = function() return true end,
+      run = function() end,
+    })
+    assert.has_error(function() s:addJob(function() return true end) end, "no timer")
+    assert.same({}, s.jobs)
+    assert.is_false(s.jobArmed)
+  end)
+end)

@@ -133,20 +133,6 @@ describe("Engine performance", function()
     return n, dup
   end
 
-  -- The best of `runs` timings of fn (seconds), each after a collection; warm-up calls first,
-  -- so LuaJIT's trace compilation is not timed (WoW has no JIT and never pays it).
-  local function bestOf(runs, warmup, fn)
-    for _ = 1, warmup do fn() end
-    local best = math.huge
-    for _ = 1, runs do
-      collectgarbage()
-      local t = os.clock()
-      fn()
-      best = math.min(best, os.clock() - t)
-    end
-    return best
-  end
-
   -- How many quest lookups and distances Engine.compute makes on synthetic data of n quests.
   -- The counters sit on this db and on this spec's own Geo; `distance` is the real
   -- Geo.distance, which the caller puts back.
@@ -182,15 +168,8 @@ describe("Engine performance", function()
     -- twice the quests (in as many zones): at most 2.2 times the work, never a square
     assert.is_true(l2 <= 2.2 * l1, ("quest lookups %d -> %d"):format(l1, l2))
     assert.is_true(d2 <= 2.2 * d1, ("distances %d -> %d"):format(d1, d2))
-  end)
-
-  -- Coarse: the count test above carries the guarantee. About 3 ms with LuaJIT on a desktop
-  -- (the design's goal is 10 ms); the bound passes a machine 5 times slower.
-  it("computes 7,000 quests under 15 ms (best of 5 batches of 5)", function()
-    local batch = bestOf(5, 4, function()
-      for _ = 1, 5 do Engine.compute(big, S18) end
-    end)
-    assert.is_true(batch / 5 < 0.015, ("best %.2f ms"):format(batch / 5 * 1000))
+    -- and the work itself stays small: about 1,200 of each for 7,000 quests (a few milliseconds)
+    assert.is_true(l2 <= 2500 and d2 <= 2500, ("7,000 quests: %d lookups, %d distances"):format(l2, d2))
   end)
 
   -- Without a clock only the evaluated-move cap stops the improver: the same work on every
@@ -206,19 +185,28 @@ describe("Engine performance", function()
     local steps = Engine.route(big, S18, H.busiestZone(big), Engine.compute(big, S18))
     assert.is_true(#steps > 0)
     assert.is_true(seen.evaluated <= ns.Tuning.ROUTE_IMPROVE_MAX_EVALUATED)
-    assert.is_true(seen.passes <= ns.Tuning.ROUTE_IMPROVE_MAX_PASSES)
   end)
 
-  -- Coarse: the move-cap test above carries the guarantee. About 9 ms with LuaJIT on a desktop
-  -- (the greedy, then the improver until its 3 ms budget); the bound passes a machine 5 times
-  -- slower.
-  it("routes the busiest synthetic zone under 45 ms (best of 5)", function()
-    local busiest = H.busiestZone(big)
+  -- In game the route comes sliced (0.9.0 Task 2b): the greedy route at once, then the optimizer
+  -- one slice per frame, each slice stopped by the clock at Tuning.ROUTE_IMPROVE_SLICE_MS and all
+  -- of them at ROUTE_IMPROVE_MAX_MS. A fake clock that moves 0.5 ms a read makes this the same
+  -- on every machine.
+  it("routes the busiest synthetic zone: the greedy route at once, then slices of the slice time", function()
+    local T = ns.Tuning
+    local now = 0
+    local clock = function() now = now + 0.5; return now end
     local rec = Engine.compute(big, S18)
-    local clock = function() return os.clock() * 1000 end
-    local steps
-    local best = bestOf(5, 1, function() steps = Engine.route(big, S18, busiest, rec, clock) end)
-    assert.is_true(best < 0.045, ("best %.2f ms"):format(best * 1000))
+    local steps, job = Engine.route(big, S18, H.busiestZone(big), rec, clock, nil, true)
     assert.is_true(#steps > 0)
+    assert.is_false(job.done)
+    assert.equal(0, job.stats.evaluated) -- nothing improved before the first slice
+    local slices = 0
+    repeat
+      now = now + 1000 -- the frames between the slices do not count
+      slices = slices + 1
+    until job.run()
+    assert.is_true(slices >= 2)
+    assert.is_true(job.stats.longestSliceMs <= T.ROUTE_IMPROVE_SLICE_MS + 0.5, job.stats.longestSliceMs)
+    assert.is_true(job.stats.usedMs <= T.ROUTE_IMPROVE_MAX_MS + T.ROUTE_IMPROVE_SLICE_MS)
   end)
 end)

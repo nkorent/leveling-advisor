@@ -29,6 +29,7 @@ settings) use the infinitive, as Blizzard's buttons do ("Quest teilen", "Diesen 
 | Objectives | Questziele / Ziele | `TRACKER_HEADER_OBJECTIVE`, `OBJECTIVES_TRACKER_LABEL` |
 | Objective tracker | Questzielverfolgung | `HUD_EDIT_MODE_OBJECTIVE_TRACKER_LABEL` |
 | Waypoint | Wegpunkt | `OPTION_TOOLTIP_SHOW_IN_GAME_NAVIGATION` |
+| Flight master | Flugmeister | `MINIMAP_TRACKING_FLIGHTMASTER` |
 | Map pin | Kartenmarkierung | `MAP_PIN` |
 | Map | Karte | `BRAWL_TOOLTIP_MAP` |
 | World Map | Weltkarte | `WORLDMAP_BUTTON` |

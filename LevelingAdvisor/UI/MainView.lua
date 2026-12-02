@@ -118,10 +118,10 @@ end
 
 local view = {}
 
--- "Your route": the top recommended zone's plan, the one the guide follows
--- and the zone page shows (Model.topRoute). nil without one.
+-- "Your route": the plan the guide follows (the top recommended zone's, or the next zone's once
+-- its route ran out) and the zone page shows (Model.topRoute). nil without one.
 local function yourRoute(ctx)
-  return Model.topRoute(ctx.rec, ctx.state, ctx.db)
+  return Model.topRoute(ctx.state, ctx.db)
 end
 
 local function setQuestList()

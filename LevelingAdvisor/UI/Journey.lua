@@ -6,6 +6,14 @@ local _, ns = ...; ns.UI = ns.UI or {}; ns.UI.Journey = ns.UI.Journey or {}
 --     travel (Core/TravelMemory.lua), says the plan in chat and turns the guide on: while the
 --     journey runs, the guide's target is its current step (UI/Guide.lua), and the Leveling
 --     Advisor section shows "Turn-in route · 5 of 12" and its next steps (UI/Section.lua).
+--   * The order (0.9.0 Task 2d) is the fastest over the whole world: every plan comes in today's
+--     order with a job that finds the fastest one (Engine/JourneyOrder.lua). Its first slice runs
+--     at once, out of combat, and for the usual number of stops finishes it: the route is the
+--     fastest at once. Else the fastest order replaces the route a few frames later, while nothing
+--     is done on it yet (follow, swapLater).
+--   * Flight points (0.9.0): a flight step reads "Go to the flight master in A" (its waypoint), then
+--     "Fly to B", and moves on when it lands. With no known flight point yet the start says once a
+--     session to open a flight master's map (TravelMemory learns them there).
 --   * The player names it "Turn-in route" (0.8.0): "Turn in finished quests" starts it (the
 --     book, the minimap menu, the section's menu, /advisor journey) and "Resume leveling guide"
 --     stops it (Guide.resumeLeveling).
@@ -16,11 +24,11 @@ local _, ns = ...; ns.UI = ns.UI or {}; ns.UI.Journey = ns.UI.Journey or {}
 --   * A turn-in (QUEST_TURNED_IN) or a quest gone from the log (QUEST_REMOVED) takes the quest out
 --     of its step; an emptied step goes. A later stop gone that way plans again: the rides that
 --     led there may lead nowhere now.
---   * A travel step moves on when the player lands: in its `to` zone (off the taxi) once they
---     have been outside that zone since the step became current (a flight from across the border
---     back into the zone they stand in, the Darnassus portal down to Rut'theran taken from
---     Teldrassil), or within ARRIVE_YDS of where it lands (a flight's end point, a Hearthstone
---     within one zone).
+--   * A travel step moves on when the player lands (Engine/Journey.lua's Journey.landed, the rule
+--     the zone route's legs follow too): in its `to` zone (off the taxi) once they have been
+--     outside that zone since the step became current (a flight from across the border back into
+--     the zone they stand in, the Darnassus portal down to Rut'theran taken from Teldrassil), or
+--     near where it lands (a flight's end point, a Hearthstone within one zone).
 --   * A zone that is none of the current step's zone, its `to`, the next step's zone and the zone
 --     the last ride landed in plans again from there (a Hearthstone used early lands that way
 --     too). Not from the air.
@@ -38,16 +46,16 @@ local L, Locale = ns.L, ns.Locale
 local call, method = ns.Util.call, ns.Util.method
 local number = ns.Util.readableNumber
 
-Journey.ARRIVE_YDS = 150 -- a travel step whose landing point is this close has landed
 local NAMES_MAX = 5 -- quests named in the "Turn in yourself" line
 
 local steps -- the steps left, in order (steps[1] is the current one); nil: no journey
+local followed -- the plan the steps are from (Journey.plan's)
+local fresh = false -- nothing done on the route since followed was taken: its job's order may replace it
 local passed = 0 -- steps done since the start: the section's "5 of 12" is passed + 1 of passed + #steps
 local gone = {} -- quests handed in or removed during the journey: a log read at the event may still list them
 local lastZone -- the zone the last plan or zone check saw
 local landedIn -- the zone the last ride took the player to (its `to`): on the path while they walk on
 local inTo = false -- the player stood in the current ride's `to` zone when it became current and has not left it
-local at = {} -- the player's spot for a distance, reused
 local waiting = false -- the saved journey could not be planned from here yet: the next zone tries again
 local retryOnLog = false -- at login the quest log read empty: its first update tries once more
 local target -- Journey.target()'s table for steps[1], made on first use
@@ -170,7 +178,8 @@ local function db() return ns.Advisor and ns.Advisor.db end
 
 -- A step as the guide's target ({ mapID, x, y, questID, kind, label, actions }, Guide.target's
 -- shape): a turn-in with every quest of the step as its actions; a ride with kind "travel" and
--- travel = { kind, to, label }, no quest, its label in the section's words. A swim points at its
+-- travel = { kind, to, label, departure }, no quest, its label in the section's words (its title:
+-- a flight's "Go to the flight master in …, fly to …", where the waypoint is). A swim points at its
 -- landing: the leg is priced as swum from its start, which may lie inland.
 function Journey.targetOf(step)
   if type(step) ~= "table" then return nil end
@@ -183,11 +192,11 @@ function Journey.targetOf(step)
       label = ns.Util.name("quest", id, type(q) == "table" and q.name or nil), actions = actions }
   end
   local p = step.kind == "swim" and type(step.arrive) == "table" and step.arrive or step
-  local travel = { kind = step.kind, to = step.to, label = step.label }
+  local travel = { kind = step.kind, to = step.to, label = step.label, departure = step.departure }
   local TB = ns.UI.TaskBox
   local m = type(TB) == "table" and call(TB.model, { travel = travel }, db(), nil, nil, ns.Util.name) or nil
   return { mapID = p.mapID, x = p.x, y = p.y, kind = "travel", travel = travel,
-    label = type(m) == "table" and m.title or step.label }
+    label = type(m) == "table" and (m.words or m.title) or step.label }
 end
 
 -- The current step as the guide's target, or nil without a journey. The same table until the
@@ -213,7 +222,7 @@ local function here()
   return type(C_Map) == "table" and number(call(C_Map.GetBestMapForUnit, "player")) or nil
 end
 
-local function onTaxi() return ns.Util.readable(call(UnitOnTaxi, "player")) == true end
+local onTaxi = ns.Util.onTaxi
 
 ---------------------------------------------------------------------------
 -- Planning.
@@ -231,8 +240,9 @@ local function readNow(data)
 end
 
 -- The plan from where the player stands now -> plan | nil, reason, whether the log read empty, the
--- zone it was planned in, and without a plan the quests left to the player (Journey.plan's
--- skipped). The quests gone during the journey are left out of the log read.
+-- zone it was planned in, without a plan the quests left to the player (Journey.plan's skipped),
+-- and the known flight points it was planned with (TravelMemory.flights; nil when unread). The
+-- quests gone during the journey are left out of the log read.
 local function planNow()
   local data = db()
   if not data then return nil, "nowhere" end
@@ -244,10 +254,12 @@ local function planNow()
     if m and method(data, "zone", m) ~= nil then state.mapID, state.x, state.y = m, x, y end
   end
   local TM = ns.TravelMemory
-  local opts = type(TM) == "table" and { speed = call(TM.speed), swim = call(TM.swimSpeed),
-    flights = call(TM.flights, data), hearth = call(TM.hearth) } or nil
-  local plan, reason, skipped = ns.Journey.plan(data, state, opts)
-  return plan, reason, empty, state.mapID, skipped
+  local opts = type(TM) == "table" and call(TM.opts, data) or nil
+  -- the order job's slices are timed (follow)
+  if type(opts) == "table" and type(debugprofilestop) == "function" then opts.clock = debugprofilestop end
+  -- sliced: today's order now, and the job that finds the fastest one (follow)
+  local plan, reason, skipped = ns.Journey.plan(data, state, opts, true)
+  return plan, reason, empty, state.mapID, skipped, type(opts) == "table" and opts.flights or nil
 end
 
 -- steps[1] became current with the player in `zone` (nil: unknown): a ride into that zone lands
@@ -258,9 +270,56 @@ local function becameCurrent(zone)
 end
 
 -- Takes a plan, made in zone mapID: its steps are the journey's from now on.
-local function follow(plan, mapID)
+local function take(plan, mapID)
   steps, lastZone, landedIn, waiting, retryOnLog = plan.steps, mapID, nil, false, false
+  followed, fresh = plan, true
   becameCurrent(mapID)
+end
+
+-- The rest of plan's order job, one slice per frame (Core/Scheduler.lua: never in combat). When it
+-- is done, the fastest order (job.result) takes the route's place while the route is still plan's
+-- with nothing done on it (fresh): the guide's target may move then, a frame or a few after the
+-- route was made. Once a step is done or a quest handed in, the route keeps its order (its steps
+-- done stay done; the order was planned from where the route began). A job whose route was replaced
+-- or stopped is dropped; one that breaks leaves today's order (the scheduler reports it once).
+local function swapLater(plan, job)
+  local S = ns.Advisor and ns.Advisor.scheduler
+  if not S then return end
+  pcall(S.addJob, S, function()
+    if followed ~= plan then return true end
+    local ok, done = pcall(job.run)
+    if not ok or done then plan.job = nil end -- done (or broken): its graph goes
+    if not ok then error(done, 0) end
+    if not done then return false end
+    if fresh and job.result ~= plan then
+      steps, followed = job.result.steps, job.result
+      becameCurrent((here()))
+      notify("step")
+    end
+    return true
+  end)
+end
+
+-- Follows a plan made now in zone mapID (Journey.plan's sliced plan: today's order, and its job
+-- that finds the fastest order, Engine/JourneyOrder.lua). Out of combat the job's first slice runs
+-- now (at most Tuning.ROUTE_IMPROVE_SLICE_MS): when that finishes it, as it does for the usual
+-- number of stops, the route is the fastest order at once; else it is today's order until the job
+-- is done (swapLater). -> the plan followed
+local function follow(plan, mapID)
+  local job = plan.job
+  if job and not ns.Util.inCombat() then
+    local ok, done = pcall(job.run)
+    if not ok or done then plan.job = nil end -- done (or broken): its graph goes
+    if not ok then
+      ns.Util.report(done)
+      job = nil
+    elseif done then
+      plan, job = job.result, nil
+    end
+  end
+  take(plan, mapID)
+  if job then swapLater(plan, job) end
+  return plan
 end
 
 local function hasTurnin()
@@ -284,8 +343,17 @@ local function questNames(data, ids)
     local q = method(data, "quest", ids[i])
     names[i] = ns.Util.name("quest", ids[i], type(q) == "table" and q.name or nil) or tostring(ids[i])
   end
-  if #ids > NAMES_MAX then names[#names + 1] = Locale.plural(#ids - NAMES_MAX, "+%d more") end
-  return table.concat(names, L[", @@the separator between the names of a list"])
+  return ns.Util.nameList(names, NAMES_MAX, #ids)
+end
+
+local flightsHinted = false -- the no-flight-point hint was said this session
+
+-- With no known flight point (flights: the list the plan used, empty), says once a session how
+-- the route learns them. Unread flights (nil) say nothing.
+local function hintFlights(flights)
+  if flightsHinted or type(flights) ~= "table" or next(flights) ~= nil then return end
+  flightsHinted = true
+  ns.Util.say(L["Open any flight master's map once so the route can use your flight paths."])
 end
 
 -- Says the quests left to the player (none: nothing).
@@ -313,18 +381,19 @@ end
 -- completed quest with a reachable turn-in (the ones it cannot route are said as "Turn in
 -- yourself"): back to the leveling guide (noTurnIns), a running journey ended. "nowhere": no zone
 -- of the data or no position here, said in chat. On success it says the stops and the minutes,
--- and the quests left to the player; the guide is turned on (it stays on after the journey) and
+-- the quests left to the player and, with no known flight point, once a session how the route
+-- learns them (hintFlights); the guide is turned on (it stays on after the journey) and
 -- continued at the first step. A journey running already starts again from here.
 function Journey.start()
   for id in pairs(gone) do gone[id] = nil end
-  local plan, reason, _, mapID, skipped = ns.Util.safe(planNow)
+  local plan, reason, _, mapID, skipped, flights = ns.Util.safe(planNow)
   if not plan then
     if reason == "nothing" then return noTurnIns(skipped) end
     ns.Util.say(L["Can't plan a turn-in route from here."])
     return false, "nowhere"
   end
   passed = 0
-  follow(plan, mapID)
+  plan = follow(plan, mapID)
   setFlag(true)
   local stops = 0
   for _, s in ipairs(steps) do
@@ -333,6 +402,7 @@ function Journey.start()
   local minutes = math.max(1, math.floor((tonumber(plan.seconds) or 0) / 60 + 0.5))
   ns.Util.say(Locale.plural(stops, "Turn-in route: %d stops, about %d min.", stops, minutes))
   sayYourself(plan.skipped)
+  hintFlights(flights)
   notify("start")
   local G = ns.UI.Guide
   if type(G) == "table" then
@@ -348,6 +418,7 @@ end
 function Journey.stop(why)
   local was = Journey.running()
   steps, passed, lastZone, landedIn, inTo, waiting, retryOnLog, target = nil, 0, nil, nil, false, false, false, nil
+  followed, fresh = nil, false
   for id in pairs(gone) do gone[id] = nil end
   setFlag(false)
   if not was then return end
@@ -407,6 +478,7 @@ local function onQuestGone(id, handedIn)
     for k = 1, qs and #qs or 0 do
       if qs[k] == id then
         table.remove(qs, k)
+        fresh = false
         if #qs == 0 then
           table.remove(steps, i)
           if i == 1 then
@@ -426,16 +498,10 @@ end
 ---------------------------------------------------------------------------
 -- Travel and the path.
 ---------------------------------------------------------------------------
--- Whether travel step s (steps[1]) has landed, the player at (zone, x, y): in its `to` zone off the
--- taxi (a ride that leaves its own zone; the map alone tells) after being outside it since the
--- step became current (inTo), or within ARRIVE_YDS of where it lands (only with a position).
+-- Whether travel step s (steps[1]) has landed, the player at (zone, x, y): Journey.landed, with
+-- whether they stood in its `to` zone since it became current (inTo).
 local function landed(s, zone, x, y, taxi, data)
-  if s.kind == "turnin" then return false end
-  if zone == s.to and s.to ~= s.mapID and not taxi and not inTo then return true end
-  if type(s.arrive) ~= "table" or x == nil or y == nil then return false end
-  at.mapID, at.x, at.y = zone, x, y
-  local yards = ns.Geo.distance(data, at, s.arrive)
-  return type(yards) == "number" and yards <= Journey.ARRIVE_YDS
+  return ns.Journey.landed(data, s, zone, x, y, taxi, inTo)
 end
 
 -- On the planned path: the current step's zone or its `to`, the next step's zone, or the zone the
@@ -460,7 +526,7 @@ local function onMove()
     landedIn = steps[1].to
     table.remove(steps, 1)
     passed = passed + 1
-    moved = true
+    moved, fresh = true, false
     becameCurrent(zone)
   end
   if moved then

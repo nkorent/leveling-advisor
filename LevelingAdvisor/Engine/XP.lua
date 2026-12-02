@@ -14,6 +14,14 @@ function XP.factor(playerLevel, questLevel)
   return FACTOR_BY_D[d]
 end
 
+-- The share of a quest's XP lost when the player gains a level: factor(P, L) - factor(P + 1, L).
+-- 0 up to 4 levels below the player, 0.2 from 5 to 8 below, 0.1 at 9, 0 from 10 (0.9.0: the
+-- route and the zone ranking do such quests first, "green before grey"). 0 without a level.
+function XP.loss(playerLevel, questLevel)
+  if playerLevel == nil or questLevel == nil then return 0 end
+  return XP.factor(playerLevel, questLevel) - XP.factor(playerLevel + 1, questLevel)
+end
+
 -- Estimated XP for a quest at playerLevel. A recorded value wins when present.
 function XP.estimate(quest, playerLevel, recordedXP)
   local recorded = recordedXP and quest.id and recordedXP[quest.id]

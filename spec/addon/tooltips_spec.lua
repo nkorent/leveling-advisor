@@ -265,7 +265,7 @@ describe("a tooltip on every button", function()
     local checked = assertSwept(fake, { panel })
     local kinds = {}
     for w in pairs(checked) do kinds[w.kind] = (kinds[w.kind] or 0) + 1 end
-    assert.same({ CheckButton = 9, Button = 8, Slider = 4 }, kinds)
+    assert.same({ CheckButton = 9, Button = 8, Slider = 5 }, kinds)
     assert.same({}, env.errors)
   end)
 

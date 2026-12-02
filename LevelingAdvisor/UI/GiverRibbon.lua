@@ -74,13 +74,13 @@ end
 local LATER_SECTION = "later"
 
 -- The plan number of the step "Your route" shows (the book's main page) that
--- picks questID up: the top zone's plan made already (never one made here), the steps the book
--- shows of it (Model.shownSteps); nil when none does. The number is the step's disc in the book.
+-- picks questID up: the plan the route goes on with (Advisor.routePlan, a read: nothing is planned
+-- here), the steps the book shows of it (Model.shownSteps); nil when none does. The number is the
+-- step's disc in the book.
 local function routeStep(last, questID)
   local A, Model = ns.Advisor, ns.UI.Model
-  local top = Model.topZone(last.rec)
-  if not (top and type(A.cachedPlan) == "function") then return nil end
-  local plan = A.cachedPlan(top.mapID)
+  if type(A.routePlan) ~= "function" then return nil end
+  local plan = A.routePlan()
   if not plan then return nil end
   local steps = Model.shownSteps(Model.route(plan, last.state, A.db))
   for _, step in ipairs(steps) do

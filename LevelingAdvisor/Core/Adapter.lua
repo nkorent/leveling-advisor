@@ -29,16 +29,65 @@ local function copySet(t)
   return out
 end
 
+-- The fields of a live objective that are read, compared or matched (C_QuestLog.GetQuestObjectives).
+local OBJECTIVE_FIELDS = { "text", "type", "numFulfilled", "numRequired", "finished" }
+
+-- Whether a live objective entry has no secret field (a non-table entry is left to its readers).
+local function readableEntry(e)
+  local isSecret = ns.Util.isSecret
+  if type(e) ~= "table" then return not isSecret(e) end
+  if isSecret(e) then return false end
+  for i = 1, #OBJECTIVE_FIELDS do
+    if isSecret(e[OBJECTIVE_FIELDS[i]]) then return false end
+  end
+  return true
+end
+
+-- The client's objective list of a quest (C_QuestLog.GetQuestObjectives: entries { text, type,
+-- finished, numFulfilled, numRequired }), or nil: no API, an error, or a secret list. Every read
+-- of it goes through here (the task box, the guide, the route's progress), so the matchers never
+-- compare or index a secret value. An entry with a secret field is replaced by an empty one: the
+-- others keep their places (the matchers count the list's entries and their positions). The
+-- client's list itself is returned when all of it is readable, and never changed.
+function Adapter.liveObjectives(questID)
+  local Q = C_QuestLog
+  if type(Q) ~= "table" then return nil end
+  local list = ns.Util.readable(call(Q.GetQuestObjectives, questID))
+  if type(list) ~= "table" then return nil end
+  local out
+  for i = 1, #list do
+    if not readableEntry(list[i]) then
+      if not out then
+        out = {}
+        for j = 1, i - 1 do out[j] = list[j] end
+      end
+      out[i] = {}
+    elseif out then
+      out[i] = list[i]
+    end
+  end
+  return out or list
+end
+
+-- The matcher the route's per-objective progress finds a live objective with: the task box's
+-- strict one, which UI/QuestInfo.lua gives (Adapter.useObjectiveMatcher), so Core reads no UI
+-- module.
+local objectiveMatcher
+
+-- fn(list, name, wantType, objective, objectives) -> { have, need, done } | nil, the live entry.
+function Adapter.useObjectiveMatcher(fn)
+  objectiveMatcher = fn
+end
+
 -- Per-objective progress of a quest in the log (the player state's log entry `objectives`):
 -- { [index] = { have, need, finished } } by the data's objective index (data field 26),
 -- each objective found in the client's list (C_QuestLog.GetQuestObjectives) the way the task
--- box and the tooltips find it, but strictly (QuestInfo.liveProgressStrict: by name, else off
+-- box and the tooltips find it, but strictly (the matcher: by name, else off
 -- enUS by position when its live type is unique in the list), since the route acts on it.
 -- nil when none is found, or without the list, the data's objectives or the matcher (a file
 -- missing until the client restarts). only (optional): that objective's index alone.
 function Adapter.objectiveProgress(objectives, live, only)
-  local QI = ns.UI and ns.UI.QuestInfo
-  local find = type(QI) == "table" and QI.liveProgressStrict or nil
+  local find = objectiveMatcher
   if type(find) ~= "function" or type(live) ~= "table" or type(objectives) ~= "table" then return nil end
   local out
   for _, o in ipairs(objectives) do
@@ -53,27 +102,80 @@ function Adapter.objectiveProgress(objectives, live, only)
   return out
 end
 
+-- A talk-to quest (a breadcrumb, a delivery: 0.9.0): nothing to do before its turn-in. Our data
+-- has no objective (field 26) and no objective point (field 13), and the client's objective list
+-- (`live`, C_QuestLog.GetQuestObjectives) is readable and empty. Without that list (no API, an
+-- error, a secret value) it is not one. The client's list guards the quests our data knows nothing
+-- of: an exploration or a kill the client lists as an objective.
+local function talkTo(q, live)
+  if type(q.objectives) ~= "table" or type(q.points) ~= "table" or #q.objectives > 0 or #q.points > 0 then
+    return false
+  end
+  live = ns.Util.readable(live)
+  return type(live) == "table" and next(live) == nil
+end
+
 -- The log entries (copied), each with its per-objective progress when the client lists
--- the quest's objectives and the data knows them (questDB: the quest DB, questDB:quest).
+-- the quest's objectives and the data knows them (questDB: the quest DB, questDB:quest). A
+-- talk-to quest the client does not flag complete is complete (talkTo): ready to turn in.
 local function logOf(api, questDB)
   local log = copySet(api.logEntries())
   if type(api.objectives) ~= "function" then return log end
   for id, entry in pairs(log) do
     local q = type(entry) == "table" and ns.Util.method(questDB, "quest", id) or nil
-    local objectives = type(q) == "table" and Adapter.objectiveProgress(q.objectives, call(api.objectives, id))
-    if objectives then
-      local copy = copySet(entry)
-      copy.objectives = objectives
-      log[id] = copy
+    if type(q) == "table" then
+      local live = call(api.objectives, id)
+      local objectives = Adapter.objectiveProgress(q.objectives, live)
+      local ready = entry.complete ~= true and talkTo(q, live)
+      if objectives or ready then
+        local copy = copySet(entry)
+        if objectives then copy.objectives = objectives end
+        if ready then copy.complete = true end
+        log[id] = copy
+      end
     end
   end
   return log
 end
 
+local MAX_PARENTS = 4 -- map levels walked up from a map the data does not know
+
+-- The player's position on mapID (0-100, to 0.1) -> x, y, or nil when it is not readable.
+local function positionOn(api, mapID)
+  local readableNumber = ns.Util.readableNumber
+  local px, py = api.position(mapID)
+  px, py = readableNumber(px), readableNumber(py)
+  if not (px and py) then return nil end
+  return ns.Util.round1(px * 100), ns.Util.round1(py * 100)
+end
+
+-- Where the player is -> mapID, x, y (0-100, to 0.1; x and y nil without a readable position,
+-- all nil without a map). On a map the data does not know (a cave's, a mine's, a building's or an
+-- inn's: questDB:zone has none) it is the spot on the nearest parent map the data knows
+-- (api.parent, C_Map.GetMapInfo's parentMapID), so a cave counts as its zone; without one, or
+-- without a readable position on it, or without the data (questDB nil), the player's own map.
+-- The snapshot and TravelMemory.playerSpot read where the player is with it.
+function Adapter.spot(api, questDB)
+  local mapID = ns.Util.readableNumber(api.mapID())
+  if not mapID then return nil end
+  if questDB and type(api.parent) == "function" and ns.Util.method(questDB, "zone", mapID) == nil then
+    local id = mapID
+    for _ = 1, MAX_PARENTS do
+      id = api.parent(id)
+      if not id then break end
+      if ns.Util.method(questDB, "zone", id) ~= nil then
+        local x, y = positionOn(api, id)
+        if x then return id, x, y end
+      end
+    end
+  end
+  return mapID, positionOn(api, mapID)
+end
+
 -- Returns a NEW PlayerState table on every call (Engine.route reuses
 -- candidates only for the same state table plus fingerprint). saved: the account's saved
 -- variables (LevelingAdvisorDB), chardb the character's; questDB (optional): the quest DB, for
--- the per-objective progress of the log.
+-- the per-objective progress of the log and for the map a sub-map counts as (Adapter.spot).
 function Adapter.snapshot(api, saved, chardb, questDB)
   local faction = api.faction()
   if faction ~= "Alliance" and faction ~= "Horde" then faction = nil end
@@ -81,15 +183,7 @@ function Adapter.snapshot(api, saved, chardb, questDB)
   local raceID = api.race()
   local classFile, classID = api.class()
 
-  local mapID = api.mapID()
-  local x, y
-  if mapID then
-    local px, py = api.position(mapID)
-    if px and py then
-      x = ns.Util.round1(px * 100)
-      y = ns.Util.round1(py * 100)
-    end
-  end
+  local mapID, x, y = Adapter.spot(api, questDB)
 
   local completed = {}
   local list = api.completed()
@@ -171,6 +265,13 @@ function Adapter.realApi()
   function api.xpMax() return call(function() return UnitXPMax("player") end) end
   function api.mapID() return call(function() return C_Map.GetBestMapForUnit("player") end) end
 
+  -- mapID's parent map (C_Map.GetMapInfo), or nil; a secret answer is none.
+  function api.parent(mapID)
+    local info = type(C_Map) == "table" and ns.Util.readable(call(C_Map.GetMapInfo, mapID))
+    local parent = type(info) == "table" and ns.Util.readableNumber(info.parentMapID)
+    return parent and parent > 0 and parent or nil
+  end
+
   function api.position(mapID)
     return call(function()
       local pos = C_Map.GetPlayerMapPosition(mapID, "player")
@@ -205,11 +306,8 @@ function Adapter.realApi()
     return {}
   end
 
-  -- The client's objective list of a quest in the log, or nil.
-  function api.objectives(questID)
-    local list = call(function() return C_QuestLog.GetQuestObjectives(questID) end)
-    return type(list) == "table" and list or nil
-  end
+  -- The client's objective list of a quest in the log, or nil (Adapter.liveObjectives).
+  api.objectives = Adapter.liveObjectives
 
   -- Quest level at or below which a quest is grey: the client's trivial range,
   -- corrected by IsQuestTrivial for the quests in the log (as checked in game).

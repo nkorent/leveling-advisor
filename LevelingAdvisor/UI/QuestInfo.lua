@@ -679,13 +679,15 @@ local GREY = { 0.62, 0.62, 0.62 }
 local DONE = { 0.1, 1, 0.1 }
 local KIND_WORDS = { [1] = L["Kill"], [2] = L["Object · use or collect"], [3] = L["Item"], [4] = L["Objective"] }
 
--- C_QuestLog.GetQuestObjectives(questID) for a quest in the player's log, else nil.
--- Fail-soft: a missing or failing API reads as no live data.
+-- C_QuestLog.GetQuestObjectives(questID) for a quest in the player's log, else nil (read as
+-- Adapter.liveObjectives reads it: no secret value gets through). Fail-soft: a missing or
+-- failing API reads as no live data.
 function QuestInfo.liveObjectives(questID)
   local log = type(C_QuestLog) == "table" and C_QuestLog or nil
-  if not (log and questID) or not call(log.GetLogIndexForQuestID, questID) then return nil end
-  local list = call(log.GetQuestObjectives, questID)
-  return type(list) == "table" and list or nil
+  if not (log and questID) or not ns.Util.readable(call(log.GetLogIndexForQuestID, questID)) then
+    return nil
+  end
+  return ns.Adapter.liveObjectives(questID)
 end
 
 -- A live objective's text is "Name: 3/8" or, count first, "3/8 Name" (kills: "... slain").
@@ -811,6 +813,10 @@ function QuestInfo.liveProgressStrict(list, name, wantType, objective, objective
   end
   return progressOf(e), e
 end
+
+-- the route's per-objective progress finds its live objectives with the strict matcher
+-- (Core/Adapter.lua); looked up at each call
+ns.Adapter.useObjectiveMatcher(function(...) return QuestInfo.liveProgressStrict(...) end)
 
 local function says(text, ...)
   if type(text) ~= "string" then return false end

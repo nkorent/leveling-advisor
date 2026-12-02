@@ -84,8 +84,6 @@ describe("zone route page", function()
       assert.same({ 966, "objective", 2 }, r.steps[2].actions[1])
     end)
 
-    -- 0.6.1 Task 13: the guide marks progress; the next result re-plans the top zone (from
-    -- the state's position), once, and later results keep the new plan.
     -- Minor 3: the plan's staleness check counts an objective done per objective too.
     it("a plan whose objectives are all finished, the quest still open, is replanned", function()
       load()
@@ -100,38 +98,145 @@ describe("zone route page", function()
       assert.equal(2, calls.n)
     end)
 
-    it("a progress-driven result re-plans the top zone once", function()
+    -- 0.9.0 Task 2c: the guide's progress asks mark the next result (last.progressed, the guide's
+    -- baseline of the log) and re-plan nothing by themselves: progress marks the plan in place
+    -- (spec/addon/follow_plan_spec.lua has what makes it again).
+    it("a progress-driven result keeps the plan", function()
       load()
       local calls = ui.spy(ns.Engine, "route")
       local p = ns.Advisor.plan(1439)
-      assert.equal(1439, ns.Advisor.last.rec.zones[1].mapID)
       ns.Advisor.progressed()
       ns.Advisor.compute()
-      local q = ns.Advisor.plan(1439)
-      assert.are_not.equal(p, q)
-      assert.equal(2, calls.n)
+      assert.is_true(ns.Advisor.last.progressed)
+      assert.equal(p, ns.Advisor.plan(1439))
       ns.Advisor.compute()
-      assert.equal(q, ns.Advisor.plan(1439))
-      assert.equal(2, calls.n)
+      assert.is_nil(ns.Advisor.last.progressed)
+      assert.equal(p, ns.Advisor.plan(1439))
+      assert.equal(1, calls.n)
     end)
 
     it("a re-plan wanted in combat waits for the next result after it", function()
       load()
       local p = ns.Advisor.plan(1439)
-      ns.Advisor.progressed()
-      ns.Advisor.compute()
+      local s = ui.with("S18")
+      s.log[966] = nil -- a planned quest abandoned
       fake.combat(true)
+      fake.setState(s)
       assert.equal(p, ns.Advisor.plan(1439)) -- no route in combat: the old plan stays
       fake.combat(false)
       ns.Advisor.compute()
       assert.are_not.equal(p, ns.Advisor.plan(1439))
     end)
 
+    -- 0.9.0 Task 2b: a plan comes as the greedy route at once and takes the optimizer's full order
+    -- when its job is done, one slice per frame through the scheduler (its step 1 too while nothing
+    -- is done, for a plan with no kept step: Task 2f); the views that show a plan hear of it
+    -- (Advisor.onPlan).
+    describe("the optimizer's full order", function()
+      local function signature(steps)
+        local parts = {}
+        for i, st in ipairs(steps) do
+          local acts = {}
+          for _, a in ipairs(st.actions) do acts[#acts + 1] = a[1] .. ":" .. a[2] end
+          parts[i] = string.format("%.2f,%.2f[%s]", st.x, st.y, table.concat(acts, " "))
+        end
+        return table.concat(parts, " ")
+      end
+      -- the greedy route and the optimized one for the advisor's last result
+      local function routes()
+        local last = ns.Advisor.last
+        local key = last.rec.dungeon and last.rec.dungeon.key
+        local c = ns.Candidates.build(db, last.state)
+        return ns.Route.forZone(db, last.state, 1439, c, { improve = false, dungeonKey = key }),
+          ns.Route.forZone(db, last.state, 1439, c, { dungeonKey = key })
+      end
+
+      -- 0.9.0 Task 2f: a fresh plan keeps no step, so with nothing done meanwhile the optimizer's
+      -- order replaces it whole, step 1 included (here 4763's pickup before the Marine Tidehunter)
+      it("arrives a few frames after the greedy route, its own step 1 too; the plan views hear of it", function()
+        load()
+        local heard = {}
+        ns.Advisor.onPlan(function(mapID, plan) heard[#heard + 1] = { mapID, plan } end)
+        local greedy, best = routes()
+        assert.are_not.equal(signature(greedy), signature(best))
+        local p = ns.Advisor.plan(1439)
+        assert.is_true(p.improving)
+        assert.equal(signature(greedy), signature(p.steps))
+        fake.flush()
+        assert.is_nil(p.improving)
+        assert.equal(p, ns.Advisor.plan(1439)) -- the same plan, its steps replaced
+        assert.equal(signature(best), signature(p.steps))
+        assert.are_not.equal(signature({ greedy[1] }), signature({ p.steps[1] }))
+        assert.same({ { 1439, p } }, heard)
+        assert.same({}, env.errors)
+      end)
+
+      it("is dropped for a plan replaced before it arrived", function()
+        load()
+        local heard = 0
+        ns.Advisor.onPlan(function() heard = heard + 1 end)
+        local p = ns.Advisor.plan(1439)
+        fake.setState(ui.with("S18", { ignored = { [7007] = true } }))
+        local q = ns.Advisor.plan(1439)
+        assert.are_not.equal(p, q)
+        fake.flush()
+        assert.is_true(p.improving)
+        assert.is_nil(q.improving)
+        assert.equal(1, heard)
+      end)
+
+      it("waits out combat", function()
+        load()
+        local p = ns.Advisor.plan(1439)
+        fake.combat(true)
+        fake.flush()
+        assert.is_true(p.improving)
+        fake.combat(false)
+        ns.Events.dispatch("PLAYER_REGEN_ENABLED")
+        fake.flush()
+        assert.is_nil(p.improving)
+      end)
+
+      it("an optimizer that breaks is reported once; the greedy route stays and the plan is not left improving", function()
+        load()
+        local heard = 0
+        ns.Advisor.onPlan(function() heard = heard + 1 end)
+        local greedy = routes()
+        local p = ns.Advisor.plan(1439)
+        assert.is_true(p.improving)
+        -- the job's first frame asks for a distance, and that breaks
+        local distance = ns.Geo.distance
+        ns.Geo.distance = function() error("optimizer broke") end
+        fake.flush()
+        ns.Geo.distance = distance
+        assert.equal(1, #env.errors)
+        assert.matches("optimizer broke", env.errors[1])
+        assert.is_nil(p.improving)
+        assert.equal(signature(greedy), signature(p.steps))
+        assert.equal(0, heard)
+        assert.same({}, ns.Advisor.scheduler.jobs) -- dropped, nothing stuck
+        assert.equal(p, ns.Advisor.plan(1439))
+        fake.flush()
+        assert.equal(1, #env.errors)
+      end)
+
+      it("is not waited for without a timer: the greedy route stays", function()
+        load()
+        local after = env.C_Timer.After
+        env.C_Timer.After = function() error("no timer") end
+        local p = ns.Advisor.plan(1439)
+        env.C_Timer.After = after
+        assert.is_nil(p.improving)
+        assert.is_true(#p.steps > 0)
+        assert.same({}, env.errors)
+      end)
+    end)
+
     it("plan is cached per zone and replanned on a key change", function()
       load()
       local calls = ui.spy(ns.Engine, "route")
       local p = ns.Advisor.plan(1439); assert.equal(p, ns.Advisor.plan(1439)); assert.equal(1, calls.n)
-      fake.setState(ui.with("S18", { level = 19 })); ns.Advisor.plan(1439); assert.equal(2, calls.n)
+      fake.setState(ui.with("S18", { ignored = { [7007] = true } })); ns.Advisor.plan(1439); assert.equal(2, calls.n)
     end)
 
     -- The key depends on one result's state alone: it is worked out once per result, not on
@@ -158,7 +263,7 @@ describe("zone route page", function()
       assert.is_nil(ns.Advisor.plan(1439))
       fake.combat(false)
       local p = ns.Advisor.plan(1439)
-      fake.setState(ui.with("S18", { level = 19 }))   -- key change
+      fake.setState(ui.with("S18", { ignored = { [7007] = true } }))   -- key change
       fake.combat(true)
       assert.equal(p, ns.Advisor.plan(1439))
     end)
