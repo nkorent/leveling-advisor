@@ -530,6 +530,19 @@ function Adapter.itemClass(itemID)
   return ns.Util.readableNumber(select(6, call(fn, itemID)))
 end
 
+-- A timed quest's seconds left now (1.1.0): C_QuestLog.GetTimeAllowed(questID) -> totalTime,
+-- elapsedTime (the quest tracker's timer bar reads it), or nil: not timed, run out, no API, an
+-- error or a secret value.
+function Adapter.timeLeft(questID)
+  local Q = C_QuestLog
+  if type(Q) ~= "table" then return nil end
+  local total, elapsed = call(Q.GetTimeAllowed, questID)
+  local readableNumber = ns.Util.readableNumber
+  total, elapsed = readableNumber(total), readableNumber(elapsed)
+  if not (total and elapsed) or elapsed >= total then return nil end
+  return total - elapsed
+end
+
 -- The visible quests of the log (no headers, no hidden): their info tables, in log order.
 local function logQuests()
   local list = {}
@@ -603,7 +616,8 @@ function Adapter.realApi()
         else
           complete = info.isComplete
         end
-        log[info.questID] = { complete = complete and true or false }
+        -- timeLeft: a timed quest's seconds left (nil: not timed), the route's timed rule
+        log[info.questID] = { complete = complete and true or false, timeLeft = Adapter.timeLeft(info.questID) }
       end
       return log
     end)

@@ -768,6 +768,107 @@ describe("The route goes on past the zone (0.9.0 Task 3)", function()
     end)
   end)
 
+  -- 1.1.1 (the owner: "it recommended going elsewhere for 8 quests instead of Tanaris", "very
+  -- confusing"): when the route leads out of the zone the player is in, one dimmed line under the
+  -- step says why: the zone counts fewer than Tuning.HERE_MIN_QUESTS quests for their level
+  -- (ZoneScore's `here`, once per result), with the level its later quests turn yellow at when
+  -- that is at most Tuning.MORE_AT_LEVELS away. A tooltip says the rule.
+  describe("why the guide leaves the zone (1.1.1)", function()
+    local TIP = "The guide keeps you in your zone while 2 or more of its quests are yellow or green for you. "
+      .. "With fewer, it takes you where you get the most XP."
+
+    local function why()
+      local fs = ns.UI.Section.frame.why
+      return fake.visible(fs) and fs:GetText() or nil
+    end
+
+    -- Darkshore with 967 (Sentinel's quest after 966) left, and 8301, an orange copy of it
+    -- (level 21: yellow at 19); Loch Modan's quest worth the boat
+    local function oneLeft(data)
+      noAshenvale(data)
+      local q = data.quests
+      q[8301] = { unpack(q[967]) }
+      q[8301][19], q[8301][6], q[8301][17] = nil, 21, 5001
+      q[1081][17] = 40000
+    end
+
+    it("the boat out of a zone with no quest left: \"Darkshore: no quests left for your level\"", function()
+      load({ patch = noAshenvale })
+      result(cleared(38, 41))
+      assert.equal("Take the boat to Loch Modan", ns.UI.Section.frame.title:GetText())
+      assert.equal("Darkshore: no quests left for your level", why())
+      -- under the place line, inside the block
+      local f = ns.UI.Section.frame
+      assert.is_true(select(5, f.why:GetPoint(1)) < select(5, f.place:GetPoint(1)))
+      -- its tooltip says the rule
+      fake.enter(f.whyHit)
+      assert.equal(TIP, fake.tooltip.lines[1][1])
+      fake.leave(f.whyHit)
+      assert.same({}, env.errors)
+    end)
+
+    it("one quest left, later ones yellow at 19: \"only 1 quest left for your level, more at level 19\"", function()
+      load({ patch = oneLeft })
+      local s = cleared(38, 41)
+      s.completed[967] = nil
+      result(s)
+      assert.equal(LOCH_MODAN, A.routePlan().mapID)
+      assert.same({ mapID = DARKSHORE, quests = 1, moreAt = 19 }, A.last.rec.here)
+      assert.equal("Darkshore: only 1 quest left for your level, more at level 19", why())
+      assert.same({}, env.errors)
+    end)
+
+    it("no line in the route's zone, with the guide paused, or behind a Turn-in route", function()
+      load({ patch = noAshenvale })
+      result(cleared(38, 41))
+      assert.is_not_nil(why())
+      Guide.pause()
+      fake.flush()
+      assert.is_nil(why())
+      Guide.continue()
+      fake.flush()
+      assert.is_not_nil(why())
+      -- Marine Tidehunter's 4730 done, its turn-in in Darkshore: the Turn-in route's step
+      local s = cleared(37.5, 43)
+      s.log, s.completed[4730] = { [4730] = { complete = true } }, nil
+      result(s)
+      assert.is_true((ns.UI.Journey.start()))
+      fake.flush()
+      assert.is_nil(why())
+      ns.UI.Guide.resumeLeveling()
+      fake.flush()
+      result(cleared(38, 41))
+      assert.is_not_nil(why())
+      -- landed in Loch Modan, the route's zone
+      result(cleared(50, 50, LOCH_MODAN))
+      assert.equal(LOCH_MODAN, A.routePlan().mapID)
+      assert.is_nil(why())
+      assert.same({}, env.errors)
+    end)
+
+    it("a walk: the line until the zone on the way counts enough quests, none in the other faction's zone", function()
+      load({ patch = function(data)
+        data.zones[DARKSHORE].links = { { to = ASHENVALE, kind = "walk", x = 45, y = 90, label = "walk south" } }
+        data.zones[LOCH_MODAN].continent = 1414
+        data.zones[LOCH_MODAN].rect = { 0.30, 0.37, 0.52, 0.60 }
+        data.quests[1081][17] = 40000
+      end })
+      result(cleared(38, 41))
+      assert.equal(LOCH_MODAN, A.routePlan().mapID)
+      assert.equal("Darkshore: no quests left for your level", why())
+      -- through Ashenvale, whose quests fit the player: the trip's pin, not the quests, leads on
+      result(cleared(24, 70, ASHENVALE))
+      assert.equal(LOCH_MODAN, A.routePlan().mapID)
+      assert.is_true(A.last.rec.here.quests >= 2)
+      assert.is_nil(why())
+      -- Durotar is the Horde's: no leveling zone of this Night Elf's
+      result(cleared(50, 50, DUROTAR))
+      assert.is_nil(A.last.rec.here)
+      assert.is_nil(why())
+      assert.same({}, env.errors)
+    end)
+  end)
+
   describe("the guide on a leg", function()
     it("/advisor guide names the next zone", function()
       load({ patch = noAshenvale })

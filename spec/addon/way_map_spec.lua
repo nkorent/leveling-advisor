@@ -127,11 +127,12 @@ describe("the way's dots on the world map", function()
     WM.hook()
   end
 
-  -- A way of points {x, y} on continent 1414 from the player to the target.
+  -- A way of points {x, y} on continent 1414 from the player to the target; corpse: the way back
+  -- to the player's corpse (w.corpse, 1.1.1).
   local version = 0
-  local function set(points, first)
+  local function set(points, first, corpse)
     version = version + 1
-    way = { version = version, mapID = 1414, n = #points, first = first or 1, x = {}, y = {} }
+    way = { version = version, mapID = 1414, n = #points, first = first or 1, x = {}, y = {}, corpse = corpse }
     for i, p in ipairs(points) do way.x[i], way.y[i] = p[1], p[2] end
     cur = way
     for _, fn in ipairs(listeners) do fn() end
@@ -214,6 +215,26 @@ describe("the way's dots on the world map", function()
       assert.same({ 1.0, 0.82, 0.0 }, { t.vertex[1], t.vertex[2], t.vertex[3] })
       assert.equal(6, t.width)
       assert.equal(6, t.height)
+    end
+    assert.same({}, env.errors)
+  end)
+
+  it("draws the way back to the corpse (w.corpse) light brown; the next way gold again, on the same textures", function()
+    load()
+    set(ROAD, nil, true)
+    open(1439)
+    local n, made = #dots(), textures()
+    assert.is_true(n > 0)
+    for _, t in ipairs({ ours():GetRegions() }) do
+      assert.same({ 0.78, 0.60, 0.40 }, { t.vertex[1], t.vertex[2], t.vertex[3] })
+      assert.is_nil(t.vertex[4]) -- the dots' usual alpha
+    end
+    set(ROAD)
+    tick()
+    assert.equal(n, #dots())
+    assert.equal(made, textures())
+    for _, t in ipairs({ ours():GetRegions() }) do
+      assert.same({ 1.0, 0.82, 0.0 }, { t.vertex[1], t.vertex[2], t.vertex[3] })
     end
     assert.same({}, env.errors)
   end)

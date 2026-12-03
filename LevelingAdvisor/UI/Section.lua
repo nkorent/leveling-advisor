@@ -76,6 +76,7 @@ local EXPAND = { "ui-questtrackerbutton-secondary-expand", "Interface\\Buttons\\
 -- The box's colours: the fallback without OBJECTIVE_TRACKER_COLOR; done lines are always green.
 local GOLD, LIGHT, GREY = { 1.0, 0.82, 0.0 }, { 0.8, 0.8, 0.8 }, { 0.62, 0.62, 0.62 }
 local DONE = { 0.1, 1, 0.1 }
+local WARN = { 1, 0.125, 0.125 } -- a timed quest's warning line (RED_FONT_COLOR)
 local EMPTY = {}
 local TRAVEL = { kind = "travel" } -- a ride's step: nothing to skip or abandon (Menu.openStep)
 local LIT = {} -- a text colour -> its highlight under the mouse (made at build)
@@ -418,7 +419,7 @@ end
 -- the line's text starts (right of its dash). step: the step's place (or nil); an objective's
 -- line shows its own place (objectivePlace) when the data has one.
 local function layoutLine(r, line, y, dim, step)
-  local c = line.done and DONE or colors.line
+  local c = line.done and DONE or line.warn and WARN or colors.line
   r:ClearAllPoints()
   r:SetPoint("TOPLEFT", frame.block, "TOPLEFT", 0, y)
   r:SetWidth(CONTENT_W)
@@ -596,8 +597,148 @@ local function layoutNext(y)
   return y
 end
 
--- The title, one row per line, the place and "Next:"; the heights follow. The block (its title
--- and place: a click shows the step's place) ends with the place.
+---------------------------------------------------------------------------
+-- A timed quest (1.1.0, the owner's report of 2026-12-03): the time left under the step's title
+-- when the step is a timed quest's ("29:41 left", the client's own timer: Adapter.timeLeft, read
+-- at each refresh), counted down by the clock's OnUpdate. The text is set at most once a second, by
+-- SetFormattedText with the formats made here once: no string or table is made per tick. Without
+-- GetTime it shows what the refresh read. A warning line goes under the step's lines when the route
+-- needs more than Tuning.TIMED_WARN_SHARE of a timed quest's time left (addTimed).
+---------------------------------------------------------------------------
+-- "%d:%02d left" and "%d:%02d:%02d left" in the client's language
+local LEFT_MS, LEFT_HMS = Locale.format("%s left", "%d:%02d"), Locale.format("%s left", "%d:%02d:%02d")
+local TICK = 0.2 -- how often the clock reads the time
+local clockEnds -- GetTime() when the shown timer runs out, or nil
+local clockShown -- the whole seconds shown, or nil
+
+-- Shows `left` seconds (rounded up: the read second first), only when that changed.
+local function showLeft(left)
+  left = math.max(0, math.ceil(left))
+  if left == clockShown then return end
+  clockShown = left
+  local h, m = math.floor(left / 3600), math.floor(left % 3600 / 60)
+  if h > 0 then
+    frame.timeLeft:SetFormattedText(LEFT_HMS, h, m, left % 60)
+  else
+    frame.timeLeft:SetFormattedText(LEFT_MS, m, left % 60)
+  end
+end
+
+-- The clock's OnUpdate: every TICK seconds the time left now.
+local function tick(clock, elapsed)
+  clock.laWait = clock.laWait - elapsed
+  if clock.laWait > 0 then return end
+  clock.laWait = TICK
+  local now = coord(call(GetTime))
+  if now and clockEnds then showLeft(clockEnds - now) end
+end
+
+-- The seconds left of the first quest of the task with a timer running, or nil.
+local function taskLeft(task)
+  for _, a in ipairs(type(task) == "table" and type(task.actions) == "table" and task.actions or EMPTY) do
+    local left = type(a) == "table" and ns.Adapter.timeLeft(a[1])
+    if left then return left end
+  end
+  return nil
+end
+
+-- The time left line from y (under the title) when the task is a timed quest's; returns the y
+-- below it (y itself without one: the line and the clock hide).
+local function layoutLeft(task, y)
+  local fs, clock = frame.timeLeft, frame.clock
+  local left = taskLeft(task)
+  if not left then
+    clockEnds, clockShown = nil, nil
+    clock:Hide()
+    fs:Hide()
+    return y
+  end
+  local now = coord(call(GetTime))
+  clockEnds, clockShown = now and now + left, nil
+  showLeft(left)
+  clock.laWait = TICK
+  clock:SetShown(clockEnds ~= nil)
+  fs:SetWidth(CONTENT_W)
+  fs:ClearAllPoints()
+  fs:SetPoint("TOPLEFT", frame.block, "TOPLEFT", 0, y)
+  fs:Show()
+  return y - height(fs, LINE_H) - LINE_GAP
+end
+
+-- The warning lines: for each timed quest of the log the route's plan still has actions of, when
+-- the route needs more than Tuning.TIMED_WARN_SHARE of its time left now (Estimate.timedNeed from
+-- the player's place, in the route's own seconds), "Timed: about 6 min needed, 1 min left"
+-- (TaskBox.timedLine), added to the model's lines.
+local function addTimed(model)
+  -- a /reload-only update from 1.0.0 has no Engine/Estimate.lua: no warning, no error (1.1.1 review M8)
+  if type(ns.Estimate) ~= "table" then return end
+  local A = ns.Advisor
+  local state = A.last and A.last.state
+  local timed = state and ns.Route.timedOf(state)
+  local plan = timed and call(A.routePlan)
+  if type(plan) ~= "table" then return end
+  local function done(a) return A.actionDone(a[1], a[2], state, a[3]) end
+  for _, t in ipairs(timed) do
+    local left = ns.Adapter.timeLeft(t.id)
+    local need = left and ns.Estimate.timedNeed(A.db, state, plan.steps, t.id, done)
+    local line = need and ns.UI.TaskBox.timedLine(t.id, need, left)
+    if line then model.lines[#model.lines + 1] = line end
+  end
+end
+
+---------------------------------------------------------------------------
+-- Why the guide leaves the zone (1.1.1): while the guide runs the route out of the zone the player
+-- is in (its plan is another zone's), one dimmed line under the step when that zone counts fewer
+-- than Tuning.HERE_MIN_QUESTS quests for the player's level ("Tanaris: only 1 quest left for your
+-- level, more at level 47"; the result's `here`, from ZoneScore). Its tooltip says the rule. The
+-- text is made once per result and name change.
+---------------------------------------------------------------------------
+local WHY_TIP = Locale.format(
+  "The guide keeps you in your zone while %d or more of its quests are yellow or green for you. With fewer, it takes you where you get the most XP.",
+  ns.Tuning.HERE_MIN_QUESTS)
+local whyFor = {} -- the result and name change the text was made for, and the text
+
+local function whyText(here)
+  local name = ns.Util.mapName(ns.Advisor.db, here.mapID)
+  if here.quests == 0 then
+    if here.moreAt then return Locale.format("%s: no quests left for your level, more at level %d", name, here.moreAt) end
+    return Locale.format("%s: no quests left for your level", name)
+  end
+  if here.moreAt then
+    return Locale.plural(here.quests, "%s: only %d quests left for your level, more at level %d", name, here.quests,
+      here.moreAt)
+  end
+  return Locale.plural(here.quests, "%s: only %d quests left for your level", name, here.quests)
+end
+
+-- The line's text; nil while the guide does not run the route (off, paused, behind a Turn-in
+-- route), while the route is in the player's zone, and where that zone is no leveling zone of
+-- theirs or counts enough quests.
+local function whyLeave()
+  local G, J, A = ns.UI.Guide, ns.UI.Journey, ns.Advisor
+  if not (type(G) == "table" and G.enabled() and not G.paused()) then return nil end
+  if type(J) == "table" and J.active() then return nil end
+  local last = A.last
+  local here = last and type(last.rec) == "table" and last.rec.here
+  if type(here) ~= "table" or here.quests >= ns.Tuning.HERE_MIN_QUESTS then return nil end
+  local plan = call(A.routePlan)
+  if type(plan) ~= "table" or plan.mapID == here.mapID then return nil end
+  if whyFor.last ~= last or whyFor.names ~= namesSeen then
+    whyFor.last, whyFor.names, whyFor.text = last, namesSeen, whyText(here)
+  end
+  return whyFor.text
+end
+
+-- The line from y down at x (its hover area with it); returns the y below it.
+local function layoutWhy(x, y)
+  local text = ns.Util.safe(whyLeave)
+  frame.whyHit:SetShown(text ~= nil)
+  return layoutText(frame.why, text, x, y)
+end
+
+-- The title, the time left, one row per line, the place, why the guide leaves the zone, and "Next:";
+-- the heights follow. The block (its title and place: a click shows the step's place) ends with that
+-- line.
 local function layout(model, task)
   local dim = noMarking()
   local place = placeOf(task)
@@ -606,6 +747,7 @@ local function layout(model, task)
   block.laLog = taskInLog(task)
   partTip(block, place and clickTip(block) or nil)
   local y = layoutText(frame.title, tostring(model.title or ""), 0, 0)
+  y = layoutLeft(task, y)
   local lines = type(model.lines) == "table" and model.lines or EMPTY
   local left = DASH_W -- the lines' text column: the place line lines up with it
   for i, line in ipairs(lines) do
@@ -616,6 +758,7 @@ local function layout(model, task)
   shownLines = #lines
   local A = ns.Advisor
   y = layoutText(frame.place, place and ns.Util.mapName(A and A.db, place.mapID) or nil, left, y)
+  y = layoutWhy(left, y)
   frame.block:SetHeight(-y)
   y = layoutNext(y)
   frame:SetHeight(HEADER_H + FROM_HEADER - y)
@@ -738,7 +881,8 @@ end
 -- "Collect … along the way" (1.1.0): under the step's lines, the log's objectives gathered from
 -- objects by the way ahead (Engine/Along.lua; an update applied with a /reload only lacks it, and
 -- there are none), counted live like the step's own (TaskBox.addAlong). The way is the way on the
--- map (Core/Way.lua) when there is one, else the straight line from the player to the step's place.
+-- map (Core/Way.lua) when there is one and it is not the way back to the corpse (w.corpse), else
+-- the straight line from the player to the step's place.
 -- Made with each refresh (a new step, quest progress, a new way: never per frame); walking on the
 -- way makes them again every Tuning.ALONG_AGAIN_YD while some show (the ones passed go).
 ---------------------------------------------------------------------------
@@ -750,6 +894,7 @@ local function addAlong(model, task)
   local Al, A, Util = ns.Along, ns.Advisor, ns.Util
   if type(Al) ~= "table" or type(task) ~= "table" or type(task.actions) ~= "table" then return end
   local w = type(ns.Way) == "table" and ns.Way.current() or nil
+  if w and w.corpse == true then w = nil end -- the way back to the corpse (1.1.1) is not the step's
   local fx, fy, tx, ty, here
   if w then
     here = w.mapID
@@ -810,6 +955,7 @@ local function update()
   else
     frame.block:Show()
     ns.Util.safe(addAlong, model, task)
+    ns.Util.safe(addTimed, model)
     layout(model, task)
   end
   frame:Show()
@@ -1103,6 +1249,7 @@ local function build()
   colors.dim, lit = trackerColors("Complete", GREY)
   LIT[colors.dim] = lit
   LIT[DONE] = brighter(DONE)
+  LIT[WARN] = brighter(WARN)
   if type(QUEST_DASH) == "string" and QUEST_DASH ~= "" then dash = QUEST_DASH end
 
   local f = CreateFrame("Frame", NAME, UIParent)
@@ -1124,6 +1271,28 @@ local function build()
   block.laTexts = { f.title, f.place }
   tint(block, f.title, colors.title)
   tint(block, f.place, colors.dim)
+  -- a timed quest's time left under the title, and the clock that counts it down (layoutLeft)
+  f.timeLeft = Style.text(block, fonts.line)
+  f.timeLeft:SetWordWrap(false)
+  color(f.timeLeft, colors.line)
+  f.timeLeft:Hide()
+  f.clock = CreateFrame("Frame", nil, block)
+  f.clock:Hide()
+  f.clock.laWait = TICK
+  f.clock:SetScript("OnUpdate", tick)
+  -- why the guide leaves the zone, under the place, with its tooltip over it (layoutWhy)
+  f.why = Style.text(block, fonts.line)
+  color(f.why, colors.dim)
+  f.whyHit = CreateFrame("Frame", nil, block)
+  f.whyHit:SetAllPoints(f.why)
+  f.whyHit:EnableMouse(true)
+  f.whyHit:Hide()
+  Style.tooltip(f.whyHit, nil, WHY_TIP, Style.TIP_LEFT)
+  -- its clicks go on to the block (the step's place, Ctrl+Right-click's menu), and the block stays lit
+  -- while the mouse is over it (1.1.1 review M9)
+  method(f.whyHit, "SetPropagateMouseClicks", true)
+  method(f.whyHit, "HookScript", "OnEnter", function() light(block, true) end)
+  method(f.whyHit, "HookScript", "OnLeave", function() light(block, false) end)
   f.nextLabel = Style.text(block, fonts.line)
   f.nextLabel:SetText(L["Next:"])
   color(f.nextLabel, colors.dim)
@@ -1141,8 +1310,9 @@ local function build()
     tint(hit, fs, colors.dim)
     f.next[i], f.nextHits[i] = fs, hit
   end
-  for _, fs in ipairs({ f.title, f.place }) do fs:SetWordWrap(true) end
+  for _, fs in ipairs({ f.title, f.place, f.why }) do fs:SetWordWrap(true) end
   f.place:Hide()
+  f.why:Hide()
   f.nextLabel:Hide()
   for i = 1, NEXT_MAX do f.next[i]:Hide() end
   f.lines = rows

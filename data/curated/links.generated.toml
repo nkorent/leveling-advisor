@@ -45,6 +45,7 @@ kind = "boat"
 x = 4.7
 y = 63.8
 label = "boat to Dustwallow Marsh"
+faction = "Alliance"
 source = "openmap"
 
 [[links]]
@@ -54,6 +55,7 @@ kind = "boat"
 x = 71.7
 y = 56.7
 label = "boat to Wetlands"
+faction = "Alliance"
 source = "openmap"
 
 [[links]]
@@ -63,6 +65,7 @@ kind = "boat"
 x = 54.8
 y = 97.2
 label = "boat to Darkshore"
+faction = "Alliance"
 source = "openmap"
 
 [[links]]
@@ -72,6 +75,7 @@ kind = "boat"
 x = 33.3
 y = 39.8
 label = "boat to Teldrassil"
+faction = "Alliance"
 source = "openmap"
 
 [[links]]
@@ -121,6 +125,7 @@ kind = "boat"
 x = 4.5
 y = 56.7
 label = "boat to Hillsbrad Foothills"
+faction = "Alliance"
 source = "openmap"
 
 [[links]]
@@ -130,6 +135,7 @@ kind = "boat"
 x = 50.7
 y = 70.4
 label = "boat to Darkshore"
+faction = "Alliance"
 source = "openmap"
 
 [[links]]
@@ -139,6 +145,7 @@ kind = "boat"
 x = 32.3
 y = 44.1
 label = "boat to Wetlands"
+faction = "Alliance"
 source = "openmap"
 
 [[links]]
@@ -166,6 +173,7 @@ kind = "boat"
 x = 30.5
 y = 40.9
 label = "boat to Stormwind City"
+faction = "Alliance"
 source = "openmap"
 
 [[links]]
@@ -175,4 +183,5 @@ kind = "boat"
 x = 21.8
 y = 56.9
 label = "boat to Darkshore"
+faction = "Alliance"
 source = "openmap"

@@ -5,7 +5,7 @@ local number, readable = ns.Util.readableNumber, ns.Util.readable
 
 -- The way on the minimap (0.10.0; docs/superpowers/specs/2026-12-03-map-trail-design.md,
 -- "Drawing"): gold dots along the walking way to the guide's waypoint (Core/Way.lua, the plan's
--- Contract W).
+-- Contract W), light brown (Style.REVIVE) on the way back to the corpse (w.corpse, 1.1.1).
 --   * The frame: ours, a child of Minimap with all its points on it, one level up (over the map's
 --     art, under its buttons), the mouse off. Nothing is written to Minimap: no script, no hook,
 --     no zoom, no ping. A hidden minimap hides our frame, and the client then runs no OnUpdate.
@@ -21,6 +21,8 @@ local number, readable = ns.Util.readableNumber, ns.Util.readable
 --     the round edge (further on when the way leaves the circle and comes back). When that part
 --     needs more than MAX_DOTS, the spacing widens by whole steps of DOT_GAP_PX: the part inside
 --     the edge is never cut short. The sizes are Tuning.WAY's MINIMAP_DOT_PX and MINIMAP_MAX_DOTS.
+--     The way back to the corpse ends CORPSE_CLEAR_PX short of it: our frame is over the
+--     minimap's own icons, and the client's tombstone there stays clear.
 --   * The round edge: a dot past it, less its size, is hidden in our code (Minimap clips no
 --     child). A square-minimap addon would cut the corners: an accepted limit.
 --   * Updates: an OnUpdate while a way exists and the setting wayMinimap is on (nil is on), at
@@ -35,8 +37,9 @@ local number, readable = ns.Util.readableNumber, ns.Util.readable
 local MAX_DOTS = ns.Tuning.WAY.MINIMAP_MAX_DOTS -- the pool's cap: regions cannot be destroyed
 local DOT_GAP_PX = ns.Tuning.WAY.MINIMAP_DOT_PX -- px between two dots on the minimap, at every zoom
 local DOT_PX = 5 -- a dot's size on the minimap
+local CORPSE_CLEAR_PX = 8 -- no dot this close to the corpse: half the client's tombstone and more
 local INTERVAL = 1 / 30 -- s between updates: at most 30 a second
-local GOLD, DISC = ns.UI.Style.GOLD, ns.UI.Style.DISC
+local GOLD, REVIVE, DISC = ns.UI.Style.GOLD, ns.UI.Style.REVIVE, ns.UI.Style.DISC
 
 ---------------------------------------------------------------------------
 -- The math (pure). World positions: x grows to the north, y to the west, in yards. Offsets from
@@ -78,6 +81,7 @@ local cum = {} -- cum[i]: yards along the way from point 1 to point i, for the w
 local measured, mFirst, mX, mY -- that way's version, and its start then (w.first and its place)
 local ticking = false -- the OnUpdate is set
 local elapsed = 0
+local tint = GOLD -- the pool's colour: REVIVE on the way back to the corpse (w.corpse)
 -- what the dots show: the spot, scale, turn, width, way version and first point
 local lastX, lastY, lastK, lastS, lastC, lastW, lastVersion, lastFirst
 
@@ -99,10 +103,18 @@ local function dot(i)
   t = frame:CreateTexture(nil, "OVERLAY")
   t:SetTexture(DISC)
   t:SetSize(DOT_PX, DOT_PX)
-  t:SetVertexColor(GOLD[1], GOLD[2], GOLD[3])
+  t:SetVertexColor(tint[1], tint[2], tint[3])
   t:Hide()
   dots[i], lit[i] = t, false
   return t
+end
+
+-- The pool in way w's colour: painted again only when it changes (a new way).
+local function paint(w)
+  local c = w.corpse == true and REVIVE or GOLD
+  if c == tint then return end
+  tint = c
+  for i = 1, #dots do dots[i]:SetVertexColor(c[1], c[2], c[3]) end
 end
 
 -- Dot i at offset (x, y), or hidden past the round edge.
@@ -166,6 +178,7 @@ end
 -- so MAX_DOTS cover that part), at whole spacings back from the way's end. A new way, or a start
 -- moved (w.first, or the point there), is measured again.
 local function draw(w, px, py, k, s, c, width)
+  paint(w)
   local f = w.first
   if w.version ~= measured or f ~= mFirst or w.x[f] ~= mX or w.y[f] ~= mY then measure(w) end
   local n, x, y = w.n, w.x, w.y
@@ -184,6 +197,7 @@ local function draw(w, px, py, k, s, c, width)
     end
     local d0 = cum[i - 1] + t * len
     local far = reach(w, i, t, d0, px, py, r)
+    if w.corpse == true and far > cum[n] - CORPSE_CLEAR_PX / k then far = cum[n] - CORPSE_CLEAR_PX / k end
     local gap = DOT_GAP_PX / k
     local spacing = gap * math.max(1, math.ceil((far - d0) / (MAX_DOTS * gap)))
     -- the first whole spacing back from the end that lies past the player

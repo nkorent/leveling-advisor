@@ -21,6 +21,7 @@ local EPS = 1e-9
 local FILE = "UI/WayMinimap.lua"
 local MAX_DOTS = 48 -- the pool's cap (the spec: at most 48)
 local GOLD = { 1.0, 0.82, 0.0 }
+local BROWN = { 0.78, 0.60, 0.40 } -- the way back to the corpse (1.1.1: Style.REVIVE)
 local DISC = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
 local DT = 1 / 30 -- one frame long enough for an update
 
@@ -196,11 +197,13 @@ describe("the minimap dots", function()
     function W.notify()
       for _, fn in ipairs(W.fns) do fn() end
     end
-    -- A new way through pts ({ {x, y}, ... } world yards) from point `first` (default 2) on.
-    function W.set(pts, first, mapID)
+    -- A new way through pts ({ {x, y}, ... } world yards) from point `first` (default 2) on;
+    -- corpse: the way back to the player's corpse (w.corpse).
+    function W.set(pts, first, mapID, corpse)
       local t = W.t
       t.version = t.version + 1
       t.mapID = mapID or 1
+      t.corpse = corpse
       t.n = #pts
       t.first = first or 2
       for i, p in ipairs(pts) do t.x[i], t.y[i] = p[1], p[2] end
@@ -249,7 +252,7 @@ describe("the minimap dots", function()
     ns, env = addon.load({ "Core/Util.lua", "Engine/Tuning.lua", "Core/Init.lua", "Core/Settings.lua" }, globals)
     for _, k in ipairs(opts.without or {}) do env[k] = nil end
     -- what loads before UI/WayMinimap.lua in the TOC
-    ns.UI = { Style = { GOLD = GOLD, DISC = DISC } }
+    ns.UI = { Style = { GOLD = GOLD, REVIVE = BROWN, DISC = DISC } }
     way = fakeWay()
     ns.Way = way.api
     if opts.way then way.set(opts.way) end
@@ -328,6 +331,40 @@ describe("the minimap dots", function()
     -- up to the round edge (70 px) and no further
     assert.is_true(d[#d][2] <= 70)
     assert.is_true(d[#d][2] + gap > 60)
+    noErrors()
+  end)
+
+  it("draws the way back to the corpse (w.corpse) light brown; the next way gold again, on the same textures", function()
+    local f = load()
+    way.set(NORTH, nil, nil, true)
+    step()
+    local n, pool = #dots(), #f.regions
+    assert.is_true(n >= 3, n .. " dots")
+    for _, t in ipairs(f.regions) do
+      assert.same(BROWN, { t.color[1], t.color[2], t.color[3] })
+      assert.is_nil(t.color[4]) -- the dots' usual alpha
+    end
+    way.set(NORTH)
+    step()
+    assert.equal(n, #dots())
+    assert.equal(pool, #f.regions)
+    for _, t in ipairs(f.regions) do assert.same(GOLD, { t.color[1], t.color[2], t.color[3] }) end
+    noErrors()
+  end)
+
+  it("ends the way back to the corpse 8 px short of it: the client's tombstone under our frame stays clear", function()
+    -- 100 yd north at 0.35 px a yard: the corpse 35 px up, dots 10 px apart back from it
+    load()
+    way.set(line(0, 0, 100, 0))
+    step()
+    local d = dots()
+    assert.near(35, d[#d][2], 1e-6) -- the gold way's last dot is on its target, as before
+    way.set(line(0, 0, 100, 0), nil, nil, true)
+    step()
+    local c = dots()
+    assert.equal(#d - 1, #c)
+    assert.near(25, c[#c][2], 1e-6)
+    for i = 1, #c do assert.same(d[i], c[i]) end
     noErrors()
   end)
 

@@ -47,6 +47,10 @@ BOUNDS_TOLERANCE = 1.0                                               # yards
 OPENMAP_CONTINENTS = {0: 1415, 1: 1414}                              # OpenMap continent -> census uiMapID
 TRANSPORT_KINDS = {"boat": "boat", "zeppelin": "zeppelin", "airship": "zeppelin"}
 TRANSPORT_FACTIONS = {"zeppelin": "Horde"}     # classic: zeppelins are Horde; OpenMap's faction field wins
+# The boats that dock only in Alliance towns (Menethil Harbor, Theramore, Southshore, Auberdine, Rut'theran
+# Village, Stormwind), by OpenMap route name: OpenMap gives them no faction field. Its field still wins.
+ROUTE_FACTIONS = {"Menethil Ships": "Alliance", "Rut'theran - Auberdine": "Alliance",
+                  "Menethil - Southshore - Auberdine": "Alliance", "Stormwind - Auberdine": "Alliance"}
 HINT_TABLES = ("instances", "transports")
 CITY_FACTIONS = {1453: "Alliance", 1455: "Alliance", 1457: "Alliance",   # Stormwind, Ironforge, Darnassus
                  1454: "Horde", 1456: "Horde", 1458: "Horde"}            # Orgrimmar, Thunder Bluff, Undercity
@@ -366,7 +370,8 @@ def transport_links(places: dict, zones: dict, hints: ZoneHints | None = None) -
 
     Link: {from, to, kind, x, y (the departure, on its zone's map), label "<OpenMap kind> to <arrival
     zone>", faction, source "openmap"}. Kinds: boat, zeppelin; an airship becomes a zeppelin.
-    Faction: OpenMap's field, else Horde for a zeppelin (the classic rule), else none. Hints are
+    Faction: OpenMap's field, else the route's (ROUTE_FACTIONS: the Alliance-only boats), else Horde for a
+    zeppelin (the classic rule), else none. Hints are
     looked up by route name. Problems: "unknown-kind", "unknown-continent" (an end on a continent the
     census does not map, such as Zephras Isle's 2991; the row is not placed), a placement problem of
     either end (see locate), "self-link" (both ends in one zone). Then every link whose target has
@@ -403,7 +408,8 @@ def transport_links(places: dict, zones: dict, hints: ZoneHints | None = None) -
             continue
         links.append({"from": src, "to": dst, "kind": kind, "x": sx, "y": sy,
                       "label": f"{t['kind']} to {zones[dst]['name']}",
-                      "faction": t.get("faction") or TRANSPORT_FACTIONS.get(t["kind"]), "source": "openmap"})
+                      "faction": t.get("faction") or ROUTE_FACTIONS.get(t["route"]) or TRANSPORT_FACTIONS.get(t["kind"]),
+                      "source": "openmap"})
     have = {(l["from"], l["to"], l["kind"]) for l in links}
     for l in links:
         if (l["to"], l["from"], l["kind"]) not in have:

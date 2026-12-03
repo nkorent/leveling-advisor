@@ -14,6 +14,9 @@ ns.Tuning = {
   ELITE_SOLO_FACTOR = 0.5,
   MAX_ZONES = 3,
   HERE_MIN_QUESTS = 2,
+  -- The section's line on why the guide leaves the player's zone (1.1.1) names the level at which
+  -- a later quest there turns yellow when it is at most this many levels above the player's.
+  MORE_AT_LEVELS = 2,
   -- Level fit: a zone's score counts its yellow and green quests at these weights (a complete
   -- quest of another colour counts at 1). Orange quests are not recommended at all.
   FIT_WEIGHT = { yellow = 1.0, green = 0.8 },
@@ -39,6 +42,10 @@ ns.Tuning = {
   ALONG_YD = 60,
   ALONG_LINES = 2,
   ALONG_AGAIN_YD = 30,
+  -- A timed quest (1.1.0): the section warns ("Timed: about 6 min needed, 1 min left") when the
+  -- route needs more than this share of its time left, in the route's own seconds (the cost model
+  -- below: travel and ROUTE_ACTION_S per action), so a slow kill still leaves room.
+  TIMED_WARN_SHARE = 0.8,
   -- The guide follows the plan in order (0.9.0 Task 2c): progress never re-plans, and neither does
   -- where the player walks inside the plan's zone (1.0.0, the owner: the route stays "unless you
   -- move away significantly, like another zone"; "Best route from here" plans from where they

@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.1.1 — 3 December 2026 · Release
+*Timed quests first, the way back to your corpse, and no more Alliance boats for the Horde.*
+
+### New
+- **The way back to your corpse.** While you are a ghost and the guide runs, the dots on the map and the minimap lead back to your corpse in light brown, and the compass points there and says "Run back to your corpse"; once you are alive again, they lead to your guide's step in gold.
+
+### Fixed
+- **Timed quests come first.** Before: after you picked up a quest with a time limit, the guide could send you around the zone before it, as if it had all the time in the world. Now: once a timed quest is in your log, its steps and its turn-in come next; only steps at the same place or right by the way stay in between. While the step is the timed quest's, the section shows the time left under it, for example "29:41 left", and warns in red when the time left gets close to what the route needs. The game tells us a quest is timed only once it is in your log.
+- **Horde characters were sent on Alliance boats.** Before: a Horde character in Tanaris or Dustwallow Marsh could be told "Take the boat to Wetlands", from Theramore, an Alliance town. The Turn-in route and the zone ranking could take the Alliance boats between Menethil Harbor, Theramore, Southshore, Auberdine, Rut'theran Village and Stormwind too. Now: those boat routes are Alliance only, so a Horde character's route to the Eastern Kingdoms takes the zeppelin from Durotar. The Steamwheedle Port boat to Riverglades stays open to both factions until it is checked in game.
+
+### Changed
+- **Why the guide leaves your zone.** Before: the guide sent you to another zone without saying why, even while your zone still had a quest for you. Now: when the route takes you out of your zone, a dimmed line under the step in the Leveling Advisor section says why, for example "Tanaris: only 1 quest left for your level, more at level 47", or "Tanaris: no quests left for your level". When the guide picks your next zone, it stays in yours while 2 or more of its quests are yellow or green for you; with fewer, it takes you where you get the most XP. Once it has set out for another zone, it keeps going there (in 1.2.0 it will ask you first). The line's tooltip says so.
+
+### Good to know
+- **Updating:** from 1.1.0 a /reload is enough. From 1.0.0 or earlier, restart the game (1.1.0 added new files).
+- **The way back to your corpse** needs the corpse on your continent and outside an instance; where the game doesn't tell us where it is, there are no dots and no compass.
+- **Timed quests:** the game tells us a quest has a time limit only once it is in your log.
+
+### Under the hood
+- The owner's report (3 December 2026): a Horde character of about level 46 in Tanaris was sent to the Alliance boat, and the guide recommended another zone for 8 quests over Tanaris; he found it "very confusing and buggy". Since 26 November the boats came from OpenMap, whose rows have no faction field. The pipeline now names the Alliance-only boat routes (`ROUTE_FACTIONS` in pipeline/poi.py); the rebuilt Data/Zones.lua differs only by `faction = 1` on those nine links.
+- New specs check on the shipped data that a Horde character's Turn-in route, the zone route's legs and the zone ranking never take an Alliance link, and an Alliance character's never a Horde one.
+- Timed quests are read from the client (`C_QuestLog.GetTimeAllowed`); our data sources carry no time limits. The route moves a timed quest's remaining steps right after its pickup, and the optimizer keeps that order. The clock is set at most once a second without making a table per tick.
+- The way back to your corpse reads `C_DeathInfo.GetCorpseMapPosition` on your map and its parents, and the same walk data as the way to your step.
+- The owner's reports (3 December 2026): a timed quest of 2 hours the guide did not lead to first ("me salje okolo"), the corpse marker, and a different colour for the "revive run".
+
 ## 1.1.0 — 3 December 2026 · Release
 *How long a zone takes and the level you reach there, on its card; your quest item beside the step; things to pick up on the way.*
 

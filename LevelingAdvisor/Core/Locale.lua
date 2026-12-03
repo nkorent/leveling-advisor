@@ -82,6 +82,14 @@ Locale.ENGLISH_PLURALS = {
   },
   -- an item quests share (QuestInfo.sharedName): its name, the bags' count, their need, the quests
   ["%s %d/%d (%d quests)"] = { one = "%s %d/%d (%d quest)", other = "%s %d/%d (%d quests)" },
+  -- why the guide leaves the player's zone (UI/Section.lua): the zone, its quests, the level
+  ["%s: only %d quests left for your level"] = {
+    one = "%s: only %d quest left for your level", other = "%s: only %d quests left for your level",
+  },
+  ["%s: only %d quests left for your level, more at level %d"] = {
+    one = "%s: only %d quest left for your level, more at level %d",
+    other = "%s: only %d quests left for your level, more at level %d",
+  },
 }
 
 local translations = {}

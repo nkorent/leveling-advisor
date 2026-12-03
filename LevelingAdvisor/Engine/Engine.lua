@@ -1,6 +1,7 @@
 local _, ns = ...
 
--- Facade: the whole Recommendation (zones, dungeon, sections) in one call.
+-- Facade: the whole Recommendation (zones, dungeon, sections, and `here`: ZoneScore's player's
+-- zone, why the guide may leave it) in one call.
 local Engine = {}
 ns.Engine = Engine
 
@@ -34,10 +35,10 @@ end
 function Engine.compute(db, state)
   local candidates = ns.Candidates.build(db, state)
   local reach = ns.Travel.fromPlayer(db, state)
-  local zones = ns.ZoneScore.rank(db, state, candidates, reach)
+  local zones, here = ns.ZoneScore.rank(db, state, candidates, reach)
   local sections = ns.Sections.build(db, state, candidates, zones)
   local dungeon = ns.Dungeons.recommend(db, state)
-  local rec = { zones = zones, dungeon = dungeon, sections = sections }
+  local rec = { zones = zones, dungeon = dungeon, sections = sections, here = here }
   reusable[rec] = { db = db, state = state, candidates = candidates, print = fingerprint(state) }
   return rec
 end

@@ -165,6 +165,25 @@ describe("Core/Way", function()
     noErrors()
   end)
 
+  it("a way to a spot marked corpse (1.1.1: MapPins.wayTarget's) is marked corpse; the next one is not", function()
+    load({ target = spot(500, 100) })
+    assert.is_false(Way.current().corpse)
+    local corpse = spot(250, 750)
+    corpse.corpse = true
+    target = corpse
+    Way.refresh()
+    fake.flush()
+    local w = Way.current()
+    assert.is_true(w.corpse)
+    assert.same({ 250, 750 }, { w.tx, w.ty })
+    assert.equal(2, w.version)
+    target = spot(500, 100)
+    Way.refresh()
+    fake.flush()
+    assert.is_false(Way.current().corpse)
+    noErrors()
+  end)
+
   it("a target or a player on a cave or building map joins the floor layer", function()
     load()
     env.C_Map.GetMapInfo = function(mapID) return { mapID = mapID, mapType = mapID == 1439 and 5 or 3 } end

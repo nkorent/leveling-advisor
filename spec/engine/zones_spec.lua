@@ -486,6 +486,67 @@ describe("ZoneScore level fit", function()
     assert.is_false(z1[1].isHere)
   end)
 
+  -- 1.1.1 (the owner: "it recommended going elsewhere for 8 quests instead of Tanaris"): why the
+  -- guide leaves the player's zone, for the section's line under the trip step. ZoneScore's
+  -- second result: the player's zone, the quests it counts (the pin's count) and the lowest
+  -- level within Tuning.MORE_AT_LEVELS above the player's at which a later quest there turns
+  -- yellow (Difficulty.goodAt).
+  describe("the player's zone (its second result)", function()
+    it("counts the zone's quests as the pin does, and the level its orange quests turn yellow at", function()
+      local d, s = darkshoreWith(1)
+      local _, here = rank(d, s)
+      -- 967 fits; 8301 and 8302 (level 21) are orange at 18 and yellow at 19
+      assert.same({ mapID = 1439, quests = 1, moreAt = 19 }, here)
+      d, s = darkshoreWith(2)
+      _, here = rank(d, s)
+      assert.same({ mapID = 1439, quests = 2, moreAt = 19 }, here)
+    end)
+
+    it("no quest left; later quests further than MORE_AT_LEVELS away give no level", function()
+      local d, s = darkshoreWith(1)
+      s.completed[967] = true
+      local _, here = rank(d, s)
+      assert.same({ mapID = 1439, quests = 0, moreAt = 19 }, here)
+      -- the orange copies at level 23: yellow at 21, three levels away
+      d = H.dbWith(ns, function(data)
+        for i, id in ipairs({ 8301, 8302 }) do
+          data.quests[id] = H.copyRec(data.quests[967]); data.quests[id][19] = nil
+          data.quests[id][6] = 23; data.quests[id][17] = 5000 + i
+        end
+      end)
+      _, here = rank(d, s)
+      assert.same({ mapID = 1439, quests = 0 }, here)
+    end)
+
+    it("the lowest level counts; a later quest of another zone or a dungeon's does not", function()
+      local d, s = darkshoreWith(1)
+      d = H.dbWith(ns, function(data)
+        local q = data.quests
+        for i, id in ipairs({ 8301, 8302, 8303 }) do
+          q[id] = H.copyRec(q[967]); q[id][19] = nil; q[id][17] = 5000 + i
+        end
+        q[8301][6], q[8302][6], q[8303][6] = 22, 22, 21
+        q[8302][8] = 1440 -- Ashenvale's
+        q[8303][9] = (q[8303][9] or 0) + 32 -- a dungeon's
+      end)
+      assert.is_true(d:quest(8303).dungeonQuest)
+      assert.equals("later", H.candidateFor(ns.Candidates.build(d, s), 8303).status)
+      local _, here = rank(d, s)
+      assert.same({ mapID = 1439, quests = 1, moreAt = 20 }, here)
+    end)
+
+    it("is nil where the player's zone is no leveling zone of theirs", function()
+      local d, s = darkshoreWith(1)
+      local _, here = rank(d, with(s, { mapID = 9999 }))
+      assert.is_nil(here)
+      local data = H.data()
+      data.zones[1439].kind = "city"
+      local city = ns.DB.new(data)
+      _, here = rank(city, s)
+      assert.is_nil(here)
+    end)
+  end)
+
   it("a logged green quest does not count towards 'Catch up'", function()
     local db = ns.DB.new(H.data())
     local function cand(id, status)

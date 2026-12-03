@@ -23,6 +23,9 @@ local Style = ns.UI.Style
 --     at once on Resume, on turning the guide on, when a journey starts and on every new target.
 --     It hides when the player is within MapPins.ARRIVAL_YARDS (until the next target), when the
 --     guide is paused or off, without a target, and with the setting "compass" off.
+--   * While the player is a ghost (1.1.1, MapPins.wayTarget) it points at the corpse instead and
+--     its words are "Run back to your corpse"; with the corpse not found it hides. The distance is
+--     then the world positions' alone.
 --   * Direction: the bearing from the player to the target in world coordinates (UnitPosition,
 --     C_Map.GetWorldPosFromMapPos: x grows to the north, y to the west), less GetPlayerFacing
 --     (0 = north, counter-clockwise). Texture:SetRotation turns counter-clockwise, as
@@ -259,12 +262,12 @@ function onUpdate(_, dt)
   end
 end
 
--- The guide's target (MapPins.guideTarget, shared with the way on the map) while the setting is
--- on; else nil. After arrival it holds, and the compass stays hidden (`reached`) until the next
--- target.
+-- The guide's target, or the corpse while the player is a ghost (MapPins.wayTarget, shared with
+-- the way on the map), while the setting is on; else nil. After arrival it holds, and the compass
+-- stays hidden (`reached`) until the next target.
 local function wanted()
   if ns.Settings.get("compass") == false then return nil end
-  return ns.MapPins.guideTarget()
+  return ns.MapPins.wayTarget()
 end
 
 local function superTracked()
@@ -301,8 +304,11 @@ local function update()
     hide()
     return
   end
-  navOurs = superTracked()
-  setWords(stepWords())
+  -- the way back to the corpse: the game's navigation may track the corpse or our waypoint, so
+  -- its distance is not read
+  local corpse = p.corpse == true
+  navOurs = not corpse and superTracked()
+  setWords(corpse and L["Run back to your corpse"] or stepWords())
   show()
   tick()
 end

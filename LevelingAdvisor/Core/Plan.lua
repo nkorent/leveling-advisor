@@ -20,7 +20,7 @@ local EMPTY = {}
 local planKey, scan, targetOf, logMove = Rules.planKey, Rules.scan, Rules.targetOf, Rules.logMove
 local inZone, dungeonOf, sameQuests, pricing = Rules.inZone, Rules.dungeonOf, Rules.sameQuests, Rules.pricing
 local xpOf, without, agrees, untouched = Rules.xpOf, Rules.without, Rules.agrees, Rules.untouched
-local lostActions, waitsLate = Rules.lostActions, Rules.waitsLate
+local lostActions, waitsLate, timedOrder = Rules.lostActions, Rules.waitsLate, Rules.timedOrder
 local setLegs, followLegs, offPath = Legs.set, Legs.follow, Legs.offPath
 
 local plans = {}
@@ -119,6 +119,12 @@ end
 -- client never lists one as completed): its actions go as progress does, with those of the quests
 -- the plan picks up after it (dropMissing). No re-plan: a step left with nothing goes, and the
 -- guide moves on.
+-- A timed quest in the log (1.1.0, the owner's report of 2026-12-03: a quest with a 2-hour limit
+-- taken, then the guide sent him around first) reorders the plan in place, with no re-plan: its
+-- actions one after the other from the step of its pickup, the steps on the way kept between them
+-- and the others after its turn-in (Route.timed, PlanRules timedOrder). Taken elsewhere than the
+-- plan picks it up, its actions follow the step the plan is on. The optimizer's order keeps it too
+-- (swapIn).
 ---------------------------------------------------------------------------
 
 -- The views that show a plan redraw (Advisor.onPlan).
@@ -200,6 +206,12 @@ local function checkPlan(plan, last)
     plan.level, plan.dungeon, plan.compare = state.level, dungeon, true
   end
   if current == nil then return end
+  -- a timed quest of the log: its actions one after the other, in place (the rule above)
+  local timed = timedOrder(plan, plan.steps, state, db, current)
+  if timed ~= plan.steps then
+    plan.steps = timed
+    tellLater(plan.mapID, plan)
+  end
   if here then
     -- in the zone after away: a plan made away keeps the step its way led to; one the player left
     -- for another zone (plan.left) keeps nothing
@@ -250,10 +262,12 @@ end
 -- actions are left out of the order. With step 1 free (`free`: the plan kept no step, 0.9.0 Task
 -- 2f) the order is taken as it is, step 1 included, while nothing on the plan has been done since
 -- it was made (the Turn-in route's rule, UI/Journey.lua) and the player has not left its zone
--- meanwhile (the job waits out a fight; the legs made then lead to its step 1). The job prices its
--- steps at the plan's level: after a level up that kept the route's quests (reprice) they are
--- priced again. False when nothing is left to do (the plan is made again on the next result), or
--- when the plan is finishing its log's quests (Plan.onResult: it keeps its own steps).
+-- meanwhile (the job waits out a fight; the legs made then lead to its step 1). A timed quest of
+-- the log keeps its actions one after the other after that first step (timedOrder: the job may
+-- have been made before it was taken). The job prices its steps at the plan's level: after a level
+-- up that kept the route's quests (reprice) they are priced again. False when nothing is left to do
+-- (the plan is made again on the next result), or when the plan is finishing its log's quests
+-- (Plan.onResult: it keeps its own steps).
 local function swapIn(plan, result, now, db, free)
   if plan.finishing then return false end
   local current = scan(plan, now, db)
@@ -261,13 +275,14 @@ local function swapIn(plan, result, now, db, free)
   local cur = plan.steps[current]
   local steps = without(result, now, plan.lost, plan.priced, db)
   -- with step 1 free: nothing done, and the player not away (its legs lead to its step 1)
-  if not (free and plan.origin ~= nil and untouched(plan, now)) and not agrees(steps[1], cur, now) then
+  local whole = free and plan.origin ~= nil and untouched(plan, now)
+  if not whole and not agrees(steps[1], cur, now) then
     local mine = {}
     for _, a in ipairs(cur.actions or EMPTY) do mine[a] = true end
     steps = without(steps, now, mine, plan.priced, db)
     table.insert(steps, 1, cur)
   end
-  plan.steps = steps
+  plan.steps = timedOrder(plan, steps, now, db, whole and 0 or 1, plan.origin)
   if plan.repriced then reprice(plan, plan.priced, db) end
   return true
 end

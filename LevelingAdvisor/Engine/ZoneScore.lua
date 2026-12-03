@@ -90,24 +90,36 @@ local function reasonFor(db, state, zone, isHere, green, total)
 end
 ZoneScore.reasonFor = reasonFor
 
+-- Returns the ranked zones and the player's zone when it is a leveling zone of theirs, else nil:
+-- { mapID, quests (the quests it counts, as its pin does), moreAt (the lowest level at most
+-- Tuning.MORE_AT_LEVELS above the player's at which a later quest there turns yellow:
+-- Difficulty.goodAt; nil for none) }. The Leveling Advisor section says with it why the guide
+-- leaves the zone (1.1.1).
 function ZoneScore.rank(db, state, candidates, reach)
   local T = ns.Tuning
   local factionID = ns.Eligibility.FACTION_ID[state.faction]
   reach = reach or ns.Travel.fromPlayer(db, state)
 
-  -- group counted candidates by zone (the candidates are in ascending quest ID order)
+  -- group counted candidates by zone (the candidates are in ascending quest ID order); the
+  -- lowest level a later quest of the player's zone turns yellow at, within MORE_AT_LEVELS
   local byZone, zoneOrder = {}, {}
+  local moreAt, moreMax = nil, state.level and state.level + T.MORE_AT_LEVELS
   for _, c in ipairs(candidates) do
     local m = c.quest.zone
     if countable(c) and m and usableZone(db:zone(m), factionID) then
       if not byZone[m] then byZone[m] = {}; zoneOrder[#zoneOrder + 1] = m end
       local list = byZone[m]
       list[#list + 1] = c
+    elseif c.status == "later" and m == state.mapID and moreMax and not c.quest.dungeonQuest then
+      local at = ns.Difficulty.goodAt(c.quest)
+      if at > state.level and at <= moreMax and (moreAt == nil or at < moreAt) then moreAt = at end
     end
   end
 
   -- the pinned zone: the one travelled to, else the player's with enough quests
   local here = byZone[state.mapID]
+  local yours = usableZone(db:zone(state.mapID), factionID)
+    and { mapID = state.mapID, quests = here and #here or 0, moreAt = moreAt } or nil
   local pin
   if state.travelTo ~= nil and byZone[state.travelTo] then
     pin = state.travelTo
@@ -170,5 +182,5 @@ function ZoneScore.rank(db, state, candidates, reach)
     return a.mapID < b.mapID
   end)
   for i = #zones, T.MAX_ZONES + 1, -1 do zones[i] = nil end
-  return zones
+  return zones, yours
 end

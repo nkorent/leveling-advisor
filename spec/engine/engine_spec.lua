@@ -12,10 +12,15 @@ local function sortedKeys(t)
 end
 
 describe("Engine.compute", function()
-  it("returns exactly zones, dungeon and sections", function()
+  it("returns exactly zones, dungeon, sections and the player's zone", function()
     -- no dungeon's level range holds 14 (WC starts at 15)
-    assert.same({ "sections", "zones" }, sortedKeys(Engine.compute(db, with(S18, { level = 14 }))))
-    assert.same({ "dungeon", "sections", "zones" }, sortedKeys(Engine.compute(db, H.states.S22)))
+    assert.same({ "here", "sections", "zones" }, sortedKeys(Engine.compute(db, with(S18, { level = 14 }))))
+    assert.same({ "dungeon", "here", "sections", "zones" }, sortedKeys(Engine.compute(db, H.states.S22)))
+    -- here: ZoneScore's second result (1.1.1); none on a map that is no leveling zone
+    local _, here = ns.ZoneScore.rank(db, S18, ns.Candidates.build(db, S18))
+    assert.same(here, Engine.compute(db, S18).here)
+    assert.equals(1439, here.mapID)
+    assert.same({ "sections", "zones" }, sortedKeys(Engine.compute(db, with(S18, { level = 14, mapID = 9999 }))))
   end)
 
   it("Horde state sees only Horde content", function()

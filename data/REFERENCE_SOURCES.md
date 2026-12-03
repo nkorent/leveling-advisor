@@ -56,7 +56,12 @@ The Deeprun Tram and the Rut'theran Village ↔ Darnassus portal come from Blizz
 
 - **Links.** From the departure zone to the arrival zone, at the departure point. Kind: boat, or
   zeppelin (an airship is a zeppelin, labelled "airship to ..."). Label "<kind> to <arrival zone>".
-  Faction: OpenMap's `faction =` when present, else Horde for zeppelins (the classic rule), else none.
+  Faction: OpenMap's `faction =` when present; else Alliance for the boats that dock only in
+  Alliance towns, by route name (`ROUTE_FACTIONS` in pipeline/poi.py: "Menethil Ships",
+  "Rut'theran - Auberdine", "Menethil - Southshore - Auberdine", "Stormwind - Auberdine"; OpenMap
+  gives them no faction field); else Horde for zeppelins (the classic rule); else none. Booty Bay -
+  Ratchet is anyone's; Steamwheedle Port - Powderfuse Port (Tanaris - Riverglades) stays untagged
+  until it is checked in game.
   A row whose two ends are in one zone (Feathermoon ↔ the Feralas coast) is a `self-link` problem.
   Every link without a link of the same kind back is reported as `missing-reverse`; none is invented.
   There are no walk, tram or portal links: OpenMap has none. Tram and portal links come from the

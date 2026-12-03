@@ -254,6 +254,19 @@ def test_transport_links_kind_label_faction_and_coordinates():
     assert set(types(problems)) == {"missing-reverse"}
 
 
+def test_alliance_boat_routes_by_name():
+    # OpenMap's rows have no faction field: the boats that dock only in Alliance towns are
+    # named by their route (ROUTE_FACTIONS); OpenMap's field still wins over the name
+    routes = ("Menethil Ships", "Rut'theran - Auberdine", "Menethil - Southshore - Auberdine",
+              "Stormwind - Auberdine")
+    places = {"transports": [row("boat", r, PORT, EAST) for r in routes]
+              + [row("boat", "Booty Bay - Ratchet", PORT, EAST),
+                 row("boat", "Steamwheedle Port - Powderfuse Port", PORT, EAST),
+                 row("boat", "Menethil Ships", EAST, PORT, faction="Horde")]}
+    links, _ = transport_links(places, TZONES)
+    assert [l["faction"] for l in links] == ["Alliance"] * 4 + [None, None, "Horde"]
+
+
 def test_unusable_transport_rows_go_to_problems():
     places = {"transports": [row("airship", "Port - Isle", PORT, (2991, 1848.3, 569.1)),     # not on the census
                              row("airship", "Port - Isle", (2991, 1848.3, 569.1), PORT),
@@ -804,7 +817,16 @@ def test_real_links_and_dungeons(real):
     kinds = {l["kind"] for l in links}
     assert kinds <= {"boat", "zeppelin"} and links
     assert all(l["faction"] == "Horde" for l in links if l["kind"] == "zeppelin")
-    assert all(l["faction"] is None for l in links if l["kind"] == "boat")
+    # the boats that dock only in Alliance towns (Menethil Harbor, Theramore, Southshore, Auberdine,
+    # Rut'theran Village, Stormwind) are Alliance; Booty Bay - Ratchet and Steamwheedle Port -
+    # Powderfuse Port (Riverglades: not checked in game yet) are anyone's
+    boats = {(l["from"], l["to"]): l["faction"] for l in links if l["kind"] == "boat"}
+    assert {p for p, f in boats.items() if f == "Alliance"} == {
+        (1437, 1445), (1445, 1437),                                 # Menethil Ships: Wetlands - Dustwallow Marsh
+        (1438, 1439), (1439, 1438),                                 # Rut'theran - Auberdine: Teldrassil - Darkshore
+        (1437, 1424), (1424, 1439), (1439, 1437),                   # Menethil - Southshore - Auberdine
+        (1439, 1453), (1453, 1439)}                                 # Stormwind - Auberdine
+    assert {p for p, f in boats.items() if f is None} == {(1434, 1413), (1413, 1434), (1446, 2548), (2548, 1446)}
     pairs = {(l["from"], l["to"], l["kind"]) for l in links}
     assert {(1434, 1413, "boat"), (1413, 1434, "boat"), (1437, 1445, "boat"), (1445, 1437, "boat"),
             (1438, 1439, "boat"), (1439, 1438, "boat")} <= pairs

@@ -691,6 +691,9 @@ local reached = false -- the game cleared ours with the player at it: task() kee
 local trackedID, trackedTask -- the quest we super-tracked (Nav.showQuest) and its task
 local listeners = {} -- MapPins.onWaypoint callbacks
 local hiddenByUs = setmetatable({}, { __mode = "k" }) -- sharing pins we hid
+-- The revive run (wayTarget): the last look found a ghost on a client with C_DeathInfo, and where
+-- its corpse lies ({ mapID, x, y, corpse = true }, 0-100), or nil while not found.
+local reviving, corpse = false, nil
 
 local function waypointXY(wp)
   local pos = readable(wp.position)
@@ -765,14 +768,32 @@ function MapPins.taskPlace()
   return nil
 end
 
--- The guide's target: taskPlace() while the guide runs and is not paused, else nil. The compass
--- (UI/Compass.lua) and the way on the map (Core/Way.lua) both point at it, so they never
--- disagree. It holds after the game clears our waypoint on arrival (task() keeps our task); a
--- quest the player super-tracked from the quest log has no spot of ours, so it gives nil. UI/Guide.lua
--- loads after this file: read when called.
-function MapPins.guideTarget()
+-- Whether the guide runs: on and not paused. UI/Guide.lua loads after this file: read when called.
+local function guideRuns()
   local G = ns.UI and ns.UI.Guide
-  if type(G) ~= "table" or not G.enabled() or G.paused() then return nil end
+  return type(G) == "table" and G.enabled() and not G.paused()
+end
+
+-- The guide's target: taskPlace() while the guide runs, else nil. The compass (UI/Compass.lua) and
+-- the way on the map (Core/Way.lua) both point at it (wayTarget below), so they never disagree.
+-- It holds after the game clears our waypoint on arrival (task() keeps our task); a quest the
+-- player super-tracked from the quest log has no spot of ours, so it gives nil.
+function MapPins.guideTarget()
+  if not guideRuns() then return nil end
+  return MapPins.taskPlace()
+end
+
+-- Whether the player is a ghost (UnitIsGhost), read fail-soft: no answer or a secret one is not.
+local function ghost()
+  return readable(call(UnitIsGhost, "player")) == true
+end
+
+-- The target of the way on the map (Core/Way.lua, through UI/Guide.lua) and of the compass: while
+-- the guide runs, the corpse for a ghost (1.1.1, the revive run below; nil while it is not found:
+-- no dots), else guideTarget(). A client without C_DeathInfo keeps the guide's target.
+function MapPins.wayTarget()
+  if not guideRuns() then return nil end
+  if reviving and ghost() then return corpse end
   return MapPins.taskPlace()
 end
 
@@ -861,6 +882,102 @@ end
 onEvent("USER_WAYPOINT_UPDATED", onWaypointUpdated)
 onEvent("USER_WAYPOINT_UPDATED", sweepSoon)
 onEvent("SUPER_TRACKING_CHANGED", notifyListeners)
+
+---------------------------------------------------------------------------
+-- The revive run (1.1.1; the owner: "when I'm dead, light brown, so I know it's a revive run").
+-- While the player is a ghost, wayTarget() is where the corpse lies, so the way on the maps
+-- (Style.REVIVE) and the compass lead back to it; alive again, to the guide's target at once. The
+-- guide's waypoint and steps stay as they are, and nothing here touches the client's own corpse
+-- marker or navigation.
+--   * The corpse: C_DeathInfo.GetCorpseMapPosition on the player's map (C_Map.GetBestMapForUnit),
+--     else on its parents (C_Map.GetMapInfo's parentMapID) up to the continent. One spot table
+--     per death: the way's target changes once.
+--   * Looked for on PLAYER_DEAD, PLAYER_ALIVE (the release, or a resurrection before it),
+--     PLAYER_UNGHOST (alive again), PLAYER_ENTERING_WORLD and ZONE_CHANGED_NEW_AREA (the events
+--     Blizzard_Game's EventImplementation.lua shows its ghost frame on, forever branch). A ghost's
+--     corpse not found is looked for again every CORPSE_RETRY_S, at most CORPSE_TRIES times an
+--     event: the client asks the server where it lies after the release, and in an instance or
+--     on another continent it is not found (no dots, no compass).
+--   * The onWaypoint listeners (the way, the compass) are told when the ghost state or the corpse
+--     changes. While the player is alive nothing runs but these events.
+---------------------------------------------------------------------------
+local CORPSE_RETRY_S, CORPSE_TRIES = 2, 15
+local CONTINENT = 2 -- Enum.UIMapType.Continent: the last map the corpse is looked for on
+local MAX_MAPS = 8 -- maps looked at, up from the player's: a guard against a looping map tree
+local tries = 0 -- looks again left before the next event
+local retrying = false -- a look again is on its way
+
+-- Where the corpse lies on the player's map or its parents up to the continent: { mapID, x, y,
+-- corpse = true } (0-100), or nil. getPosition: C_DeathInfo.GetCorpseMapPosition.
+local function findCorpse(getPosition)
+  local M = C_Map
+  if type(M) ~= "table" then return nil end
+  local mapID = readableNumber(call(M.GetBestMapForUnit, "player"))
+  for _ = 1, MAX_MAPS do
+    if not mapID then return nil end
+    local pos = readable(call(getPosition, mapID))
+    if type(pos) == "table" then
+      local x, y = readableNumber(pos.x), readableNumber(pos.y)
+      if not (x and y) then
+        local gx, gy = method(pos, "GetXY")
+        x, y = readableNumber(gx), readableNumber(gy)
+      end
+      if x and y then return { mapID = mapID, x = x * 100, y = y * 100, corpse = true } end
+    end
+    local info = readable(call(M.GetMapInfo, mapID))
+    local kind = type(info) == "table" and readableNumber(info.mapType) or nil
+    if not kind or kind <= CONTINENT then return nil end
+    mapID = readableNumber(info.parentMapID)
+  end
+  return nil
+end
+
+local lookAgain -- below
+
+-- The ghost state, and the corpse: none while alive (or without C_DeathInfo); a ghost's, once
+-- found, kept until alive again; not found, looked for again in CORPSE_RETRY_S while tries are
+-- left. The listeners are told of a change.
+local function lookForCorpse()
+  local wasReviving, wasCorpse = reviving, corpse
+  local D = C_DeathInfo
+  local get = type(D) == "table" and D.GetCorpseMapPosition or nil
+  reviving = type(get) == "function" and ghost()
+  if not reviving then
+    corpse = nil
+  elseif not corpse then
+    corpse = findCorpse(get)
+    if not corpse and tries > 0 and not retrying then
+      tries = tries - 1
+      retrying = ns.Util.after(CORPSE_RETRY_S, lookAgain) == true
+    end
+  end
+  if reviving ~= wasReviving or corpse ~= wasCorpse then notifyListeners() end
+end
+
+function lookAgain()
+  retrying = false
+  lookForCorpse()
+end
+
+local function onDeathEvent()
+  tries = CORPSE_TRIES
+  lookForCorpse()
+end
+for _, event in ipairs({ "PLAYER_DEAD", "PLAYER_ALIVE", "PLAYER_UNGHOST", "PLAYER_ENTERING_WORLD",
+  "ZONE_CHANGED_NEW_AREA" }) do
+  onEvent(event, onDeathEvent)
+end
+
+-- The /advisor debug line of the revive run: a ghost or alive, the corpse found, and what the
+-- game's navigation shows (C_SuperTrack.GetHighestPrioritySuperTrackingType, Enum.SuperTrackingType:
+-- 1 the user waypoint, 2 the corpse).
+function MapPins.debugLine()
+  local ST = C_SuperTrack
+  local tracking = type(ST) == "table" and readableNumber(call(ST.GetHighestPrioritySuperTrackingType)) or nil
+  local where = corpse and string.format("%d %.1f,%.1f", corpse.mapID, corpse.x, corpse.y) or "none"
+  return string.format("revive: %s, corpse %s, tracking %s", ghost() and "ghost" or "alive", where,
+    tracking and tostring(tracking) or "none")
+end
 
 -- A pin acquired while the waypoint is ours is hidden at once. The hook only
 -- reaches pins created after it (Mixin copies the method); the sweeps cover

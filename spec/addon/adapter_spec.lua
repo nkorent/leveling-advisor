@@ -308,6 +308,53 @@ describe("Adapter.realApi", function()
     assert.same({ num = 2, info = 6 }, counts)
   end)
 
+  -- 1.1.0: a timed quest (the owner's report of 2026-12-03). C_QuestLog.GetTimeAllowed(questID)
+  -- -> totalTime, elapsedTime (forever branch, Blizzard_APIDocumentationGenerated/
+  -- QuestLogDocumentation.lua; the quest tracker's timer bar reads it).
+  it("reads a timed quest's time left from C_QuestLog.GetTimeAllowed, fail-soft and never a secret", function()
+    local infos = { { questID = 966 }, { questID = 4730 }, { questID = 1000 }, { questID = 1010 }, { questID = 7003 } }
+    local SECRET = setmetatable({}, { __lt = function() error("compared a secret") end })
+    local allowed = {
+      [966] = function() return 7200, 1800 end, -- 90 min left
+      [4730] = function() return nil end, -- not timed
+      [1000] = function() return 600, 600 end, -- run out
+      [1010] = function() return SECRET, 10 end,
+      [7003] = function() error("boom") end,
+    }
+    local ns = addon.load(FILES, {
+      issecretvalue = function(v) return v == SECRET end,
+      C_QuestLog = {
+        GetNumQuestLogEntries = function() return #infos end,
+        GetInfo = function(i) return infos[i] end,
+        IsComplete = function() return false end,
+        GetTimeAllowed = function(id) return allowed[id]() end,
+      },
+    })
+    local log = ns.Adapter.realApi().logEntries()
+    assert.same({ complete = false, timeLeft = 5400 }, log[966])
+    for _, id in ipairs({ 4730, 1000, 1010, 7003 }) do
+      assert.same({ complete = false }, log[id])
+    end
+    assert.equal(5400, ns.Adapter.timeLeft(966))
+    assert.is_nil(ns.Adapter.timeLeft(4730))
+    assert.is_nil(ns.Adapter.timeLeft(1000))
+    assert.is_nil(ns.Adapter.timeLeft(1010))
+    assert.is_nil(ns.Adapter.timeLeft(7003))
+  end)
+
+  it("without the timer API no quest is timed (today's log)", function()
+    local infos = { { questID = 966 } }
+    local ns = addon.load(FILES, {
+      C_QuestLog = {
+        GetNumQuestLogEntries = function() return #infos end,
+        GetInfo = function(i) return infos[i] end,
+        IsComplete = function() return false end,
+      },
+    })
+    assert.same({ [966] = { complete = false } }, ns.Adapter.realApi().logEntries())
+    assert.is_nil(ns.Adapter.timeLeft(966))
+  end)
+
   it("returns {} when the log iteration throws", function()
     local ns = addon.load(FILES, {
       C_QuestLog = {

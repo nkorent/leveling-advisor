@@ -61,6 +61,7 @@ local ALLOW = {
   { "UI/MapPins.lua", "not ours", "/advisor debug line" },
   { "UI/MapPins.lua", "map pins: ", "/advisor debug line" },
   { "UI/MapPins.lua", "; waypoint: ", "/advisor debug line" },
+  { "UI/MapPins.lua", "revive: %s, corpse %s, tracking %s", "/advisor debug line" },
   { "UI/Mark.lua", "mark: button %s, marker %d, covers %d shown", "/advisor debug line" },
   { "UI/Section.lua", "section: unavailable", "/advisor debug line" },
   { "UI/Section.lua", "section: %s, lines %d, covers %d, spot %s, look %s", "/advisor debug line" },

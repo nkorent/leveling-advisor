@@ -110,11 +110,11 @@ local function debugInfo()
     local ok, line = pcall(pins)
     if ok and line then say(line) end
   end
-  -- the guide, the marker, the Leveling Advisor section, the compass and the way on the map, each
-  -- when it is there
+  -- the guide, the marker, the Leveling Advisor section, the compass, the way on the map and the
+  -- revive run (MapPins), each when it is there
   local UI = ns.UI or {}
-  for _, name in ipairs({ "Guide", "Mark", "Section", "Compass", "Way" }) do
-    local mod = name == "Way" and ns.Way or UI[name]
+  for _, name in ipairs({ "Guide", "Mark", "Section", "Compass", "Way", "MapPins" }) do
+    local mod = (name == "Way" or name == "MapPins") and ns[name] or UI[name]
     local fn = type(mod) == "table" and mod.debugLine
     if type(fn) == "function" then
       local ok, line = pcall(fn)

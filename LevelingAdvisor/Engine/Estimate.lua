@@ -103,6 +103,28 @@ function Estimate.replay(db, state, actions, opts)
   return seconds, xp, level, into / size
 end
 
+-- The seconds a timed quest needs (1.1.0): `steps` (a plan's, in order) replayed from the player's
+-- position up to the last one with an action of questID left, only the actions not done counted
+-- (done(a): a step action). nil when none of its actions is left in them.
+function Estimate.timedNeed(db, state, steps, questID, done)
+  local last
+  for i, s in ipairs(steps) do
+    for _, a in ipairs(s.actions or {}) do
+      if a[1] == questID and not done(a) then last = i end
+    end
+  end
+  if not last then return nil end
+  local open = {}
+  for i = 1, last do
+    local s, actions = steps[i], {}
+    for _, a in ipairs(s.actions or {}) do
+      if not done(a) then actions[#actions + 1] = a end
+    end
+    if actions[1] then open[#open + 1] = { mapID = s.mapID, x = s.x, y = s.y, actions = actions } end
+  end
+  return (Estimate.replay(db, state, open))
+end
+
 -- A zone's estimate: opts.steps (the guide's current plan) replayed, else the greedy route
 -- (Route.forZone without the optimizer, so it is cheap; opts.dungeonKey as the route's). Results
 -- as replay's.

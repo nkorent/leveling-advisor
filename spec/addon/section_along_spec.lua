@@ -201,6 +201,17 @@ describe("collect along the way (1.1.0 Task 7)", function()
     noErrors()
   end)
 
+  it("the way back to the corpse (w.corpse, 1.1.1) does not lead to the step: the straight line, as with no way", function()
+    load()
+    local w = { version = 1, mapID = 1, n = 4, first = 1, x = { 590, 700, 700, 590 }, y = { 620, 610, 400, 400 },
+      tx = 590, ty = 400, corpse = true }
+    ns.Way.current = function() return w end
+    waypoint({ { 4763, "pickup" } })
+    assert.same({ { PICKUP }, { "Collect Glowcap along the way", "0/6" },
+      { "Collect Moonpetal Lily along the way", "0/4" } }, lines())
+    noErrors()
+  end)
+
   it("a way found, and walking past its first line, make the lines again", function()
     load()
     ns.Data.walk = { [1] = {} }

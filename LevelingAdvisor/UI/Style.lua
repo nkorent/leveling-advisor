@@ -15,6 +15,9 @@ local L, Locale = ns.L, ns.Locale
 Style.INK = { 0.20, 0.13, 0.05 }
 Style.INK_SOFT = { 0.40, 0.29, 0.14 }
 Style.GOLD = { 1.0, 0.82, 0.0 }
+-- The way's dots on the run back to the corpse (1.1.1, w.corpse: UI/WayMap.lua, UI/WayMinimap.lua):
+-- light brown, where they are otherwise GOLD.
+Style.REVIVE = { 0.78, 0.60, 0.40 }
 Style.REASON = { 0.56, 0.89, 0.56 }
 Style.LEATHER = { 0.23, 0.15, 0.07 }
 -- The book's parchment: the atlas, else the texture file (Style.texture).

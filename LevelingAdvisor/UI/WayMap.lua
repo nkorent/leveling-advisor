@@ -4,7 +4,8 @@ local _, ns = ...; ns.UI = ns.UI or {}; ns.UI.WayMap = ns.UI.WayMap or {}
 -- along it, from the first point still ahead (w.first) to its end, on the map shown.
 --   * WayMap.transform / toMap / along: the pure part. The world (x north, y west, in yards) to a
 --     map's 0-1 from its two corners, and the dots' places along a polyline.
---   * The dots: discs (Style.DISC, tinted Style.GOLD) on our own frame under
+--   * The dots: discs (Style.DISC, tinted Style.GOLD, or Style.REVIVE on the way back to the
+--     corpse: w.corpse, 1.1.1) on our own frame under
 --     WorldMapFrame:GetCanvas(), one pooled texture each, at most MAX_DOTS, 6 px wide whatever
 --     the zoom.
 -- As JourneyMap does it (see there for why): no data provider, no pin, no hook, nothing written to
@@ -162,6 +163,7 @@ local noDots = false -- a texture could not be made: not tried again
 local cx, cy = {}, {} -- the way's points in canvas units, and then the dots' places
 local dx, dy = {}, {}
 local view = {}      -- what is laid out: version, first, mapID, w, h, scale
+local tint = Style.GOLD -- the pool's colour: Style.REVIVE on the way back to the corpse (w.corpse)
 
 local function dot(i)
   local d = pool[i]
@@ -171,9 +173,17 @@ local function dot(i)
     noDots = true
     return nil
   end
-  t:SetVertexColor(Style.GOLD[1], Style.GOLD[2], Style.GOLD[3])
+  t:SetVertexColor(tint[1], tint[2], tint[3])
   pool[i] = t
   return t
+end
+
+-- The pool in way w's colour: painted again only when it changes (a new way).
+local function paint(w)
+  local c = w.corpse == true and Style.REVIVE or Style.GOLD
+  if c == tint then return end
+  tint = c
+  for i = 1, #pool do pool[i]:SetVertexColor(c[1], c[2], c[3]) end
 end
 
 -- The dots of way w on map mapID, a canvas of cw x ch at scale: canvas units, spaced
@@ -182,6 +192,7 @@ end
 -- player (Way.progressed) never moves them. More dots than MAX_DOTS on the view widen the
 -- spacing; the far end is never cut.
 local function layout(w, mapID, cw, ch, scale)
+  paint(w)
   local n = 0
   local t = mapID and cw and ch and cw > 0 and ch > 0 and transformOf(mapID, w.mapID)
   if t then

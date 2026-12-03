@@ -278,6 +278,22 @@ function TaskBox.model(task, db, state, liveFor, names)
   return placeModel(db, q, qname, entries, kind, names)
 end
 
+-- Seconds in whole minutes (at least 1): "6 min", "1 h 5 min".
+local function minutes(seconds)
+  local m = math.max(1, math.floor(seconds / 60 + 0.5))
+  if m < 60 then return Locale.format("%d min", m) end
+  return Locale.format("%d h %d min", math.floor(m / 60), m % 60)
+end
+
+-- A timed quest's warning line (1.1.0): when the route needs more than Tuning.TIMED_WARN_SHARE of
+-- the time left (both in seconds), "Timed: about 6 min needed, 1 min left", else nil. The line
+-- names its quest; `warn`: the section shows it in red.
+function TaskBox.timedLine(questID, need, left)
+  if need <= ns.Tuning.TIMED_WARN_SHARE * left then return nil end
+  return { text = Locale.format("Timed: about %s needed, %s left", minutes(need), minutes(left)),
+    done = false, warn = true, questID = questID }
+end
+
 -- "Collect Glowcap along the way" (1.1.0): adds to model.lines, under the step's own, at most
 -- Tuning.ALONG_LINES of the first n entries of `found` (Engine/Along.lua's list: objectives gathered
 -- from objects by the way ahead). The owner: a step done at the same time, so each is counted live

@@ -777,10 +777,11 @@ if ns.Plan then
   ns.Plan.holdWhen(function() return not active() or journeyRunning() end)
 end
 
--- the way on the map (Core/Way.lua) follows the guide's target: told what it is, and when it may
--- have changed (a waypoint set or let go, the guide paused, resumed, or turned on or off)
+-- the way on the map (Core/Way.lua) follows the guide's target, or the corpse while the player is a
+-- ghost (MapPins.wayTarget, 1.1.1): told what it is, and when it may have changed (a waypoint set
+-- or let go, the guide paused, resumed, or turned on or off, a death or a resurrection)
 if ns.Way then
-  ns.Way.useTarget(ns.MapPins.guideTarget)
+  ns.Way.useTarget(ns.MapPins.wayTarget)
   ns.MapPins.onWaypoint(ns.Way.refresh)
   Guide.onChange(ns.Way.refresh)
 end

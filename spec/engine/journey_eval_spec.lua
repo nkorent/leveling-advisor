@@ -31,7 +31,8 @@ local H = require("spec.helpers.engine")
       -- never slower with the stone's gain counted (the planner's rule) ...
       assert.is_true(r.new + (r.newStone and gain or 0) <= r.now + (r.nowStone and gain or 0) + 1e-6, r.key)
       -- ... and in seconds, but where it keeps a stone today's order used: the stone would save
-      -- less than its gain over the best order without it (one case: L26 A q24 inn, 35 s)
+      -- less than its gain over the best order without it (two cases: L26 A q24 inn, 35 s; L34 H
+      -- q12 inn, 44 s, since 1.1.1 closed the Alliance boats to the Horde)
       if r.new > r.now + 1e-6 then
         assert.is_true(r.nowStone and not r.newStone and r.new - r.now < gain, r.key)
         kept = kept + 1
@@ -46,7 +47,7 @@ local H = require("spec.helpers.engine")
     assert.is_true(brute >= 240, brute .. " brute-forced")
     -- today's order is beaten often: by the exact order and by the search above EXACT_MAX
     assert.is_true(faster >= 250, faster .. " faster")
-    assert.is_true(kept <= 1, kept .. " slower in seconds")
+    assert.is_true(kept <= 2, kept .. " slower in seconds")
   end)
 
   it("gives today's very plan wherever today's order is the fastest", function()

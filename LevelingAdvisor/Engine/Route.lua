@@ -5,7 +5,9 @@ local _, ns = ...
 -- and again; a re-plan's kept target (opts.keep, the step the player is doing) is step 1 while it
 -- is ready. RouteImprove then optimizes the whole route for the time to clear the zone (0.9.0
 -- Task 2b), unless opts.improve == false: a kept step 1 stays; without one, from where the player
--- stands in the zone, step 1 is the optimizer's choice too (0.9.0 Task 2f).
+-- stands in the zone, step 1 is the optimizer's choice too (0.9.0 Task 2f). A timed quest of the
+-- log goes first, after the kept step, its actions one after the other (Route.timed, 1.1.0); the
+-- optimizer holds that block.
 -- It visits only quests the engine recommends (Candidates.recommendable:
 -- yellow and green quests, plus turn-ins at any colour); chain follow-ups it
 -- adds must fit the player's level too.
@@ -437,6 +439,205 @@ local function performHub(state, prog, hub)
   return step
 end
 
+---------------------------------------------------------------------------
+-- Timed quests (1.1.0, the owner's report of 2026-12-03: the guide had him take a quest with a
+-- 2-hour limit, then sent him around before doing it). Once a timed quest is taken, its actions
+-- are done one after the other: its objectives, then its turn-in. Between them go only the actions
+-- at the hub of one of its steps and the steps within Tuning.ROUTE_NEAR_YD of the way from one of
+-- its steps to the next (a straight line on the zone's map). The client's timer tells which quests
+-- are timed, once they are in the log (the log entry's timeLeft, Core/Adapter.lua). No data source
+-- says so before a quest is taken: QuestieDB has no time limit, and outof.games only names one in a
+-- few quests' objective text.
+---------------------------------------------------------------------------
+
+-- Whether the log entry's shared item waits for another quest's turn-in (Adapter.shareItems'
+-- `after`). That rule comes first.
+local function sharedWait(entry)
+  for _, s in ipairs(type(entry.shared) == "table" and entry.shared or EMPTY) do
+    if type(s) == "table" and s.after then return true end
+  end
+  return false
+end
+
+-- The timed quests of the log in `state`, as { { id, left }, ... } (left: the seconds left when the
+-- log was read), the least left first, or nil when none. A quest with a shared item that waits is
+-- left out (sharedWait).
+function Route.timedOf(state)
+  local log = type(state) == "table" and state.log
+  if type(log) ~= "table" then return nil end
+  local out
+  for id, e in pairs(log) do
+    local left = type(e) == "table" and e.timeLeft
+    if type(left) == "number" and left > 0 and not sharedWait(e) then
+      out = out or {}
+      out[#out + 1] = { id = id, left = left }
+    end
+  end
+  if out then
+    table.sort(out, function(a, b)
+      if a.left ~= b.left then return a.left < b.left end
+      return a.id < b.id
+    end)
+  end
+  return out
+end
+
+-- Whether a step has an action of quest id; with `kind`, of that kind.
+local function holds(s, id, kind)
+  local acts = s.actions
+  for j = 1, #acts do
+    if acts[j][1] == id and (kind == nil or acts[j][2] == kind) then return true end
+  end
+  return false
+end
+
+-- Yards from point p to the way from a to b (a straight line on p's map). With a or b missing or
+-- on another map, to the other one alone; with neither, math.huge.
+local function offWay(db, a, p, b)
+  local Geo = ns.Geo
+  local pm, px, py = Geo.unpackPoint(p)
+  local am, ax, ay = Geo.unpackPoint(a)
+  local bm, bx, by = Geo.unpackPoint(b)
+  local hasA, hasB = am == pm and ax ~= nil, bm == pm and bx ~= nil
+  if not (hasA and hasB) then
+    local other = (hasA and a) or (hasB and b)
+    return other and Geo.distance(db, other, p) or math.huge
+  end
+  local w, h = Geo.zoneYards(db, pm)
+  local ux, uy = (bx - ax) / 100 * w, (by - ay) / 100 * h
+  local vx, vy = (px - ax) / 100 * w, (py - ay) / 100 * h
+  local len2 = ux * ux + uy * uy
+  local t = len2 > 0 and math.max(0, math.min(1, (vx * ux + vy * uy) / len2)) or 0
+  local dx, dy = vx - t * ux, vy - t * uy
+  return math.sqrt(dx * dx + dy * dy)
+end
+
+-- Whether step action b must wait for actions that go after the block (`waiting`: their quests):
+-- an earlier action of its quest, a prerequisite of its pickup (every one listed, as RouteImprove
+-- counts them), or a turn-in its objective waits for (a shared item's `after` in `state`'s log).
+local function blocked(db, state, b, waiting)
+  local id, kind = b[1], b[2]
+  if waiting[id] then return true end
+  if kind == "pickup" then
+    local q = db:quest(id)
+    local pre = q and q.prereq
+    if pre then
+      for _, p in ipairs(pre.all or EMPTY) do if waiting[p] then return true end end
+      for _, p in ipairs(pre.any or EMPTY) do if waiting[p] then return true end end
+    end
+  elseif kind == "objective" then
+    local log = type(state) == "table" and state.log
+    local entry = type(log) == "table" and log[id]
+    for _, s in ipairs(type(entry) == "table" and type(entry.shared) == "table" and entry.shared or EMPTY) do
+      if type(s) == "table" and s.index == b[3] then
+        for _, p in ipairs(type(s.after) == "table" and s.after or EMPTY) do
+          if waiting[p] then return true end
+        end
+      end
+    end
+  end
+  return false
+end
+
+-- A copy of step s with `actions` (some of its own), their counts and turn-in XP at `priced`'s
+-- level and recorded XP.
+local function part(db, s, actions, priced)
+  local copy = {}
+  for k, v in pairs(s) do copy[k] = v end
+  local counts, xp = { pickup = 0, objective = 0, turnin = 0 }, 0
+  for _, a in ipairs(actions) do
+    counts[a[2]] = (counts[a[2]] or 0) + 1
+    local q = a[2] == "turnin" and priced and db:quest(a[1])
+    if q then xp = xp + (ns.XP.estimate(q, priced.level, priced.recordedXP) or 0) end
+  end
+  copy.actions, copy.counts, copy.xp = actions, counts, xp
+  return copy
+end
+
+-- Quest id's block after step `at` (Route.timed): its actions from there on one after the other.
+-- Returns the steps (the same list when nothing moves) and the position of its last step (`at`
+-- when it has none after it).
+local function pull(db, steps, id, at, start, priced, state)
+  local n, last = #steps, 0
+  for i = at + 1, n do
+    if holds(steps[i], id) then last = i end
+  end
+  if last == 0 then return steps, at end
+  -- which actions go after the block (no table until one does)
+  local later, waiting
+  local prev, nextOwn = at > 0 and steps[at] or start, 0
+  for i = at + 1, last do
+    local s = steps[i]
+    local own = holds(s, id)
+    local onWay = own
+    if not own then
+      if nextOwn <= i then
+        nextOwn = i + 1
+        while not holds(steps[nextOwn], id) do nextOwn = nextOwn + 1 end
+      end
+      onWay = offWay(db, prev, s, steps[nextOwn]) <= ns.Tuning.ROUTE_NEAR_YD
+    end
+    for _, b in ipairs(s.actions) do
+      if b[1] ~= id and (not onWay or (waiting and blocked(db, state, b, waiting))) then
+        later, waiting = later or {}, waiting or {}
+        later[b], waiting[b[1]] = true, true
+      end
+    end
+    if own then prev = s end
+  end
+  if not later then return steps, last end
+  local out, after = {}, {}
+  for i = 1, at do out[i] = steps[i] end
+  for i = at + 1, last do
+    local s = steps[i]
+    local stay, go = {}, {}
+    for _, b in ipairs(s.actions) do
+      if later[b] then go[#go + 1] = b else stay[#stay + 1] = b end
+    end
+    if not go[1] then out[#out + 1] = s
+    elseif not stay[1] then after[#after + 1] = s
+    else
+      out[#out + 1] = part(db, s, stay, priced)
+      after[#after + 1] = part(db, s, go, priced)
+    end
+  end
+  local blockEnd = #out
+  for _, s in ipairs(after) do out[#out + 1] = s end
+  for i = last + 1, n do out[#out + 1] = steps[i] end
+  return out, blockEnd
+end
+
+-- The timed quests' rule over `steps` (Route.forZone's shape, in order). timed: Route.timedOf's
+-- list. fixed: the steps up to the one the route is on (a re-plan's kept step, the step a plan is
+-- on; 0: none); start: the point before step 1 (nil: none); priced: { level, recordedXP } a split
+-- step's XP is counted at; state: the player state (a shared item's waits). A timed quest's block
+-- starts after the step of its pickup when that is one of the first `fixed` (taken there), else
+-- after step `fixed` (it came into the log otherwise: the step the route is on stays first). The
+-- quests go by where their block starts, then by the least time left, each after the blocks
+-- before it. Returns the steps (the same list when the order keeps the rule already) and the
+-- position of the blocks' last step (at least fixed): the optimizer holds the steps up to there.
+function Route.timed(db, steps, timed, fixed, start, priced, state)
+  fixed = math.min(fixed or 0, #steps)
+  local order = {}
+  for i, t in ipairs(timed) do
+    local at = fixed
+    for p = 1, fixed do
+      if holds(steps[p], t.id, "pickup") then at = p; break end
+    end
+    order[i] = { id = t.id, left = t.left, at = at }
+  end
+  table.sort(order, function(a, b)
+    if a.at ~= b.at then return a.at < b.at end
+    if a.left ~= b.left then return a.left < b.left end
+    return a.id < b.id
+  end)
+  local floor = 0
+  for _, t in ipairs(order) do
+    steps, floor = pull(db, steps, t.id, math.max(t.at, floor), start, priced, state)
+  end
+  return steps, math.max(floor, fixed)
+end
+
 function Route.forZone(db, state, mapID, candidates, opts)
   opts = opts or {}
   local entries = routeQuests(db, state, mapID, candidates, opts)
@@ -460,6 +661,11 @@ function Route.forZone(db, state, mapID, candidates, opts)
     pos = { target.mapID, target.x, target.y }
     target = nextHub(db, live, prog, pos)
   end
+  -- A timed quest of the log goes first, after the kept step (Route.timed); the optimizer holds
+  -- its block and orders the rest.
+  local held = 0
+  local timed = Route.timedOf(state)
+  if timed then steps, held = Route.timed(db, steps, timed, kept and 1 or 0, start, state, state) end
   if opts.improve == false then return steps end
   -- Dependency data the greedy used (chain deps, the waits of shared items' objectives), so the
   -- improver's rules match it, and each quest's turn-in XP, for the steps' xp after the improver
@@ -471,9 +677,10 @@ function Route.forZone(db, state, mapID, candidates, opts)
     xpOf[id] = ns.XP.estimate(e.quest, state.level, state.recordedXP) or 0
   end
   -- Step 1 is the optimizer's too (fixed 0) unless it is the kept target, or the route starts
-  -- away from the zone (no start: the legs there lead to the greedy's step 1, Core/Plan.lua)
+  -- away from the zone (no start: the legs there lead to the greedy's step 1, Core/Plan.lua); a
+  -- timed quest's block stays where it is too (held)
   local improveOpts = { clock = opts.clock, deps = deps, waits = waits, xpOf = xpOf,
-    fixed = (kept or not start) and 1 or 0 }
+    fixed = math.max((kept or not start) and 1 or 0, held) }
   -- opts.sliced (in game): the greedy route now, and the job that optimizes it in slices
   if opts.sliced then return steps, ns.RouteImprove.job(db, steps, start, improveOpts, true) end
   return (ns.RouteImprove.improve(db, steps, start, improveOpts))

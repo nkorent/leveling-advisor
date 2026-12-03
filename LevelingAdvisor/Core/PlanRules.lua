@@ -291,7 +291,18 @@ local function waitsLate(plan, state)
   return false
 end
 
+-- The timed quests of the log in `now` (1.1.0, Route.timed) in `steps` (a plan's, or the optimizer's
+-- order for it): each one's actions one after the other, from the step of its pickup (taken there)
+-- or else from step `fixed` (the step the plan is on: it stays first). start: the point before
+-- step 1 when fixed is 0. Returns the steps, the same list when none is timed or the order keeps
+-- the rule already.
+local function timedOrder(plan, steps, now, db, fixed, start)
+  local timed = ns.Route.timedOf(now)
+  if not timed then return steps end
+  return (ns.Route.timed(db, steps, timed, fixed, start, plan.priced, now))
+end
+
 Rules.planKey, Rules.scan, Rules.firstOpen, Rules.targetOf, Rules.logMove = planKey, scan, firstOpen, targetOf, logMove
-Rules.lostActions, Rules.waitsLate = lostActions, waitsLate
+Rules.lostActions, Rules.waitsLate, Rules.timedOrder = lostActions, waitsLate, timedOrder
 Rules.inZone, Rules.dungeonOf, Rules.sameQuests = inZone, dungeonOf, sameQuests
 Rules.pricing, Rules.xpOf, Rules.without, Rules.agrees, Rules.untouched = pricing, xpOf, without, agrees, untouched

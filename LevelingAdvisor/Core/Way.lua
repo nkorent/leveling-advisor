@@ -4,12 +4,13 @@ local _, ns = ...
 -- game"; the plan's Contract W): the walking way from the player to the guide's target over the walk
 -- graph (Engine/WalkGraph.lua over Data/Walk*.lua), found by Engine/WalkRoute.lua in the scheduler's
 -- slices (Scheduler:addJob). UI/WayMap.lua and UI/WayMinimap.lua draw it.
---   * The target: the guide's spot, which UI/Guide.lua registers (Way.useTarget: MapPins.guideTarget,
---     the compass's too; Core reads no UI module), turned into world yards once per target
---     (Util.placeWorld). The target joins the ground layer, or the floor layer when its map is
---     a cave or building map. The player joins the floor layer on such a map; elsewhere their layer
---     is not known (UnitPosition's height is not read), so they join the nearest nodes of each
---     layer: at Stormwind's flight master the ground nodes alone lead nowhere.
+--   * The target: the guide's spot, or the corpse while the player is a ghost, which UI/Guide.lua
+--     registers (Way.useTarget: MapPins.wayTarget, the compass's too; Core reads no UI module),
+--     turned into world yards once per target (Util.placeWorld). The target joins the ground
+--     layer, or the floor layer when its map is a cave or building map. The player joins the floor
+--     layer on such a map; elsewhere their layer is not known (UnitPosition's height is not read),
+--     so they join the nearest nodes of each layer: at Stormwind's flight master the ground nodes
+--     alone lead nowhere.
 --   * Looked for (the numbers are Tuning.WAY's): a new target; a new continent, leaving an
 --     instance, or a jump of more than JUMP_YD between two checks (the Hearthstone, a portal, a
 --     taxi landing; nothing is looked for in flight); more than OFF_YD off the way on OFF_CHECKS
@@ -27,9 +28,11 @@ local _, ns = ...
 --   * Cost: one OnUpdate on our own frame while a target exists and a setting is on; it does
 --     nothing between steps of PROGRESS_S and makes no table.
 --
--- Way.current() -> w or nil: w = { version, mapID, n, x, y, first, tx, ty } (Contract W): world
---   yards of the continent mapID from the player (1) to the target (n), drawn from w.first; tx, ty
---   the target. The arrays are reused; version changes with each new way.
+-- Way.current() -> w or nil: w = { version, mapID, n, x, y, first, tx, ty, corpse } (Contract W):
+--   world yards of the continent mapID from the player (1) to the target (n), drawn from w.first;
+--   tx, ty the target. The arrays are reused; version changes with each new way. corpse (1.1.1):
+--   true when the target spot says corpse = true (the revive run, MapPins.wayTarget), so the views
+--   draw that way in Style.REVIVE; false otherwise.
 -- Way.onChange(fn): fn() when a way is set or cleared. Way.progressed(fn): fn() when its start
 --   moved. Way.useTarget(fn): fn() -> the guide's spot { mapID, x, y } (0-100) or nil. Way.refresh():
 --   checks now (a new target, a setting, an event); the UI calls it when the target may have
@@ -46,7 +49,7 @@ local FACTION = { Alliance = 1, Horde = 2 }
 local FLOOR_MAPS = { [4] = true, [5] = true } -- Dungeon, Micro
 
 -- The way (Contract W): one table, its arrays reused (WalkRoute's out).
-local w = { version = 0, mapID = nil, n = 0, first = 1, x = {}, y = {}, tx = nil, ty = nil }
+local w = { version = 0, mapID = nil, n = 0, first = 1, x = {}, y = {}, tx = nil, ty = nil, corpse = false }
 local shown = false -- w holds a way: current() returns it
 local changed, moved = {}, {} -- the onChange and progressed listeners
 -- the target: the guide's spot (MapPins' table), its continent, world place and layer
@@ -143,6 +146,7 @@ local function settle(j, here)
   job, stats = nil, j.stats
   if j.found then
     w.version, w.mapID, w.tx, w.ty = w.version + 1, here, tx, ty
+    w.corpse = place.corpse == true
     shown, status, why, offCount = true, "found", nil, 0
     tell(changed)
   else
