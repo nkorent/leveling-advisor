@@ -26,7 +26,7 @@ local _, ns = ...; ns.UI = ns.UI or {}; ns.UI.Guide = ns.UI.Guide or {}
 --     always its current step; the plan is made again only on its own triggers (another zone,
 --     a quest come or abandoned, a planned quest ruled out, a level up that changes the route's
 --     quests: Core/Plan.lua, Advisor.plan), never for where the player walks inside the zone
---     (1.0.0). "Best route from here" (Guide.bestRoute) plans it again from where they stand.
+--     (1.0.0). "Recalculate route" (Guide.bestRoute) plans it again from where they stand.
 --   * The book's "Your route" is the same plan, so progress is followed
 --     while the book is open too, with the guide off or paused (the same rate limit). Opening
 --     the book while the guide is not running counts as progress (nothing followed it while the
@@ -448,15 +448,15 @@ function Guide.resumeTip()
 end
 
 ---------------------------------------------------------------------------
--- "Best route from here" (1.0.0, the owner's report of 2026-12-03: a short drift threw away the
--- target they were heading to). The guide keeps its route while the player walks about the zone
--- (another zone makes it again: Core/Plan.lua); on request it is planned again from where they
--- stand (Advisor.planFromHere). The minimap button's menu and the section's menu offer it
--- (Menu.addModes).
+-- "Recalculate route" (1.0.0 "Best route from here", the owner's report of 2026-12-03: a short
+-- drift threw away the target they were heading to; 1.2.0 its new name). The guide keeps its route
+-- while the player walks about the zone, and its zone until the player says otherwise (the zone
+-- prompt: UI/ZonePrompt.lua); on request the route is planned again from where they stand, its
+-- zone chosen afresh (Advisor.planFromHere). The minimap button's menu and the section's menu
+-- offer it (Menu.addModes).
 ---------------------------------------------------------------------------
-local BEST = L["Best route from here"]
-local BEST_TIP =
-  L["Plans the most rewarding route from where you stand. Otherwise the guide keeps your route until you change zones."]
+local BEST = L["Recalculate route"]
+local BEST_TIP = L["Plans the best route again from where you stand."]
 
 -- The menus' entry: nil while a Turn-in route runs (no entry, paused in the middle of one too);
 -- else its label, whether it can be clicked (while the guide runs) and its tooltip text, which

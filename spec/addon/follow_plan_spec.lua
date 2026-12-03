@@ -5,7 +5,7 @@
 --   * the player is in another zone on Tuning.ROUTE_OFF_RESULTS results in a row (made again once
 --     they are back). Where they walk inside the zone never makes it again (1.0.0: before, being
 --     nearer to a later step than to the current one by more than Tuning.ROUTE_OFF_YD and that
---     much off the way to it did); "Best route from here" plans again from where they stand;
+--     much off the way to it did); "Recalculate route" plans again from where they stand;
 --   * a quest comes into the log that the plan does not have, and the route would take it;
 --   * a quest the plan has leaves the log without being turned in (abandoned);
 --   * a planned quest is ruled out (spec/addon/ui_route_spec.lua);
@@ -882,12 +882,12 @@ describe("Following the plan (0.9.0 Task 2c)", function()
     end)
   end)
 
-  -- 1.0.0 (the owner's ask, 2026-12-03): "Best route from here" in the minimap button's and the
+  -- 1.0.0 (the owner's ask, 2026-12-03): "Recalculate route" in the minimap button's and the
   -- section's menus (spec/addon/guide_modes_spec.lua) plans the route again from where the player
   -- stands now: a fresh result, then the route's plan made again keeping nothing (step 1 free: the
   -- ready step nearest to the player unless the optimizer's order saves Tuning.ROUTE_FIRST_GAIN_S,
   -- 0.9.0 Task 2f), the guide's target on its step 1, one chat line.
-  describe("Best route from here (1.0.0)", function()
+  describe("Recalculate route (1.0.0)", function()
     local NEW = "|cffffd100Leveling Advisor:|r New route from here."
     local function count(line)
       local n = 0

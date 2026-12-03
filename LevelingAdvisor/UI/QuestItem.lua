@@ -51,8 +51,8 @@ local function itemOf(link)
   return id and "item:" .. id or nil
 end
 
--- Whether quest id is complete as the guide counts it: the client's flag, unless the quest is
--- short of an item it shares with another (Adapter.shortNow, the snapshot's allocation).
+-- Whether quest id is complete as the guide counts it: the client's flag, unless the quest still
+-- collects an item it shares with another (Adapter.shortNow).
 local function isComplete(id)
   if call(C_QuestLog.IsComplete, id) ~= true then return false end
   local state = ns.Advisor and ns.Advisor.last and ns.Advisor.last.state

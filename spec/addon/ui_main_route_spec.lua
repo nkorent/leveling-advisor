@@ -292,9 +292,9 @@ describe("main page: Your route", function()
 
     -- 0.9.0 Task 2c: progress marks the plan in place. Since 1.0.0 walking off its route inside the
     -- zone keeps the plan (spec/addon/follow_plan_spec.lua; until then two results off it made the
-    -- plan again), and "Best route from here" makes it again from where the player stands: the
+    -- plan again), and "Recalculate route" makes it again from where the player stands: the
     -- book's list and the guide change together.
-    it("changes together with the guide after progress and Best route from here", function()
+    it("changes together with the guide after progress and Recalculate route", function()
       local box = open()
       fake.useClock()
       liveLog(log966(0))

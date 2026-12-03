@@ -1,10 +1,13 @@
--- 1.1.0 Task 8 (the owner's report, 2026-12-03 17:09): two quests need the same item, 5 Water
--- Pouches each, and the bags hold 7. The client counts the bags for each quest on its own, so both
--- showed complete and the guide sent the player to hand in both; the first turn-in leaves 2.
--- The snapshot hands the bags' count out to the quests of the log that share an item
--- (Adapter.shareItems): in the order the plan hands them in, else by quest ID. A quest not fully
--- served is not complete, its item objective open with its share: one turn-in, then 3 more pouches
--- for the other. The route, the Turn-in route and every view read that one pass.
+-- Quests that need the same item (1.1.0 Task 8, the owner's report of 2026-12-03 17:09): two
+-- quests need 5 Water Pouches each, and the bags hold 7. The client counts the bags for each quest
+-- on its own, so both showed complete and the guide sent the player to hand in both.
+-- 1.2.0 Task 1 (the owner, 2026-12-03 18:49: the item keeps dropping while every quest shows 5/5;
+-- "nek skupim za sve questove dovoljno i predam ih odjednom"): the snapshot (Adapter.shareItems)
+-- counts the quests sharing an item complete only together. While the bags hold fewer than their
+-- need together, none of them is complete and each one's item objective is open with the shared
+-- progress ("Water Pouch 7/10 (2 quests)"): the route collects for all of them first, then hands
+-- them all in. Nothing waits for another quest's turn-in (the 1.1.0 order is gone). The route, the
+-- Turn-in route and every view read that one pass; the section says to keep the items.
 local addon = require("spec.helpers.addon")
 local ui = require("spec.helpers.ui")
 local H = require("spec.helpers.engine")
@@ -57,11 +60,28 @@ local function fakeApi(log, count, over)
 end
 
 local function bothDone() return { [A] = { complete = true }, [B] = { complete = true } } end
+local function bothOpen() return { [A] = { complete = false }, [B] = { complete = false } } end
+
+-- Whether every objective in `seq` ("A:objective B:objective A:turnin ...") comes before every
+-- turn-in, with an objective and a turn-in of each of A and B.
+local function collectsFirst(seq)
+  local lastObjective, firstTurnin = 0, math.huge
+  local i = 0
+  for part in seq:gmatch("%S+") do
+    i = i + 1
+    if part:find(":objective", 1, true) then lastObjective = i end
+    if part:find(":turnin", 1, true) then firstTurnin = math.min(firstTurnin, i) end
+  end
+  for _, want in ipairs({ "A:objective", "B:objective", "A:turnin", "B:turnin" }) do
+    if not seq:find(want, 1, true) then return false end
+  end
+  return lastObjective < firstTurnin
+end
 
 ---------------------------------------------------------------------------
 -- The pass itself: Adapter.snapshot with the quest data (pure but for the api).
 ---------------------------------------------------------------------------
-describe("Shared items: the snapshot's allocation (Adapter.shareItems)", function()
+describe("Shared items: the snapshot (Adapter.shareItems)", function()
   local FILES = { "Core/Util.lua", "Core/Init.lua", "Core/Settings.lua", "Core/Adapter.lua", "Core/DB.lua" }
   local SECRET = {}
   local ns, db
@@ -78,57 +98,37 @@ describe("Shared items: the snapshot's allocation (Adapter.shareItems)", functio
     return ns.Adapter.snapshot(fakeApi(log, count, over), ns.db, { ignored = {} }, db)
   end
 
-  it("two quests needing 5 each, 7 in the bags: the first by quest ID is served, the other is 2 of 5 and not complete", function()
+  it("two quests needing 5 each, 7 in the bags: neither is complete, both open at 7/10", function()
     local s = snapshot(bothDone(), { [POUCH] = 7 })
-    assert.is_true(s.log[A].complete)
-    assert.is_false(s.log[B].complete)
-    assert.same({ have = 2, need = 5, finished = false }, s.log[B].objectives[1])
-    -- what the views show: the bags' count against both quests' need
-    local info = ns.Adapter.sharedOf(s, B, 1)
-    assert.same({ 9900, 7, 10, 2, 5, 5, 2 },
-      { info.itemID, info.have, info.need, info.quests, info.own, info.before, info.share })
-    assert.equal(5, ns.Adapter.sharedOf(s, A, 1).share)
+    for _, id in ipairs({ A, B }) do
+      assert.is_false(s.log[id].complete, id)
+      assert.same({ have = 7, need = 10, finished = false }, s.log[id].objectives[1], id)
+      -- what the views show: the bags' count against both quests' need; no order, no wait
+      assert.same({ itemID = POUCH, index = 1, have = 7, need = 10, quests = 2 }, ns.Adapter.sharedOf(s, id, 1))
+    end
     assert.is_nil(ns.Adapter.sharedOf(s, B, 2))
+    assert.same({ POUCH }, ns.Adapter.sharedItems(s))
   end)
 
-  -- 1.1.0 final re-review: with the bags holding its own need the server counts the short quest
-  -- complete too, so a quest-only item no longer drops for it until the quests served ahead are
-  -- handed in: its objective waits for their turn-ins (`after`, Route's waits)
-  it("a short quest the bags hold its own need for waits for the served quests' turn-ins", function()
-    local function after(n, log)
-      local s = snapshot(log or bothDone(), { [POUCH] = n })
-      return ns.Adapter.sharedOf(s, A, 1).after, ns.Adapter.sharedOf(s, B, 1).after
-    end
-    local a, b = after(7)
-    assert.is_nil(a)
-    assert.same({ A }, b)
-    a, b = after(5) -- B gets none, the server counts it 5/5
-    assert.is_nil(a)
-    assert.same({ A }, b)
-    -- fewer than B's own need: the server counts B short, the item drops; enough for both: no wait
-    for _, n in ipairs({ 3, 4, 10 }) do
-      a, b = after(n, { [A] = { complete = n >= 5 }, [B] = { complete = n >= 5 } })
-      assert.is_nil(a, n)
-      assert.is_nil(b, n)
-    end
-    -- C (4 pouches) after A: waits; with 3 (A short too) nothing is served ahead of it
-    local s = snapshot({ [A] = { complete = true }, [C] = { complete = true } }, { [POUCH] = 7 })
-    assert.same({ A }, ns.Adapter.sharedOf(s, C, 2).after)
-    s = snapshot({ [A] = { complete = false }, [C] = { complete = false } }, { [POUCH] = 3 })
-    assert.is_nil(ns.Adapter.sharedOf(s, C, 2).after)
-  end)
-
-  it("10 in the bags: both turn in", function()
+  it("10 in the bags: both complete, as the client has them", function()
     local s = snapshot(bothDone(), { [POUCH] = 10 })
     assert.is_true(s.log[A].complete)
     assert.is_true(s.log[B].complete)
-    assert.equal(10, ns.Adapter.sharedOf(s, B, 1).have)
+    assert.is_nil(s.log[A].objectives)
+    assert.same({ itemID = POUCH, index = 1, have = 10, need = 10, quests = 2 }, ns.Adapter.sharedOf(s, B, 1))
+  end)
+
+  it("3 in the bags: both open at 3/10", function()
+    local s = snapshot(bothOpen(), { [POUCH] = 3 })
+    assert.same({ have = 3, need = 10, finished = false }, s.log[A].objectives[1])
+    assert.same({ have = 3, need = 10, finished = false }, s.log[B].objectives[1])
   end)
 
   it("one quest needing the item: as the client has it", function()
     local s = snapshot({ [A] = { complete = true } }, { [POUCH] = 2 })
     assert.same({ complete = true }, s.log[A])
     assert.is_nil(ns.Adapter.sharedOf(s, A, 1))
+    assert.is_nil(ns.Adapter.sharedItems(s))
   end)
 
   it("an unreadable count: as the client has it", function()
@@ -142,52 +142,26 @@ describe("Shared items: the snapshot's allocation (Adapter.shareItems)", functio
     unchanged(snapshot(bothDone(), nil, { itemCount = false }))                  -- no API
   end)
 
-  it("fewer than the first quest needs: each gets what is left", function()
-    local s = snapshot({ [A] = { complete = false }, [B] = { complete = false } }, { [POUCH] = 3 })
-    assert.same({ have = 3, need = 5, finished = false }, s.log[A].objectives[1])
-    assert.same({ have = 0, need = 5, finished = false }, s.log[B].objectives[1])
-  end)
-
-  it("the plan's order: the quest it hands in first is served first", function()
-    ns.Adapter.useShareOrder(function() return { [B] = { at = 1 }, [A] = { at = 2 } } end)
-    local s = snapshot(bothDone(), { [POUCH] = 7 })
-    assert.is_true(s.log[B].complete)
-    assert.is_false(s.log[A].complete)
-    assert.same({ have = 2, need = 5, finished = false }, s.log[A].objectives[1])
-  end)
-
-  it("a quest the plan collects the item for goes after one it only hands in", function()
-    -- the plan made with A served and B short: B's pouches, B's turn-in, then A's turn-in
-    ns.Adapter.useShareOrder(function()
-      return { [B] = { at = 2, collects = { [1] = true } }, [A] = { at = 3 } }
-    end)
-    local s = snapshot(bothDone(), { [POUCH] = 7 })
-    assert.is_true(s.log[A].complete)
-    assert.is_false(s.log[B].complete)
-    -- a quest the plan does not hold comes last
-    ns.Adapter.useShareOrder(function() return { [B] = { at = 9 } } end)
-    s = snapshot(bothDone(), { [POUCH] = 7 })
-    assert.is_true(s.log[B].complete)
-    assert.is_false(s.log[A].complete)
-  end)
-
-  it("reads the plan's order only when an item is shared, once", function()
-    local reads = 0
-    ns.Adapter.useShareOrder(function() reads = reads + 1 end)
-    snapshot({ [A] = { complete = true } }, { [POUCH] = 7 })
-    snapshot(bothDone(), nil)
-    assert.equal(0, reads)
-    snapshot({ [A] = { complete = true }, [B] = { complete = true }, [C] = { complete = true } }, { [POUCH] = 20 })
-    assert.equal(1, reads)
-  end)
-
-  it("a short quest the client shows complete keeps its other objectives done", function()
-    -- C (a kill, then 4 pouches) after A: 7 - 5 = 2 of 4
+  it("a quest the client shows complete keeps its other objectives done while it collects", function()
+    -- C (a kill, then 4 pouches) and A (5): 7 of 9
     local s = snapshot({ [A] = { complete = true }, [C] = { complete = true } }, { [POUCH] = 7 })
     assert.is_false(s.log[C].complete)
     assert.same({ finished = true }, s.log[C].objectives[1])
-    assert.same({ have = 2, need = 4, finished = false }, s.log[C].objectives[2])
-    assert.equal(9, ns.Adapter.sharedOf(s, C, 2).need)
+    assert.same({ have = 7, need = 9, finished = false }, s.log[C].objectives[2])
+    assert.same({ have = 7, need = 9, finished = false }, s.log[A].objectives[1])
+    s = snapshot({ [A] = { complete = true }, [C] = { complete = true } }, { [POUCH] = 9 })
+    assert.is_true(s.log[A].complete)
+    assert.is_true(s.log[C].complete)
+  end)
+
+  it("three quests: complete only once the bags hold all three needs", function()
+    local all = { [A] = { complete = true }, [B] = { complete = true }, [C] = { complete = true } }
+    local s = snapshot(all, { [POUCH] = 13 })
+    for _, id in ipairs({ A, B, C }) do assert.is_false(s.log[id].complete, id) end
+    assert.same({ itemID = POUCH, index = 2, have = 13, need = 14, quests = 3 }, ns.Adapter.sharedOf(s, C, 2))
+    s = snapshot({ [A] = { complete = true }, [B] = { complete = true }, [C] = { complete = true } },
+      { [POUCH] = 14 })
+    for _, id in ipairs({ A, B, C }) do assert.is_true(s.log[id].complete, id) end
   end)
 
   it("the client's count when the data has none; neither: as the client has it", function()
@@ -198,8 +172,8 @@ describe("Shared items: the snapshot's allocation (Adapter.shareItems)", functio
     local log = bothDone()
     log[B].objectives = { [1] = { have = 6, need = 6, finished = true } }
     local s = snapshot(log, { [POUCH] = 8 })
-    assert.is_true(s.log[A].complete)
-    assert.same({ have = 3, need = 6, finished = false }, s.log[B].objectives[1])
+    assert.is_false(s.log[A].complete)
+    assert.same({ have = 8, need = 11, finished = false }, s.log[B].objectives[1])
     assert.equal(11, ns.Adapter.sharedOf(s, B, 1).need)
     s = snapshot(bothDone(), { [POUCH] = 8 })
     assert.same({ complete = true }, s.log[B])
@@ -207,9 +181,26 @@ describe("Shared items: the snapshot's allocation (Adapter.shareItems)", functio
 
   it("leaves the client's entries as they were (a copy is changed)", function()
     local log = bothDone()
-    local entryB = log[B]
+    local entryA, entryB = log[A], log[B]
     snapshot(log, { [POUCH] = 7 })
+    assert.same({ complete = true }, entryA)
     assert.same({ complete = true }, entryB)
+  end)
+
+  it("covered now: the bags' count now against all the quests' need, the snapshot's when unreadable", function()
+    local s = snapshot(bothDone(), { [POUCH] = 7 })
+    local info = ns.Adapter.sharedOf(s, A, 1)
+    local count
+    ns.Adapter.itemCount = function() return count end
+    assert.is_false(ns.Adapter.coveredNow(info)) -- unreadable: the snapshot's 7
+    count = 9
+    assert.is_false(ns.Adapter.coveredNow(info))
+    assert.is_true(ns.Adapter.shortNow(s, A))
+    assert.is_true(ns.Adapter.shortNow(s, B))
+    count = 10
+    assert.is_true(ns.Adapter.coveredNow(info))
+    assert.is_false(ns.Adapter.shortNow(s, A))
+    assert.is_false(ns.Adapter.shortNow(s, B))
   end)
 
   it("realApi.itemCount reads C_Item.GetItemCount, else GetItemCount; nil when it cannot", function()
@@ -239,12 +230,12 @@ describe("Shared items: what the player is sent to do", function()
     ns, env, fake = ui.load(opts)
     fake.itemCounts[POUCH] = n
     ns.Advisor.api = fakeApi(log or bothDone(), nil,
-      { itemCount = ns.Adapter.itemCount, position = opts.position })
+      { itemCount = opts.itemCount or ns.Adapter.itemCount, position = opts.position })
     ns.Advisor.compute()
     return ns.Advisor.last.state
   end
 
-  -- The actions of A and B in `steps`, in order: "A:turnin B:objective ...".
+  -- The actions of A and B in `steps`, in order: "A:objective B:objective ...".
   local function seq(steps)
     local out = {}
     for _, step in ipairs(steps) do
@@ -255,93 +246,97 @@ describe("Shared items: what the player is sent to do", function()
     return table.concat(out, " ")
   end
 
-  -- The actions of quest id in `steps`, in order: { "turnin", "objective", ... }.
-  local function kindsOf(steps, id)
-    local out = {}
-    for _, step in ipairs(steps) do
-      for _, a in ipairs(step.actions) do
-        if a[1] == id then out[#out + 1] = a[2] end
-      end
-    end
-    return out
-  end
-
   local function routeOf(state, improve)
     local db = ns.Advisor.db
     return ns.Route.forZone(db, state, 1439, ns.Candidates.build(db, state), { improve = improve })
   end
 
-  it("7 in the bags: one turn-in, and the other quest's pouches before its turn-in", function()
+  local function atPouches() return 0.61, 0.60 end
+
+  it("7 in the bags: the route collects for both before either turn-in, and so does the plan", function()
     local state = load(7)
     for _, improve in ipairs({ false, true }) do
-      local steps = routeOf(state, improve)
-      assert.same({ "turnin" }, kindsOf(steps, A))
-      assert.same({ "objective", "turnin" }, kindsOf(steps, B))
+      local s = seq(routeOf(state, improve))
+      assert.is_true(collectsFirst(s), s)
     end
     -- the plan the guide and the book follow
-    local plan = ns.Advisor.plan(1439)
-    assert.same({ "turnin" }, kindsOf(plan.steps, A))
-    assert.same({ "objective", "turnin" }, kindsOf(plan.steps, B))
+    local s = seq(ns.Advisor.plan(1439).steps)
+    assert.is_true(collectsFirst(s), s)
     assert.same({}, env.errors)
   end)
 
-  -- 1.1.0 final re-review: standing at the pouches the route sent the player to collect B's share
-  -- first, though with 7 in the bags the server counts B 5/5 and none drop for it
-  it("7 in the bags, standing at the pouches: A's turn-in before B's pouches", function()
-    local function at() return 0.61, 0.60 end
-    local state = load(7, nil, { position = at, chardb = { settings = { guide = true } } })
+  it("7 in the bags, standing at the pouches: both collect there, then both turn in", function()
+    local state = load(7, nil, { position = atPouches, chardb = { settings = { guide = true } } })
     for _, improve in ipairs({ false, true }) do
-      assert.equal("A:turnin B:objective B:turnin", seq(routeOf(state, improve)))
+      local s = seq(routeOf(state, improve))
+      assert.is_true(collectsFirst(s), s)
     end
-    assert.equal("A:turnin B:objective B:turnin", seq(ns.Advisor.plan(1439).steps))
-    -- 3 in the bags: both short, the pouches drop, no wait
-    state = load(3, { [A] = { complete = false }, [B] = { complete = false } }, { position = at })
-    assert.equal("A:objective B:objective A:turnin B:turnin", seq(routeOf(state, true)))
+    local s = seq(ns.Advisor.plan(1439).steps)
+    assert.is_true(collectsFirst(s), s)
     assert.same({}, env.errors)
   end)
 
-  it("a plan made while both collect is made again once the bags hold one quest's need", function()
-    local log = { [A] = { complete = false }, [B] = { complete = false } }
-    load(3, nil, { position = function() return 0.61, 0.60 end, chardb = { settings = { guide = true } } })
+  it("3 in the bags: the route collects", function()
+    local state = load(3, bothOpen(), { position = atPouches })
+    for _, improve in ipairs({ false, true }) do
+      local s = seq(routeOf(state, improve))
+      assert.is_true(collectsFirst(s), s)
+    end
+  end)
+
+  it("10 in the bags: both turn in, one after the other", function()
+    local state = load(10)
+    for _, improve in ipairs({ false, true }) do
+      assert.equal("A:turnin B:turnin", seq(routeOf(state, improve)))
+    end
+  end)
+
+  it("an unreadable count: both turn in, as the client has them (today's behaviour)", function()
+    local state = load(7, nil, { itemCount = function() return nil end })
+    assert.is_true(state.log[A].complete)
+    assert.is_true(state.log[B].complete)
+    assert.equal("A:turnin B:turnin", seq(routeOf(state, true)))
+  end)
+
+  it("one quest only: as the client has it", function()
+    local state = load(3, { [A] = { complete = true } })
+    assert.is_true(state.log[A].complete)
+    local s = seq(routeOf(state, true))
+    assert.is_truthy(s:find("A:turnin", 1, true), s)
+    assert.is_nil(s:find("A:objective", 1, true), s)
+  end)
+
+  it("the plan holds while the bags fill, and turns both in once they hold 10", function()
+    local log = bothOpen()
+    load(3, nil, { position = atPouches, chardb = { settings = { guide = true } } })
     ns.Advisor.api.logEntries = function() return log end
     ns.Advisor.compute()
-    assert.equal("A:objective B:objective A:turnin B:turnin", seq(ns.Advisor.plan(1439).steps))
-    -- the pouches drop at the camp: 7, both 5/5 on the server
+    local plan = ns.Advisor.plan(1439)
+    local before = seq(plan.steps)
+    assert.is_true(collectsFirst(before), before)
+    -- the pouches drop at the camp: 7, both 5/5 for the client; nothing changes for the guide
     fake.itemCounts[POUCH], log = 7, bothDone()
     ns.Advisor.compute()
-    local plan = ns.Advisor.plan(1439)
-    assert.equal("A:turnin B:objective B:turnin", seq(plan.steps))
-    -- and it holds
-    ns.Advisor.compute()
     assert.equal(plan, ns.Advisor.plan(1439))
-    assert.same({}, env.errors)
-  end)
-
-  it("10 in the bags: both turn in, nothing to collect", function()
-    local state = load(10)
-    local steps = routeOf(state, true)
-    assert.same({ "turnin" }, kindsOf(steps, A))
-    assert.same({ "turnin" }, kindsOf(steps, B))
-  end)
-
-  it("the plan's order holds from one result to the next", function()
-    load(7, nil, { chardb = { settings = { guide = true } } })
-    local plan = ns.Advisor.routePlan()
-    assert.equal(1439, plan.mapID)
-    local order = ns.Plan.shareOrder()
-    assert.is_number(order[A].at)
-    assert.is_nil(order[A].collects)
-    assert.is_true(order[B].collects[1])
-    for _ = 1, 2 do
-      ns.Advisor.compute()
-      assert.equal(plan, ns.Advisor.routePlan())
-      assert.is_true(ns.Advisor.last.state.log[A].complete)
-      assert.is_false(ns.Advisor.last.state.log[B].complete)
+    assert.equal(before, seq(plan.steps))
+    local current = ns.UI.Model.route(plan, ns.Advisor.last.state, ns.Advisor.db).current
+    assert.equal("objective", plan.steps[current].actions[1][2])
+    -- 10: the collecting is done, the turn-ins come
+    fake.itemCounts[POUCH] = 10
+    ns.Advisor.compute()
+    plan = ns.Advisor.plan(1439)
+    current = ns.UI.Model.route(plan, ns.Advisor.last.state, ns.Advisor.db).current
+    local kinds = {}
+    for i = current, #plan.steps do
+      for _, a in ipairs(plan.steps[i].actions) do
+        if a[1] == A or a[1] == B then kinds[#kinds + 1] = a[2] end
+      end
     end
+    assert.same({ "turnin", "turnin" }, kinds)
     assert.same({}, env.errors)
   end)
 
-  it("the Turn-in route lists only the quest the bags cover", function()
+  it("the Turn-in route lists neither quest until the bags hold both quests' need", function()
     local function stops(state)
       local plan = ns.Journey.plan(ns.Advisor.db, state)
       local ids = {}
@@ -351,27 +346,31 @@ describe("Shared items: what the player is sent to do", function()
       table.sort(ids)
       return ids
     end
-    assert.same({ A }, stops(load(7)))
+    assert.same({}, stops(load(7)))
+    assert.is_false(ns.UI.Journey.available(ns.Advisor.last.state, ns.Advisor.db))
     assert.same({ A, B }, stops(load(10)))
-    -- the turn-in entry still offers it
     assert.is_true(ns.UI.Journey.available(ns.Advisor.last.state, ns.Advisor.db))
   end)
 
-  it("the objective line, the compass's words and the book's step show the shared count", function()
+  it("the objective line, the compass's words and the book's step show the shared count, for both", function()
     local state = load(7)
-    local task = { actions = { { B, "objective", 1 } }, objectiveIndex = 1 }
-    local m = ns.UI.TaskBox.model(task, ns.Advisor.db, state, ns.UI.QuestInfo.liveObjectives, ns.Util.name)
-    assert.equal("Collect Water Pouch 7/10 (2 quests)", m.lines[1].text)
-    assert.is_nil(m.lines[1].progress) -- the count is in the line
-    -- the compass reads the box's words (Model.boxWords), and so does the book's "Your route"
-    assert.equal("Collect Water Pouch 7/10 (2 quests)", (ns.UI.Model.boxWords(task.actions, state, ns.Advisor.db)))
+    for _, id in ipairs({ A, B }) do
+      local task = { actions = { { id, "objective", 1 } }, objectiveIndex = 1 }
+      local m = ns.UI.TaskBox.model(task, ns.Advisor.db, state, ns.UI.QuestInfo.liveObjectives, ns.Util.name)
+      assert.equal("Collect Water Pouch 7/10 (2 quests)", m.lines[1].text)
+      assert.is_nil(m.lines[1].progress) -- the count is in the line
+      -- the compass reads the box's words (Model.boxWords)
+      assert.equal("Collect Water Pouch 7/10 (2 quests)", (ns.UI.Model.boxWords(task.actions, state, ns.Advisor.db)))
+    end
+    -- and so does the book's "Your route"
     local route = ns.UI.Model.yourRoute(ns.Advisor.plan(1439), state, ns.Advisor.db, 10)
     local titles = {}
     for _, step in ipairs(route.steps) do titles[#titles + 1] = step.title end
     assert.is_truthy(table.concat(titles, "|"):find("Collect Water Pouch 7/10 (2 quests)", 1, true))
-    -- A, served, has no objective line left
-    local mA = ns.UI.TaskBox.model({ actions = { { A, "objective", 1 } } }, ns.Advisor.db, state, nil, ns.Util.name)
-    assert.is_nil(mA)
+    -- 10: nothing left to collect
+    state = load(10)
+    local m = ns.UI.TaskBox.model({ actions = { { A, "objective", 1 } } }, ns.Advisor.db, state, nil, ns.Util.name)
+    assert.is_nil(m)
   end)
 
   it("collect along the way and the quest page's map tooltip show it too", function()
@@ -399,7 +398,7 @@ describe("Shared items: what the player is sent to do", function()
     assert.equal("Wasserbeutel 7/10 (2 Quests)", ns.UI.QuestInfo.sharedName("Wasserbeutel", info))
   end)
 
-  it("the live check: the client's complete flag does not end the short quest's objective; 10 pouches do", function()
+  it("the live check: the client's complete flag ends neither quest's objective; 10 pouches end both", function()
     load(7)
     env.C_QuestLog = {
       IsComplete = function() return true end,
@@ -409,12 +408,15 @@ describe("Shared items: what the player is sent to do", function()
         return { { text = "Water Pouch: 5/5", type = "item", numFulfilled = 5, numRequired = 5, finished = true } }
       end,
     }
-    assert.is_false(ns.Advisor.liveActionDone(B, "objective", 1))
-    assert.is_false(ns.Advisor.liveActionDone(B, "objective"))
-    assert.is_true(ns.Advisor.liveActionDone(A, "objective", 1))
+    for _, id in ipairs({ A, B }) do
+      assert.is_false(ns.Advisor.liveActionDone(id, "objective", 1), id)
+      assert.is_false(ns.Advisor.liveActionDone(id, "objective"), id)
+    end
     fake.itemCounts[POUCH] = 10
-    assert.is_true(ns.Advisor.liveActionDone(B, "objective", 1))
-    assert.is_true(ns.Advisor.liveActionDone(B, "objective"))
+    for _, id in ipairs({ A, B }) do
+      assert.is_true(ns.Advisor.liveActionDone(id, "objective", 1), id)
+      assert.is_true(ns.Advisor.liveActionDone(id, "objective"), id)
+    end
   end)
 
   it("one more pouch is progress for the guide, though the quests' own counts stay full", function()
@@ -447,8 +449,115 @@ describe("Shared items: what the player is sent to do", function()
 end)
 
 ---------------------------------------------------------------------------
--- The owner's case on the shipped data: Slake That Thirst (379) and Water Pouch Bounty (1707), 5
--- Wastewander Water Pouches (8483) each, both turned in at Gadgetzan (Tanaris, 1446) at 52.5, 28.5.
+-- The keep note (1.2.0): while the step's quest shares an item, one dimmed line under the step,
+-- "Keep them: 2 quests need 10.", with a tooltip.
+---------------------------------------------------------------------------
+describe("Shared items: the keep note under the section's step", function()
+  local TIP = "Other quests in your log need these too. Don't sell or destroy them."
+  local ns, env, fake
+
+  local function atPouches() return 0.61, 0.60 end
+  local function atGivers() return 0.405, 0.42 end
+
+  -- The whole addon with the guide on, A and B in the log (or `log`), the bags holding `n`, the
+  -- player at the pouches (or opts.position).
+  local function load(n, log, opts)
+    opts = opts or {}
+    ns, env, fake = ui.load({ state = false, patch = patch, chardb = {}, globals = opts.globals })
+    fake.useClock()
+    fake.itemCounts[POUCH] = n
+    ns.Advisor.api = fakeApi(log or bothDone(), nil,
+      { itemCount = opts.itemCount or ns.Adapter.itemCount, position = opts.position or atPouches })
+    ns.Advisor.compute()
+    ns.UI.Section.refresh()
+    fake.flush()
+    return ns.UI.Section.frame
+  end
+
+  local function keep(f)
+    return fake.visible(f.keep) and f.keep:GetText() or nil
+  end
+
+  -- The step's shown lines, joined with "|".
+  local function lineTexts(f)
+    local out = {}
+    for _, r in ipairs(f.lines) do
+      if r:IsShown() then out[#out + 1] = r.text:GetText() end
+    end
+    return table.concat(out, "|")
+  end
+
+  it("7 in the bags: \"Keep them: 2 quests need 10.\" under the step, dimmed, with its tooltip", function()
+    local f = load(7)
+    assert.is_truthy(lineTexts(f):find("Collect Water Pouch 7/10 (2 quests)", 1, true), lineTexts(f))
+    assert.equal("Keep them: 2 quests need 10.", keep(f))
+    -- under the place line, inside the block, dimmed as the place is
+    assert.is_true(fake.visible(f.place))
+    assert.is_true(select(5, f.keep:GetPoint(1)) < select(5, f.place:GetPoint(1)))
+    assert.same({ f.place:GetTextColor() }, { f.keep:GetTextColor() })
+    fake.enter(f.keepHit)
+    assert.equal(TIP, fake.tooltip.lines[1][1])
+    fake.leave(f.keepHit)
+    -- its clicks go on to the block, as the why line's do (1.1.1 review M9)
+    assert.is_true(f.keepHit.propagateClicks)
+    assert.is_true(f.whyHit.propagateClicks)
+    assert.same({}, env.errors)
+  end)
+
+  it("10 in the bags: the turn-in step keeps the note until one quest is handed in", function()
+    local f = load(10, nil, { position = atGivers })
+    local kinds = {}
+    for _, a in ipairs(ns.MapPins.task().actions) do kinds[#kinds + 1] = a[1] .. ":" .. a[2] end
+    kinds = table.concat(kinds, " ")
+    assert.is_truthy(kinds:find(A .. ":turnin", 1, true), kinds)
+    assert.equal("Keep them: 2 quests need 10.", keep(f))
+    -- A handed in: B alone needs the pouches
+    ns.Advisor.api.logEntries = function() return { [B] = { complete = true } } end
+    ns.Advisor.api.completed = function() return { 965, 4762, 4730, 5061, A } end
+    ns.Advisor.compute()
+    ns.UI.Section.refresh()
+    fake.flush()
+    assert.is_nil(keep(f))
+    assert.is_false(f.keepHit:IsShown())
+    assert.same({}, env.errors)
+  end)
+
+  it("no note for a quest that shares nothing, or with an unreadable count", function()
+    local f = load(3, { [A] = { complete = false } })
+    assert.is_nil(keep(f))
+    assert.is_false(f.keepHit:IsShown())
+    f = load(7, nil, { itemCount = function() return nil end })
+    assert.is_nil(keep(f))
+  end)
+
+  it("the time left of a timed quest and the note show together", function()
+    local log = bothOpen()
+    log[B].timeLeft = 1781
+    local timer = function(id)
+      if id == B then return 7200, 5419 end
+      return nil
+    end
+    local f = load(3, log, { globals = { C_QuestLog = { GetTimeAllowed = timer } } })
+    assert.equal("29:41 left", f.timeLeft:GetText())
+    assert.is_true(fake.visible(f.timeLeft))
+    assert.equal("Keep them: 2 quests need 10.", keep(f))
+    assert.is_true(select(5, f.timeLeft:GetPoint(1)) < select(5, f.title:GetPoint(1)))
+    assert.is_true(select(5, f.keep:GetPoint(1)) < select(5, f.timeLeft:GetPoint(1)))
+    assert.same({}, env.errors)
+  end)
+
+  it("in other languages: the plural form of the quest count", function()
+    local f = load(7, nil, { globals = { GetLocale = function() return "ruRU" end } })
+    assert.equal("Сохраните их: 2 заданиям нужно 10.", keep(f))
+    f = load(7, nil, { globals = { GetLocale = function() return "deDE" end } })
+    assert.equal("Behaltet sie: 2 Quests brauchen 10.", keep(f))
+  end)
+end)
+
+---------------------------------------------------------------------------
+-- The owner's case on the shipped data: Slake That Thirst (379, level 46) and Water Pouch Bounty
+-- (1707, level 44), 5 Wastewander Water Pouches (8483) each, both turned in at Gadgetzan (Tanaris,
+-- 1446) at 52.5, 28.5; the pouches drop at the Wastewander camp (58.6, 36.7).
 ---------------------------------------------------------------------------
 ;(H.haveData() and describe or pending)("Shared items on the shipped data: Tanaris's Water Pouches", function()
   local TANARIS, SLAKE, BOUNTY, WATER = 1446, 379, 1707, 8483
@@ -465,13 +574,15 @@ end)
     db = ns.DB.new(ns.Data)
   end)
 
-  -- level 42 at Gadgetzan unless at = { x, y } (0-1), level
-  local function state(pouches, at, level)
-    local complete = pouches >= 5
-    local log = { [SLAKE] = { complete = complete }, [BOUNTY] = { complete = complete } }
+  -- The player at level 44 (both quests yellow or green) at Gadgetzan unless at = { x, y } (0-1);
+  -- `log`: the quest log (default: both, complete for the client from 5 pouches on); pouches nil:
+  -- an unreadable count.
+  local function state(pouches, at, log)
+    local complete = (pouches or 10) >= 5
+    log = log or { [SLAKE] = { complete = complete }, [BOUNTY] = { complete = complete } }
     local api = fakeApi(log, { [WATER] = pouches }, {
       faction = function() return "Horde" end, race = function() return 2 end,
-      class = function() return "WARRIOR", 1 end, level = function() return level or 42 end,
+      class = function() return "WARRIOR", 1 end, level = function() return 44 end,
       mapID = function() return TANARIS end,
       position = function() return (at or {})[1] or 0.525, (at or {})[2] or 0.285 end,
       completed = function() return { 243 } end,
@@ -479,7 +590,7 @@ end)
     return ns.Adapter.snapshot(api, ns.db, { ignored = {} }, db)
   end
 
-  -- The two quests' actions in `steps`, in order: "379:turnin 1707:objective ...".
+  -- The two quests' actions in `steps`, in order: "379:objective 1707:objective ...".
   local function seq(steps)
     local out = {}
     for _, step in ipairs(steps) do
@@ -505,58 +616,70 @@ end)
     return ns.Route.forZone(db, s, TANARIS, ns.Candidates.build(db, s), opts)
   end
 
-  -- The Wastewander camp, where 1707's pouches drop (its objective point, 58.6, 36.7)
-  local CAMP = { 0.586, 0.367 }
-
-  local function kinds(steps, id)
-    local out = {}
-    for _, step in ipairs(steps) do
-      for _, a in ipairs(step.actions) do
-        if a[1] == id then out[#out + 1] = a[2] end
-      end
-    end
-    return table.concat(out, ",")
+  -- 379 and 1707 as A and B for collectsFirst
+  local function named(s)
+    return (s:gsub(tostring(BOUNTY), "B"):gsub(tostring(SLAKE), "A"))
   end
 
-  it("7 pouches: one turn-in at Gadgetzan, 3 more pouches for the other first", function()
+  local CAMP = { 0.586, 0.367 }
+
+  it("7 pouches: both objectives open at 7/10 (2 quests), neither complete", function()
     local s = state(7)
-    local steps = ns.Route.forZone(db, s, TANARIS, ns.Candidates.build(db, s), { improve = true })
-    assert.equal("turnin", kinds(steps, SLAKE))
-    assert.equal("objective,turnin", kinds(steps, BOUNTY))
-    assert.same({ have = 2, need = 5, finished = false }, s.log[BOUNTY].objectives[1])
+    for _, id in ipairs({ SLAKE, BOUNTY }) do
+      assert.is_false(s.log[id].complete, id)
+      assert.same({ have = 7, need = 10, finished = false }, s.log[id].objectives[1], id)
+      assert.same({ itemID = WATER, index = 1, have = 7, need = 10, quests = 2 }, ns.Adapter.sharedOf(s, id, 1))
+    end
   end)
 
-  it("10 pouches: both turn in", function()
-    local s = state(10)
-    local steps = ns.Route.forZone(db, s, TANARIS, ns.Candidates.build(db, s), { improve = true })
-    assert.equal("turnin", kinds(steps, SLAKE))
-    assert.equal("turnin", kinds(steps, BOUNTY))
-    assert.equal("379:turnin 1707:turnin", seq(route(state(10, CAMP), { improve = true })))
+  it("7 pouches, at Gadgetzan or at the camp: the route collects before either turn-in", function()
+    for _, at in ipairs({ false, CAMP }) do
+      local s = state(7, at or nil)
+      for _, opts in ipairs({ { improve = false }, {} }) do
+        local order = named(seq(route(s, opts)))
+        assert.is_true(collectsFirst(order), order)
+      end
+    end
   end)
 
-  -- 1.1.0 final re-review: from the camp both routes went 1707:objective, 379:turnin, 1707:turnin;
-  -- with 7 pouches the server counts both 5/5, so no pouch drops until 379 is handed in
-  it("7 pouches at the Wastewander camp: 379's turn-in before 1707's pouches", function()
+  it("7 pouches at the camp: the optimizer in slices (in game) makes the same route as at once", function()
     local s = state(7, CAMP)
-    assert.same({ SLAKE }, s.log[BOUNTY].shared[1].after)
-    assert.equal("379:turnin 1707:objective 1707:turnin", seq(route(s, { improve = false })))
     local optimized = route(s, {})
-    assert.equal("379:turnin 1707:objective 1707:turnin", seq(optimized))
-    -- the optimizer in slices (in game) keeps the order too: the same route as at once
     local _, job = route(s, { sliced = true })
     while not job.run() do end
     assert.equal(signature(optimized), signature(job.result))
   end)
 
-  -- at 44, where 379 (level 46) is no longer orange: both are collected for
-  it("3 pouches at the camp: both quests short, the pouches drop for both, no wait", function()
-    local s = state(3, CAMP, 44)
-    assert.is_nil(s.log[SLAKE].shared[1].after)
-    assert.is_nil(s.log[BOUNTY].shared[1].after)
-    for _, improve in ipairs({ false, true }) do
-      local steps = route(s, { improve = improve })
-      assert.equal("objective,turnin", kinds(steps, SLAKE))
-      assert.equal("objective,turnin", kinds(steps, BOUNTY))
+  it("10 pouches: both turn in, one after the other", function()
+    for _, at in ipairs({ false, CAMP }) do
+      local s = state(10, at or nil)
+      assert.is_true(s.log[SLAKE].complete)
+      assert.is_true(s.log[BOUNTY].complete)
+      local order = seq(route(s, { improve = true }))
+      assert.is_truthy(order == "379:turnin 1707:turnin" or order == "1707:turnin 379:turnin", order)
     end
+  end)
+
+  it("3 pouches at the camp: the route collects", function()
+    local s = state(3, CAMP)
+    for _, opts in ipairs({ { improve = false }, {} }) do
+      local order = named(seq(route(s, opts)))
+      assert.is_true(collectsFirst(order), order)
+    end
+  end)
+
+  it("one quest only: as the client has it", function()
+    local s = state(7, CAMP, { [BOUNTY] = { complete = true } })
+    assert.same({ complete = true }, s.log[BOUNTY])
+    assert.is_nil(ns.Adapter.sharedOf(s, BOUNTY, 1))
+    local order = seq(route(s, {}))
+    assert.is_truthy(order:find("1707:turnin", 1, true), order)
+    assert.is_nil(order:find("1707:objective", 1, true), order)
+  end)
+
+  it("an unreadable count: both turn in, as the client has them", function()
+    local s = state(nil)
+    assert.same({ complete = true }, s.log[SLAKE])
+    assert.same({ complete = true }, s.log[BOUNTY])
   end)
 end)

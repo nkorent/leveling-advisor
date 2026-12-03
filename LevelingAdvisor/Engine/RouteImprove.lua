@@ -4,8 +4,7 @@ local _, ns = ...
 -- It minimizes the time to clear the zone in the cost model below (the one tools/route-eval.lua
 -- replays): travel at run speed plus a fixed time per action. Every order it makes keeps the
 -- quest rules: a pickup before the quest's objectives, those before its turn-in, a chain
--- follow-up's pickup after its prerequisite's turn-in, a shared item's objective after the
--- turn-ins it waits for (Route's waits). Step 1 stays by default: a re-plan's kept
+-- follow-up's pickup after its prerequisite's turn-in. Step 1 stays by default: a re-plan's kept
 -- step, the one the player is doing (0.6.1 Task 13, 0.9.0 Task 2f); opts.fixed fixes more leading
 -- steps, and opts.fixed = 0 frees step 1 too (a route with no kept step: its first step is chosen
 -- for time like the rest, the leg from the start counted).
@@ -210,19 +209,12 @@ RouteImprove.tick, RouteImprove.startSlice, RouteImprove.endSlice = tick, startS
 
 -- Whether quest q's actions keep the quest order in s's order: the pickup before its objectives
 -- and its turn-in, every `all` prerequisite's turn-in before the pickup and one of the `any` ones,
--- the objectives before the turn-in, each objective after the turn-ins it waits for.
+-- the objectives before the turn-in.
 local function questOk(s, q)
   local an, posOf = s.actNode, s.posOf
   local pa, ta = q.pickAct, q.turnAct
   local pu, tu = pa and posOf[an[pa.i]], ta and posOf[an[ta.i]]
   local objs = q.objActs
-  for x = 1, #objs do
-    local o = objs[x]
-    local after = o.after
-    for y = 1, #after do
-      if posOf[an[after[y].turnAct.i]] > posOf[an[o.i]] then return false end
-    end
-  end
   if pu then
     if tu and pu > tu then return false end
     for x = 1, #objs do
@@ -251,9 +243,9 @@ end
 
 -- Works out s's order pairs for its n steps (their actions placed: actNode) and puts its order
 -- back to the steps' own, the queue empty. The strict order between steps: a pickup comes before
--- its objectives and its turn-in, an objective before the turn-in, every `all` prerequisite's
--- turn-in before the pickup, and every turn-in an objective waits for before it. `any`
--- prerequisites are no pair (one of several will do); rangeOk checks them.
+-- its objectives and its turn-in, an objective before the turn-in, and every `all` prerequisite's
+-- turn-in before the pickup. `any` prerequisites are no pair (one of several will do); rangeOk
+-- checks them.
 local function derive(s)
   local an, n, quests = s.actNode, s.n, s.m.quests
   local pu, pv, k = s.pu, s.pv, 0
@@ -278,13 +270,6 @@ local function derive(s)
       for y = 1, #objs do
         local o = an[objs[y].i]
         if o ~= ut then k = k + 1; pu[k], pv[k] = o, ut end
-      end
-    end
-    for y = 1, #objs do
-      local o, after = an[objs[y].i], objs[y].after
-      for z = 1, #after do
-        local t = an[after[z].turnAct.i]
-        if t ~= o then k = k + 1; pu[k], pv[k] = t, o end
       end
     end
   end
@@ -328,9 +313,9 @@ local function write(s, lo, hi, buf)
 end
 
 -- Checks every constraint that a change inside positions lo..hi can affect.
--- Quests that only depend on a moved turn-in need no recheck: their pickup (or
--- waiting objective) lies outside the range, and a rewrite keeps each moved
--- step inside it, so the order relative to anything outside is unchanged.
+-- Quests that only depend on a moved turn-in need no recheck: their pickup
+-- lies outside the range, and a rewrite keeps each moved step inside it, so
+-- the order relative to anything outside is unchanged.
 local function rangeOk(s, lo, hi)
   local stamp, seen = s.stamp + 1, s.seen
   s.stamp = stamp
@@ -654,10 +639,9 @@ end
 -- The actions: the route as a sequence of hub visits ---------------------------------------------
 -- One record per action of the route (its tuple, quest, kind, hub and index); the hubs are the
 -- steps' points (Route makes every step of one hub at the hub's point). A quest's pickup waits for
--- its prerequisites' turn-ins (only those the route makes), its objectives for its pickup and the
--- turn-ins they wait for (waitsOpt, Route's waits: an objective's `after`, the quest records of
--- those the route makes), its turn-in for both. stepActs: each input step's action records.
-local function actionModel(db, steps, depsOpt, waitsOpt, xpOf)
+-- its prerequisites' turn-ins (only those the route makes), its objectives for its pickup, its
+-- turn-in for both. stepActs: each input step's action records.
+local function actionModel(db, steps, depsOpt, xpOf)
   local hubOf, hubs, quests, slot, acts, stepHub, stepActs = {}, {}, {}, {}, {}, {}, {}
   for i, st in ipairs(steps) do
     -- the hub at the step's very point: hubOf[mapID][x][y]
@@ -686,7 +670,7 @@ local function actionModel(db, steps, depsOpt, waitsOpt, xpOf)
       end
       local q = quests[qi]
       local k = kind == "pickup" and 1 or kind == "turnin" and 3 or 2
-      local act = { tuple = a, q = q, k = k, hub = h, i = #acts + 1, done = false, after = NO_LIST }
+      local act = { tuple = a, q = q, k = k, hub = h, i = #acts + 1, done = false }
       if k == 1 then q.pickAct = act
       elseif k == 3 then q.turnAct = act
       else
@@ -699,22 +683,8 @@ local function actionModel(db, steps, depsOpt, waitsOpt, xpOf)
       list[#list + 1] = act
     end
   end
-  -- a pickup's prerequisites the route turns in, and the turn-ins an objective waits for (a quest
-  -- without keeps the shared empty lists)
+  -- a pickup's prerequisites the route turns in (a quest without keeps the shared empty lists)
   for _, q in ipairs(quests) do
-    for _, w in ipairs(waitsOpt and waitsOpt[q.id] or NO_LIST) do
-      for _, o in ipairs(q.objActs) do
-        if o.tuple[3] == w.index then
-          for _, p in ipairs(w.after) do
-            local pq = slot[p] and quests[slot[p]]
-            if pq and pq.turnAct then
-              if o.after == NO_LIST then o.after = {} end
-              o.after[#o.after + 1] = pq
-            end
-          end
-        end
-      end
-    end
     if q.pickAct then
       local d = depsOf(db, depsOpt, q.id)
       for _, p in ipairs(d.all or NO_LIST) do
@@ -752,12 +722,7 @@ local function ready(act)
     end
     return true
   elseif k == 2 then
-    if not q.picked then return false end
-    local after = act.after
-    for x = 1, #after do
-      if not after[x].turned then return false end
-    end
-    return true
+    return q.picked
   end
   return q.picked and q.left == 0
 end
@@ -1123,18 +1088,17 @@ local function hubDistance(db, hubs, opts, start)
   end, startHub
 end
 
--- A job over steps from start. opts: clock (milliseconds), deps and waits (Route's dependency data:
--- the chain deps and the waits of objectives, by quest), xpOf (questID -> the XP of its turn-in,
--- for the steps' xp), fixed (the leading steps that keep their order: 1 when nil; 0 frees step 1
--- too, job.free, the leg from start counted, none without one), sliceMoves / sliceMs (a sliced job:
--- job:run() does one slice), speed / actionS (the cost model's). job:run() returns true once the
--- search is done (a sliced job whose search throws is done with its input, and job.run throws that
--- error once); then job.result holds the steps and job.stats the stats: passes (local optima
--- reached), moves, orOptMoves, dropped (visits), kicks, evaluated (the budget's count), tried
--- (moves looked at, without the replays), slices, largestSlice (the most moves one slice counted),
--- longestSliceMs and usedMs (with a clock), states (the search states it made: they are reused,
--- never rebuilt), nearFirst (step 1 free: true when the route starts beside the start rather than
--- in the free order, nearFirst).
+-- A job over steps from start. opts: clock (milliseconds), deps (Route's dependency data),
+-- xpOf (questID -> the XP of its turn-in, for the steps' xp), fixed (the leading steps that keep
+-- their order: 1 when nil; 0 frees step 1 too, job.free, the leg from start counted, none without
+-- one), sliceMoves / sliceMs (a sliced job: job:run() does one slice), speed / actionS (the cost
+-- model's). job:run() returns true once the search is done (a sliced job whose search throws is
+-- done with its input, and job.run throws that error once); then job.result holds the steps and
+-- job.stats the stats: passes (local optima reached), moves, orOptMoves, dropped (visits), kicks,
+-- evaluated (the budget's count), tried (moves looked at, without the replays), slices,
+-- largestSlice (the most moves one slice counted), longestSliceMs and usedMs (with a clock), states (the search states it made: they are reused, never rebuilt),
+-- nearFirst (step 1 free: true when the route starts beside the start rather than in the free
+-- order, nearFirst).
 function RouteImprove.job(db, steps, start, opts, sliced)
   opts = opts or {}
   local T = ns.Tuning
@@ -1153,7 +1117,7 @@ function RouteImprove.job(db, steps, start, opts, sliced)
     job.run = function() return true end
     return job
   end
-  local m = actionModel(db, steps, opts.deps, opts.waits, opts.xpOf)
+  local m = actionModel(db, steps, opts.deps, opts.xpOf)
   local budget = newBudget(opts, sliced)
   -- the start is a hub of the search only while step 1 may move
   local HD, startHub = hubDistance(db, m.hubs, opts, job.free and start or nil)

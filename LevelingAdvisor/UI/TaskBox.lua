@@ -109,13 +109,13 @@ local function liveCount(o, live, objs)
 end
 
 -- An item the quests of the log share (1.1.0 Task 8: Adapter.sharedOf in the player state): whether
--- the quest's share of it is all there, and its name with the bags' count against what all of them
--- need ("Water Pouch 7/10 (2 quests)", QuestInfo.sharedName), in place of the client's count for
--- this quest alone. nil for any other objective.
+-- the bags hold what all of them need, and its name with the bags' count against that need ("Water
+-- Pouch 7/10 (2 quests)", QuestInfo.sharedName), in place of the client's count for this quest
+-- alone. nil for any other objective.
 local function sharedCount(state, questID, o, name)
   local s = ns.Adapter.sharedOf(state, questID, o.index)
   if not s then return nil end
-  return s.share >= s.own, ns.UI.QuestInfo.sharedName(name, s)
+  return s.have >= s.need, ns.UI.QuestInfo.sharedName(name, s)
 end
 
 -- The line names its quest and objective (questID, objectiveIndex): a click on it in the section

@@ -290,7 +290,7 @@ describe("a tooltip on every button", function()
     assert.same({}, env.errors)
   end)
 
-  it("the Options page: its checkboxes, marker icons and sliders", function()
+  it("the Options page: its checkboxes, marker icons, sliders and the tour button", function()
     local registered = {}
     local _, env, fake = ui.load({ state = "S18", globals = { Settings = {
       RegisterCanvasLayoutCategory = function(frame)
@@ -303,7 +303,9 @@ describe("a tooltip on every button", function()
     local checked = assertSwept(fake, { panel })
     local kinds = {}
     for w in pairs(checked) do kinds[w.kind] = (kinds[w.kind] or 0) + 1 end
-    assert.same({ CheckButton = 11, Button = 8, Slider = 5 }, kinds)
+    -- the buttons: the 8 marker icons and Show the tour (1.2.0)
+    assert.same({ CheckButton = 11, Button = 9, Slider = 5 }, kinds)
+    assert.is_truthy(control(checked, "Show the tour"))
     assert.same({}, env.errors)
   end)
 
@@ -361,7 +363,7 @@ end)
 describe("a tooltip on every menu item", function()
   -- Menu items named by a formatted key: their title is their label, filled in ("Abandon The
   -- Tower of Althalaxx"); the key is what must be translated. So is a formatted line of a text
-  -- (a greyed-out "Best route from here" names the entry to click first, 1.0.0).
+  -- (a greyed-out "Recalculate route" names the entry to click first, 1.0.0).
   local FORMATTED = { "Abandon %s", "Works while the guide runs. Click %s first." }
   local function keyOf(title)
     for _, key in ipairs(FORMATTED) do
@@ -430,7 +432,7 @@ describe("a tooltip on every menu item", function()
     all() -- off
     for _, l in ipairs({ "Show on Map", "Link to Chat", "Ignore This Quest", "Stop Ignoring This Quest", "Cancel",
         "Guide: On", "Guide: Paused", "Guide: Off", "Turn in finished quests", "Resume leveling guide",
-        "Best route from here", "Settings",
+        "Recalculate route", "Settings",
         "Pause guide", "Open the book", "Reset position", "Hide this section", "Hide the compass",
         "Skip this step", "Skip this turn-in", "Abandon The Tower of Althalaxx" }) do
       assert(labels[l], "menu item not seen: " .. l)

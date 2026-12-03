@@ -311,6 +311,19 @@ local function addSliders(frame, top)
   return list, top - y
 end
 
+local TOUR_ROW_H = 30 -- the "Show the tour" button's row
+
+-- "Show the tour" (1.2.0) at y = top, under the sliders: the welcome window again, then the tour
+-- (UI/Tour.lua, loaded by now: the panel is built at login). Returns the button.
+local function addTourButton(frame, top)
+  local T = ns.Tour
+  local b = ns.UI.Style.button(frame, T.LABEL, 160)
+  b:SetPoint("TOPLEFT", frame, "TOPLEFT", 16, top)
+  b:SetScript("OnClick", function() T.start(0) end)
+  tooltip(b, T.LABEL, T.TIP)
+  return b
+end
+
 local ABOUT_INSET = 16 -- the about line's gap to the panel's left and right edges
 
 local SCROLL_BAR_W = 28 -- room kept at the panel's right for the scroll bar
@@ -350,6 +363,7 @@ local function buildPanel()
   local sliders, sliderH = ns.Util.safe(addSliders, frame, top - 4)
   sliders, sliderH = sliders or {}, sliderH or 0
   if sliderH > 0 then top = top - 4 - sliderH end
+  if type(ns.Tour) == "table" and ns.Util.safe(addTourButton, frame, top - 4) then top = top - 4 - TOUR_ROW_H end
   -- Below the last control, as wide as the child less 16 px on each side: the long
   -- line wraps at the panel's edge. Both top corners at the same y, so the line's height
   -- is its text's.

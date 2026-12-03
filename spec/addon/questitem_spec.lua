@@ -183,15 +183,15 @@ describe("the quest item button", function()
     assert.is_true(button(fake):IsShown())
   end)
 
-  it("a quest the client flags complete but that is short of a shared item keeps its item button", function()
+  it("a quest the client flags complete but that still collects a shared item keeps its item button", function()
     local ns, env, fake = load()
     local POUCH = 5100
     fake.itemCounts[POUCH] = 7
     setLog(env, fake, { { id = 966, item = BOWL, complete = true } })
     ns.Advisor.last = { state = { log = { [966] = { complete = false,
-      shared = { { index = 1, itemID = POUCH, have = 7, before = 5, own = 5 } } } } } }
+      shared = { { index = 1, itemID = POUCH, have = 7, need = 10, quests = 2 } } } } } }
     step(ns, fake, { { 966, "turnin" } })
-    assert.is_true(button(fake):IsShown()) -- 7 of 10: its 5 are not all there
+    assert.is_true(button(fake):IsShown()) -- 7 of 10: the quests sharing it are not covered
     fake.itemCounts[POUCH] = 10 -- the bags cover both quests now: complete, so the item goes
     ns.UI.Section.refresh()
     fake.flush()

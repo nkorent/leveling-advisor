@@ -1,6 +1,6 @@
 local addonName, ns = ...
 
-ns.VERSION = "1.1.1"
+ns.VERSION = "1.2.0"
 
 ---------------------------------------------------------------------------
 -- Events: one shared frame, several pcall-protected handlers per event.

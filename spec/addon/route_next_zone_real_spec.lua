@@ -147,28 +147,40 @@ end
     assert.same({}, env.errors)
   end)
 
-  it("leaving the way in Tanaris ends the trip: Tanaris becomes the route, once", function()
+  -- 1.2.0 (the owner's rule: the route's zone never changes on its own): leaving the way in
+  -- Tanaris, entered on the way (the boat landed there), keeps the trip, its legs made again from
+  -- there; no prompt asks. Recalculate route makes Tanaris the route, from where the player stands.
+  it("leaving the way in Tanaris keeps the trip; Recalculate route makes Tanaris the route", function()
     load()
     at(RIVERGLADES, LAST_STEP[1], LAST_STEP[2])
     at(TANARIS, 68.6, 23.0)
-    local tanaris = routesOf(TANARIS)
-    -- questing in Tanaris's south, far off the way to Ratchet: 2 results, the trip ends
+    local legs = ui.spy(ns.Journey, "legs")
+    -- questing in Tanaris's south, far off the way to Ratchet: 2 results, the legs from there
     at(TANARIS, 50, 70)
-    assert.equal(STV, ns.UI.Model.topZone(A.last.rec).mapID)
     at(TANARIS, 51, 70)
-    assert.equal(STV, A.last.state.travelTo)
-    -- the next result ranks as usual: Tanaris, the player's zone, first
-    local t = at(TANARIS, 51, 71)
-    assert.is_nil(A.last.state.travelTo)
-    assert.equal(TANARIS, ns.UI.Model.topZone(A.last.rec).mapID)
-    assert.equal(TANARIS, A.routePlan().mapID)
+    assert.equal(1, legs.n)
+    for _, y in ipairs({ 71, 72 }) do
+      local t = at(TANARIS, 51, y)
+      assert.equal(STV, A.last.state.travelTo)
+      assert.equal(STV, ns.UI.Model.topZone(A.last.rec).mapID)
+      assert.same({ STV, "Take the boat to Stranglethorn Vale" }, { A.routePlan().mapID, t.label })
+    end
+    assert.is_true(A.last.rec.here.quests >= ns.Tuning.HERE_MIN_QUESTS)
+    assert.is_nil(ns.Plan.question())
+    -- Recalculate route: Tanaris, the player's zone with its quests, planned from here
+    local tanaris = routesOf(TANARIS)
+    Guide.bestRoute()
+    local plan = A.routePlan()
+    assert.equal(TANARIS, plan.mapID)
+    assert.same({ TANARIS, 51, 72 }, { plan.origin.mapID, plan.origin.x, plan.origin.y })
+    local t = Guide.target()
     assert.same({ TANARIS, "pickup" }, { t.mapID, t.kind })
-    assert.equal(1, tanaris())
+    local made = tanaris()
     at(TANARIS, 52, 71)
     at(TANARIS, 52, 72)
     assert.equal(TANARIS, A.routePlan().mapID)
     assert.is_nil(A.last.state.travelTo)
-    assert.equal(1, tanaris())
+    assert.equal(made, tanaris())
     assert.same({}, env.errors)
   end)
 

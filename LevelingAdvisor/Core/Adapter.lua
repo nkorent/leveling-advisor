@@ -141,9 +141,10 @@ end
 ---------------------------------------------------------------------------
 -- Items quests share (1.1.0 Task 8, the owner's report of 2026-12-03: two quests needing 5 Water
 -- Pouches each both showed complete with 7 in the bags, and the guide sent the player to hand in
--- both). The client counts the bags for each quest on its own: the first turn-in leaves 2. One pass
--- over the snapshot's log hands the bags' count out to the quests that share an item, and the route,
--- the Turn-in route and every view read the log it leaves.
+-- both). The client counts the bags for each quest on its own. 1.2.0 (the owner: the item keeps
+-- dropping while every quest shows 5/5): the quests that share an item are complete only together,
+-- so the player collects for all of them, then hands them all in. One pass over the snapshot's log
+-- does it, and the route, the Turn-in route and every view read the log it leaves.
 ---------------------------------------------------------------------------
 local EMPTY = {}
 
@@ -152,14 +153,6 @@ local EMPTY = {}
 function Adapter.itemCount(itemID)
   local fn = type(C_Item) == "table" and C_Item.GetItemCount or GetItemCount
   return ns.Util.readableNumber(call(fn, itemID))
-end
-
--- fn() -> the plan's order (Plan.shareOrder), or nil: who a shared item goes to first. Core/Plan.lua
--- gives it, so the snapshot reads no plan itself.
-local shareOrder
-
-function Adapter.useShareOrder(fn)
-  shareOrder = fn
 end
 
 -- Quest q's objective of item itemID in the data (kind 3), or nil.
@@ -202,27 +195,11 @@ local function itemUsers(log, questDB)
   return users
 end
 
--- Who an item goes to first: the quests the plan hands in without collecting more of it, then those
--- it collects it for, each in the order it hands them in (order: Plan.shareOrder); the quests it does
--- not hold after them. -> group, place.
-local function rank(u, order)
-  local o = type(order) == "table" and order[u.questID] or nil
-  if type(o) ~= "table" then return 3, 0 end
-  local c = type(o.collects) == "table" and o.collects or EMPTY
-  local collects = c[0] or (u.index ~= nil and c[u.index])
-  return collects and 2 or 1, tonumber(o.at) or math.huge
-end
-
-local function first(a, b)
-  if a.group ~= b.group then return a.group < b.group end
-  if a.at ~= b.at then return a.at < b.at end
-  return a.questID < b.questID
-end
-
--- Quest entry is short of a shared item (u, with `share` of it): not complete, that item's objective
--- open with its share. One the client shows complete has every other objective done: those the
--- client's list gave no progress for count as finished.
-local function short(entry, q, u, share)
+-- Quest entry still collects a shared item (u; the bags hold `have` of the `need` of all the quests
+-- that share it): not complete, that item's objective open with the shared progress. One the client
+-- shows complete has every other objective done: those the client's list gave no progress for count
+-- as finished.
+local function collecting(entry, q, u, have, need)
   if entry.complete then
     entry.objectives = entry.objectives or {}
     for _, o in ipairs(type(q) == "table" and type(q.objectives) == "table" and q.objectives or EMPTY) do
@@ -234,40 +211,26 @@ local function short(entry, q, u, share)
   end
   if u.index ~= nil then
     entry.objectives = entry.objectives or {}
-    entry.objectives[u.index] = { have = share, need = u.need, finished = false }
+    entry.objectives[u.index] = { have = have, need = need, finished = false }
   end
 end
 
 -- The pass: for each item two or more quests of `log` need (each need known, the bags' count
--- readable: count(itemID), else the item is left as the client has it), the count is handed out in
--- turn (rank; by quest ID on a tie). A quest not fully served is short: not complete, its item
--- objective open with its share. Each quest that shares an item gets `shared`, one entry per item:
--- { itemID, index (its objective), have (the bags' count), need (all the quests' need), quests (how
--- many), own (its need), before (the need of the quests ahead of it), share, after }. after: on a
--- short quest whose own need the bags hold (the server counts it complete, so a quest-only item no
--- longer drops for it), the quests served ahead of it, whose turn-ins its item objective waits for
--- (Route: an objective after those turn-ins); nil otherwise. A changed entry is a
--- copy (the client's stay as they were). questDB: the quest DB; order: Plan.shareOrder's, or the
--- function that gives it (called once, and only when an item is shared), or nil. Returns log.
-function Adapter.shareItems(log, questDB, count, order)
+-- readable: count(itemID), else the item is left as the client has it), while the bags hold fewer
+-- than all those quests need together, none of them is complete (collecting). Each quest that shares
+-- an item gets `shared`, one entry per item: { itemID, index (its objective), have (the bags'
+-- count), need (all the quests' need), quests (how many) }. A changed entry is a copy (the client's
+-- stay as they were). questDB: the quest DB. Returns log.
+function Adapter.shareItems(log, questDB, count)
   local users = type(log) == "table" and type(count) == "function" and itemUsers(log, questDB) or nil
   local copied
   for itemID, list in pairs(users or EMPTY) do
-    local known = #list >= 2
-    for i = 1, #list do known = known and list[i].need ~= nil end
-    local have = known and ns.Util.readableNumber(call(count, itemID)) or nil
+    local need = #list >= 2 and 0 or nil
+    for i = 1, #list do need = need and list[i].need and need + list[i].need end
+    local have = need and ns.Util.readableNumber(call(count, itemID)) or nil
     if have then
-      if type(order) == "function" then order = call(order) end
       copied = copied or {}
-      local total = 0
       for _, u in ipairs(list) do
-        u.group, u.at = rank(u, order)
-        total = total + u.need
-      end
-      table.sort(list, first)
-      local ahead, served = 0, nil
-      for _, u in ipairs(list) do
-        local share = math.max(0, math.min(u.need, have - ahead))
         local entry = copied[u.questID]
         if not entry then
           entry = copySet(log[u.questID])
@@ -275,17 +238,9 @@ function Adapter.shareItems(log, questDB, count, order)
           entry.shared = {}
           copied[u.questID], log[u.questID] = entry, entry
         end
-        -- the quests after a short one are all short: `served` no longer grows once it is shared
-        local after = share < u.need and have >= u.need and served or nil
-        entry.shared[#entry.shared + 1] = { itemID = itemID, index = u.index, have = have, need = total,
-          quests = #list, own = u.need, before = ahead, share = share, after = after }
-        if share < u.need then
-          short(entry, ns.Util.method(questDB, "quest", u.questID), u, share)
-        else
-          served = served or {}
-          served[#served + 1] = u.questID
-        end
-        ahead = ahead + u.need
+        entry.shared[#entry.shared + 1] = { itemID = itemID, index = u.index, have = have, need = need,
+          quests = #list }
+        if have < need then collecting(entry, ns.Util.method(questDB, "quest", u.questID), u, have, need) end
       end
     end
   end
@@ -310,14 +265,14 @@ function Adapter.sharedOf(state, questID, index)
   return nil
 end
 
--- Whether the bags hold a quest's share of a shared item now (s: Adapter.sharedOf's): the count now
--- (Adapter.itemCount; the snapshot's when it is unreadable) covers its need and the need of the
--- quests ahead of it. The live log moves before the next snapshot.
+-- Whether the bags hold all that the quests sharing an item need now (s: Adapter.sharedOf's): the
+-- count now (Adapter.itemCount; the snapshot's when it is unreadable) covers their need. The live
+-- log moves before the next snapshot.
 function Adapter.coveredNow(s)
-  return (Adapter.itemCount(s.itemID) or s.have) >= s.before + s.own
+  return (Adapter.itemCount(s.itemID) or s.have) >= s.need
 end
 
--- Whether quest questID of `state`'s log is short of an item it shares now (coveredNow).
+-- Whether quest questID of `state`'s log still collects an item it shares now (coveredNow).
 function Adapter.shortNow(state, questID)
   for _, s in ipairs(sharedList(state, questID) or EMPTY) do
     if not Adapter.coveredNow(s) then return true end
@@ -410,7 +365,7 @@ function Adapter.snapshot(api, saved, chardb, questDB)
     y = y,
     greyAtOrBelow = api.greyAtOrBelow(),
     completed = completed,
-    log = Adapter.shareItems(logOf(api, questDB), questDB, api.itemCount, shareOrder),
+    log = Adapter.shareItems(logOf(api, questDB), questDB, api.itemCount),
     ignored = copySet(chardb and chardb.ignored),
     recordedXP = saved and saved.recorder and saved.recorder.xp,
     settings = ns.Settings.forEngine(),

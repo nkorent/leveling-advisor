@@ -238,6 +238,12 @@ local function compassCmd(arg)
   resetCmd(arg, "Compass", "/advisor compass reset", COMPASS_RESET)
 end
 
+-- /advisor tour (1.2.0): the welcome window again, then the tour (UI/Tour.lua, a file new in 1.2.0).
+local function tourCmd()
+  local T = ns.Tour
+  if type(T) == "table" then T.start(0) else say(L["The tour is not available."]) end
+end
+
 -- The commands stay English; what they do is translated.
 local function help()
   say(L["Commands:"])
@@ -247,6 +253,7 @@ local function help()
     { "/advisor ignore <questID>", L["hide a quest"] },
     { "/advisor unignore <questID|all>", L["show it again"] },
     { "/advisor settings", L["open settings"] },
+    { "/advisor tour", L["show the tour"] },
     { "/advisor export", L["export recorder data"] },
     { "/advisor about", L["version and data sources"] },
     { "/advisor map <questID>", L["show a quest on the map"] },
@@ -273,6 +280,7 @@ function Slash.handle(msg)
   elseif name == "ignore" then ignore(arg)
   elseif name == "unignore" then unignore(arg)
   elseif name == "settings" then ns.Settings.open()
+  elseif name == "tour" then tourCmd()
   elseif name == "export" then
     if ns.Export and ns.Export.run then ns.Export.run() else say(L["Export is not available yet."]) end
   elseif name == "about" then say(ns.Settings.aboutLine())

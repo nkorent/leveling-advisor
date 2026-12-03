@@ -17,7 +17,7 @@ local NONE_LINE = "|cffffd100Leveling Advisor:|r " .. NONE
 local TURN_IN_TIP = "Plans the shortest route to hand in your finished quests. The waypoint leads you from stop to stop."
 local CONTINUE_TIP = "The turn-in route goes on from where you are: the waypoint points at its next stop again."
 local RUNNING_TIP = "The turn-in route is running. Click Resume leveling guide to go back to your leveling quests."
-local TAIL = { "Open the book", "Reset position", "Hide this section" }
+local TAIL = { "Show the tour", "Open the book", "Reset position", "Hide this section" } -- after the modes (1.2.0: the tour)
 
 -- The four quests of the journey scenario still in the log, none complete any more (an item
 -- destroyed, a timer run out): no QUEST_REMOVED, so a running route keeps its steps.
@@ -121,24 +121,24 @@ describe("nothing to turn in", function()
     it("Turn in finished quests in the minimap button's menu and the section's menu", function()
       load({ state = withDone({}) })
       minimap()
-      assert.same({ "Guide: On", TURN_IN, "Best route from here", "Settings" }, ui.labels(fake))
+      assert.same({ "Guide: On", TURN_IN, "Recalculate route", "Show the tour", "Settings" }, ui.labels(fake))
       local item = ui.button(fake, TURN_IN)
       assert.is_false(item.enabled)
       assert.same({ title = TURN_IN, text = NONE }, item.tooltip)
       section()
-      assert.same(with("Pause guide", TURN_IN, "Best route from here"), ui.labels(fake))
+      assert.same(with("Pause guide", TURN_IN, "Recalculate route"), ui.labels(fake))
       item = ui.button(fake, TURN_IN)
       assert.is_false(item.enabled)
       assert.same({ title = TURN_IN, text = NONE }, item.tooltip)
       -- paused or off: Resume leveling guide is there, enabled
       Guide.pause()
       minimap()
-      assert.same({ "Guide: Paused", TURN_IN, RESUME, "Best route from here", "Settings" }, ui.labels(fake))
+      assert.same({ "Guide: Paused", TURN_IN, RESUME, "Recalculate route", "Show the tour", "Settings" }, ui.labels(fake))
       assert.is_false(ui.button(fake, TURN_IN).enabled)
       assert.is_true(ui.button(fake, RESUME).enabled)
       Guide.setEnabled(false)
       section()
-      assert.same(with(TURN_IN, RESUME, "Best route from here"), ui.labels(fake))
+      assert.same(with(TURN_IN, RESUME, "Recalculate route"), ui.labels(fake))
       assert.is_false(ui.button(fake, TURN_IN).enabled)
       assert.is_true(ui.button(fake, RESUME).enabled)
       assert.same({}, env.errors)
@@ -168,7 +168,7 @@ describe("nothing to turn in", function()
       assert.is_true(btn(RESUME):IsShown())
       assert.is_true(btn(RESUME):IsEnabled())
       minimap()
-      assert.same({ "Guide: Paused", CONTINUE, RESUME, "Settings" }, ui.labels(fake))
+      assert.same({ "Guide: Paused", CONTINUE, RESUME, "Show the tour", "Settings" }, ui.labels(fake))
       assert.is_false(ui.button(fake, CONTINUE).enabled)
       assert.same({ title = CONTINUE, text = NONE }, ui.button(fake, CONTINUE).tooltip)
       assert.is_true(ui.button(fake, RESUME).enabled)

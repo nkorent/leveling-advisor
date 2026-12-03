@@ -34,8 +34,10 @@ Leveling Advisor reads your character's level, race, class, zone and quest log, 
 ### A route through the zone
 Pick a zone and you get a step-by-step route: where to pick up, what to do, and where to turn in. Each step shows the quests and the XP it is worth.
 - **Planned for the shortest clear time:** the whole zone is ordered at once. An area's objectives are batched into one visit and a chain's returns are done together. On real states it cuts the clear time by about 6% and raises XP per hour by about 7% against one stop at a time.
-- **It follows the plan:** the guide goes through the steps in order, and your progress never reshuffles the list. It plans again only when you go to another zone, take or abandon a quest, a step becomes impossible, or a level-up changes the quests. Walking about the zone keeps your route, and **"Best route from here"** (the minimap button's and the section's right-click menus) plans the most rewarding route from where you stand. The quest you are doing always stays first.
+- **It follows the plan:** the guide goes through the steps in order, and your progress never reshuffles the list. It plans again only when you go to another zone, take or abandon a quest, a step becomes impossible, or a level-up changes the quests. Walking about the zone keeps your route, and **"Recalculate route"** (the minimap button's and the section's right-click menus) plans the best route again from where you stand. The quest you are doing always stays first.
 - **It continues into the next zone,** after the quests already in your log are finished, with real travel: boat, zeppelin, tram, portal, the flights you know and your Hearthstone.
+- **It asks before it changes zone:** the route keeps its zone until you say otherwise. Stop in another zone off the way with quests for you and a small window asks "You're in Feralas now. Plan your route here?" ([Plan here] or [Keep my route]); after a level-up that gives the zone you are leaving enough quests again, it asks "Tanaris has 3 quests for your level now. Stay here?". Never in combat, while you are dead, in flight, on the boat or zeppelin your route takes, in an instance or during the Turn-in route.
+- **Quests that need the same item** are collected together and handed in together, and the step says "Keep them: 2 quests need 10." so you don't sell them.
 - **Pickups read as pickups:** "Pick up *quest* from *NPC*" ("Pick up 4 quests from *NPC*" where space is short).
 
 ### Dungeons
@@ -50,6 +52,7 @@ The dungeon that fits your level, chosen by its level range and the dungeon ques
 
 ## How it helps you in the game
 
+- **A welcome window and a guided tour.** The first time you log in with the addon, an 8-step tour shows you the real interface, a gold ring round each part: the minimap button, the book, the section, the menus, the way on the map, the compass and the zone prompt. Start it again any time with "Show the tour" in the right-click menus, the settings, or `/advisor tour`.
 - **The book.** A two-page window with your zones and dungeon on the left and the quests on the right. Open it with `/advisor`, a key binding, the minimap button, or the Leveling Advisor bookmark on the Map & Quest Log. Drag the grip at its corner to make it bigger or smaller.
 - **The guide (automatic waypoint).** The game's waypoint arrow always points at your next step: the next quest giver, objective area or turn-in. It moves on by itself as you quest, even with the book closed: finish one objective and it points at the next. The book's "Your route" always starts where the guide points.
   - It steps aside when you track a quest yourself or place your own waypoint, and never overrides yours.
@@ -60,7 +63,7 @@ The dungeon that fits your level, chosen by its level range and the dungeon ques
   - Hover a line or the title to light it up, then click to open the world map at that place. A pulsing gold ring shows the spot and goes away when the map closes. An objective line opens its own place, and your waypoint stays as it is. A quest in your log opens in the Map & Quest Log too.
   - **The quest item button.** When your step's quest has an item to use, a button with that item sits left of the step. Click it to use the item; it shows the item's count and cooldown, and it keeps working in combat.
   - **"Collect … along the way."** Up to two lines under the step name things other quests in your log need that lie by your way there, such as "Collect Fungal Spores along the way 0/4". Only things picked up from the ground count, never creature drops. The counts are live, and a click shows the spot on the map.
-  - Fold it with its collapse button, and drag its header anywhere. Right-click the header for Pause guide, the two modes, Best route from here, Open the book, reset its position or hide it.
+  - Fold it with its collapse button, and drag its header anywhere. Right-click the header for Pause guide, the two modes, Recalculate route, Show the tour, Open the book, reset its position or hide it.
   - **Skip or abandon from the section.** Ctrl+Right-click a step (the block, a line or a "Next:" line) for "Skip this step" (the guide stops recommending its quests; undo with `/advisor unignore <id>` or the book's menu), "Abandon <quest>" (our own confirm; abandoning also skips it) and, on a Turn-in route stop, "Skip this turn-in". After an abandon the addon offers to destroy the quest's leftover items, one at a time: only items the quest gave you or quest items, never one a quest still in your log needs, never without your click, never in combat.
   - It finds its spot again after Edit Mode; `/advisor tracker reset` puts it back.
 - **The compass.** A small compass at the top of the screen, in the look of the game's own waypoint. It points at your next step from where you face, with the distance and what to do there ("Kill Young Panther", "Take the boat to Wetlands"). It shows as soon as the guide sets a waypoint and hides when you get there. Drag it anywhere; `/advisor compass reset` puts it back, and a setting hides it.
@@ -105,6 +108,7 @@ Finished quests scattered all over the world? Press **"Turn in finished quests"*
 | `/advisor map <questID>` | Show a quest on the world map |
 | `/advisor ignore <questID>` / `unignore` | Hide a quest on this character, or show it again |
 | `/advisor settings` | Open the settings |
+| `/advisor tour` | Show the welcome window and the guided tour again |
 | `/advisor help` | List every command |
 
 ## Settings

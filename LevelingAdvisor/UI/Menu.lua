@@ -168,9 +168,10 @@ end
 -- whenever the journey module is there (Journey.entry gives its label, state and tooltip; greyed
 -- out with "You have no quests to turn in." when there is nothing to hand in), and "Resume
 -- leveling guide" while a journey runs or the guide is paused or off (Guide.resumable). Then
--- "Best route from here" (1.0.0) unless a Turn-in route runs: greyed out while the guide is paused
--- or off (Guide.bestRouteEntry). The minimap button's menu and the Leveling Advisor section's menu
--- share them. Every item goes through Style.menuButton.
+-- "Recalculate route" (1.0.0) unless a Turn-in route runs: greyed out while the guide is paused
+-- or off (Guide.bestRouteEntry), and last "Show the tour" (1.2.0: Menu.addTour). The minimap
+-- button's menu and the Leveling Advisor section's menu share them. Every item goes through
+-- Style.menuButton.
 function Menu.addModes(root)
   local G, J = ns.UI.Guide, ns.UI.Journey
   if type(J) == "table" then
@@ -188,13 +189,14 @@ function Menu.addModes(root)
     local item = Style.menuButton(root, label, Menu.bestRoute, text)
     if not enabled then method(item, "SetEnabled", false) end
   end
+  Menu.addTour(root)
 end
 
 local function openSettings() ns.Settings.open() end
 
 -- The minimap button's right-click menu: the guide switch ("Guide: On", "Guide: Paused" or
--- "Guide: Off"; on or paused, it turns the guide off), the two modes and Best route from here
--- (Menu.addModes) and Settings, each with its tooltip. Fail-soft: no MenuUtil means no menu; no
+-- "Guide: Off"; on or paused, it turns the guide off), the two modes, Recalculate route and Show
+-- the tour (Menu.addModes) and Settings, each with its tooltip. Fail-soft: no MenuUtil means no menu; no
 -- guide module means no switch.
 function Menu.openGuide(owner)
   local Guide = ns.UI.Guide
@@ -257,3 +259,11 @@ function Menu.openStep(owner, step, title)
   end)
 end
 
+-- "Show the tour" (1.2.0), the last of the modes (Menu.addModes): the welcome window again, then the
+-- tour (UI/Tour.lua). Tour is a file new in 1.2.0, missing after an update applied with a /reload
+-- only: then there is no entry.
+function Menu.addTour(root)
+  local T = ns.Tour
+  if type(T) ~= "table" then return end
+  Style.menuButton(root, T.LABEL, function() T.start(0) end, T.TIP)
+end

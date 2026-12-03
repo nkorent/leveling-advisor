@@ -48,12 +48,12 @@ ns.Tuning = {
   TIMED_WARN_SHARE = 0.8,
   -- The guide follows the plan in order (0.9.0 Task 2c): progress never re-plans, and neither does
   -- where the player walks inside the plan's zone (1.0.0, the owner: the route stays "unless you
-  -- move away significantly, like another zone"; "Best route from here" plans from where they
+  -- move away significantly, like another zone"; "Recalculate route" plans from where they
   -- stand). Another zone on ROUTE_OFF_RESULTS advisor results in a row does (a cave's or a
   -- building's map under the zone counts as the zone, read on the zone's map: Adapter.spot); two
   -- results in a row keep one stray result (a border crossed and crossed back) from re-planning.
-  -- Away from the zone, off the way its legs lead there on ROUTE_OFF_RESULTS results in a row ends
-  -- the trip and makes the legs again from where the player stands (0.9.0 Task 3): more than
+  -- Away from the zone, off the way its legs lead there on ROUTE_OFF_RESULTS results in a row makes
+  -- the legs again from where the player stands (0.9.0 Task 3; the trip goes on, 1.2.0): more than
   -- ROUTE_OFF_YD, or ROUTE_LEG_OFF_SHARE of the way's straight length, off it. 400 yd is about a
   -- minute's run (Tuning.JOURNEY.WALK_YDS). A long walk between two rides bends with its roads
   -- (Tanaris to Ratchet: 6000 yd, one spot on the road 450 yd off the straight line); the share

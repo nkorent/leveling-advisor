@@ -376,7 +376,6 @@ describe("The route goes on past the zone (0.9.0 Task 3)", function()
       for _, p in ipairs({ { 55, 25 }, { 56, 26 }, { 70, 60 }, { 71, 61 } }) do
         quiet(cleared(p[1], p[2]))
         assert.equal(LOCH_MODAN, A.last.state.travelTo, p[1] .. "," .. p[2])
-        assert.are_not.equal(A.last, plan.refs.tripEnded)
       end
       assert.equal(0, legs.n)
       ns.UI.Guide.resumeLeveling()
@@ -499,8 +498,8 @@ describe("The route goes on past the zone (0.9.0 Task 3)", function()
       env.UnitOnTaxi = nil
       -- on the trip Loch Modan is pinned (state.travelTo)
       assert.equal(LOCH_MODAN, A.last.state.travelTo)
-      -- in Ashenvale on 2 results: its legs from there, once; the plan stays; the trip ends for
-      -- one result (the zones are ranked as usual), then goes on, Loch Modan still first
+      -- in Ashenvale on 2 results: its legs from there, once; the plan stays, and so does the trip
+      -- (1.2.0: the route keeps its zone, Loch Modan still pinned first)
       result(cleared(40, 10, ASHENVALE))
       assert.equal(1, legs.n)
       local t = result(cleared(41, 11, ASHENVALE))
@@ -508,11 +507,11 @@ describe("The route goes on past the zone (0.9.0 Task 3)", function()
       assert.equal(plan, A.routePlan())
       assert.equal(ASHENVALE, plan.legFrom)
       assert.same({ DARKSHORE, 32, 44, "boat" }, { t.mapID, t.x, t.y, t.travel.kind })
-      assert.equal(LOCH_MODAN, A.last.state.travelTo)
-      result(cleared(41, 12, ASHENVALE))
-      assert.is_nil(A.last.state.travelTo)
-      result(cleared(41, 13, ASHENVALE))
-      assert.equal(LOCH_MODAN, A.last.state.travelTo)
+      for _, y in ipairs({ 12, 13 }) do
+        result(cleared(41, y, ASHENVALE))
+        assert.equal(LOCH_MODAN, A.last.state.travelTo)
+        assert.equal(LOCH_MODAN, A.last.rec.zones[1].mapID)
+      end
       assert.equal(2, legs.n)
       -- in Darkshore again, but far off the way to the dock (Gelkak's camp): the same, once
       result(cleared(55, 25))
@@ -528,15 +527,19 @@ describe("The route goes on past the zone (0.9.0 Task 3)", function()
       ui.spy(ns.TravelMemory, "hearth", function()
         return { point = { mapID = DARKSHORE, x = 33, y = 44 }, name = "Auberdine" }
       end)
+      -- the trip starts with the result the route leads on: until then Darkshore, the zone the
+      -- route was on, is the one pinned (it has nothing left to rank)
       result(cleared(50, 50, DUROTAR))
-      assert.is_nil(A.last.state.travelTo) -- the trip starts with the result the route leads on
+      assert.equal(DARKSHORE, A.last.state.travelTo)
+      assert.equal(LOCH_MODAN, A.routePlan().mapID)
       result(cleared(49, 50, DUROTAR))
       assert.equal(LOCH_MODAN, A.last.state.travelTo)
       assert.equal(LOCH_MODAN, A.last.rec.zones[1].mapID)
       result(cleared(33, 44))
       assert.equal(LOCH_MODAN, A.last.state.travelTo)
+      -- landed: the zone the player stands in is no trip's
       result(cleared(50, 50, LOCH_MODAN))
-      assert.equal(LOCH_MODAN, A.last.state.travelTo) -- read on the last result, on the boat
+      assert.is_nil(A.last.state.travelTo)
       result(cleared(45, 48, LOCH_MODAN))
       assert.is_nil(A.last.state.travelTo)
       assert.same({}, env.errors)
@@ -667,7 +670,7 @@ describe("The route goes on past the zone (0.9.0 Task 3)", function()
       assert.same({}, env.errors)
     end)
 
-    it("a stray result away keeps finishing; 2 results away the route goes on; back, it finishes", function()
+    it("a stray result away keeps finishing; 2 results away the route goes on; back, it stays", function()
       load()
       local t = result(towerLeft(50, 50))
       assert.same({ DARKSHORE, 966 }, { t.mapID, t.questID })
@@ -687,29 +690,41 @@ describe("The route goes on past the zone (0.9.0 Task 3)", function()
       t = result(ashenvale(41, 11))
       assert.equal(ASHENVALE, A.routePlan().mapID)
       assert.equal(ASHENVALE, t.mapID)
-      -- back at the Tower with 966 still in the log: it finishes again
-      t = result(towerLeft(55, 25))
-      assert.equal(DARKSHORE, A.routePlan().mapID)
-      assert.is_true(A.routePlan().finishing)
-      assert.same({ DARKSHORE, 966, "objective" }, { t.mapID, t.questID, t.kind })
+      -- back at the Tower with 966 still in the log: the route stays on Ashenvale (1.2.0, the owner's
+      -- rule: a zone the route went on from is let go, and only the zone prompt takes the route
+      -- back; Darkshore, with one quest, asks nothing)
+      result(towerLeft(55, 25))
+      t = result(towerLeft(55, 25.1))
+      assert.equal(ASHENVALE, A.routePlan().mapID)
+      assert.is_nil(ns.Plan.route.finish)
+      assert.equal(ASHENVALE, t.mapID)
+      assert.is_nil(ns.Plan.question())
       assert.same({}, env.errors)
     end)
 
-    it("its zone first again: its whole route again", function()
+    -- 1.2.0 (the coordinator's ruling on the owner's rule): while a zone is being finished the zone
+    -- the route goes on to holds the pin, so the zone counting enough again takes the route back
+    -- only through "Stay here?"; Stay here makes its whole route again from where the player stands.
+    it("its zone counting enough again asks Stay here?; Stay here makes its whole route again", function()
       load()
       local p = A.routePlan()
       result(towerLeft())
       assert.is_true(A.routePlan().finishing)
-      -- Either Way not done after all (a state from before): Darkshore ranks first again
-      local again = result(ui.g18())
-      assert.equal(DARKSHORE, ns.UI.Model.topZone(A.last.rec).mapID)
+      -- Either Way not done after all (a state from before): Darkshore counts enough again
+      result(ui.g18())
+      assert.equal(ASHENVALE, ns.UI.Model.topZone(A.last.rec).mapID)
+      assert.equal(p, A.routePlan())
+      assert.is_true(p.finishing)
+      local f = ns.ZonePrompt.frame()
+      assert.matches("^Darkshore has %d+ quests for your level now%. Stay here%?$", f.text:GetText())
+      fake.click(f.yes)
       local full = A.routePlan()
+      assert.equal(DARKSHORE, full.mapID)
       assert.is_nil(full.finishing)
       assert.are_not.equal(p, full)
-      -- the step the plan was on, 966's objective, stays first (a re-plan that is no leaving the
-      -- route keeps it: 0.9.0 Task 2f)
-      assert.same({ 966, "objective" }, { again.questID, again.kind })
-      assert.same({ "966:objective" }, { full.steps[1].actions[1][1] .. ":" .. full.steps[1].actions[1][2] })
+      result(ui.g18())
+      assert.equal(DARKSHORE, ns.UI.Model.topZone(A.last.rec).mapID)
+      assert.equal(full, A.routePlan())
       assert.same({}, env.errors)
     end)
   end)

@@ -17,10 +17,12 @@ local CONTINUE = "Continue turn-in route"
 local CONTINUE_TIP = "The turn-in route goes on from where you are: the waypoint points at its next stop again."
 local NONE_TIP = "You have no quests to turn in."
 local PREFIX = "|cffffd100Leveling Advisor:|r "
--- 1.0.0: "Best route from here" (the owner, 2026-12-03)
-local BEST = "Best route from here"
-local BEST_TIP = "Plans the most rewarding route from where you stand. Otherwise the guide keeps your route until you change zones."
+-- 1.0.0: "Best route from here" (the owner, 2026-12-03), "Recalculate route" since 1.2.0
+local BEST = "Recalculate route"
+local BEST_TIP = "Plans the best route again from where you stand."
 local BEST_OFF_TIP = BEST_TIP .. "\nWorks while the guide runs. Click Resume leveling guide first."
+-- 1.2.0: the tour's entry, the last of the modes in both menus (Menu.addModes: Menu.addTour)
+local TOUR = "Show the tour"
 
 describe("the two guide modes", function()
   local ns, env, fake, out, Guide, Journey
@@ -275,16 +277,16 @@ describe("the two guide modes", function()
     it("lists the modes by state, after the guide toggle", function()
       load({ state = ui.with("S18", { log = {} }) })
       open()
-      assert.same({ "Guide: On", TURN_IN, BEST, "Settings" }, ui.labels(fake))
+      assert.same({ "Guide: On", TURN_IN, BEST, TOUR, "Settings" }, ui.labels(fake))
       assert.is_false(ui.button(fake, TURN_IN).enabled)
       load()
       open()
-      assert.same({ "Guide: On", TURN_IN, BEST, "Settings" }, ui.labels(fake))
+      assert.same({ "Guide: On", TURN_IN, BEST, TOUR, "Settings" }, ui.labels(fake))
       assert.is_true(ui.button(fake, TURN_IN).enabled)
       assert.same({ title = TURN_IN, text = TURN_IN_TIP }, ui.button(fake, TURN_IN).tooltip)
       Guide.setEnabled(false)
       open()
-      assert.same({ "Guide: Off", TURN_IN, RESUME, BEST, "Settings" }, ui.labels(fake))
+      assert.same({ "Guide: Off", TURN_IN, RESUME, BEST, TOUR, "Settings" }, ui.labels(fake))
       assert.same({ title = RESUME, text = RESUME_TIP }, ui.button(fake, RESUME).tooltip)
     end)
 
@@ -294,7 +296,7 @@ describe("the two guide modes", function()
       ui.button(fake, TURN_IN).fn()
       assert.is_true(Journey.active())
       open()
-      assert.same({ "Guide: On", TURN_IN, RESUME, "Settings" }, ui.labels(fake))
+      assert.same({ "Guide: On", TURN_IN, RESUME, TOUR, "Settings" }, ui.labels(fake))
       local item = ui.button(fake, TURN_IN)
       assert.is_false(item.enabled)
       assert.same({ title = "Turn-in route · 1 of 4", text = RUNNING_TIP }, item.tooltip)
@@ -318,7 +320,7 @@ describe("the two guide modes", function()
       local h = ns.UI.Section.frame.header
       h:GetScript("OnMouseUp")(h, "RightButton")
     end
-    local TAIL = { "Open the book", "Reset position", "Hide this section" }
+    local TAIL = { TOUR, "Open the book", "Reset position", "Hide this section" }
     local function with(...)
       local t = { ... }
       for _, l in ipairs(TAIL) do t[#t + 1] = l end
@@ -366,17 +368,18 @@ describe("the two guide modes", function()
 
   -- 1.0.0 (the owner, 2026-12-03 15:24: "mozda bi bilo dobro da na desnom kliku izbornika addona na
   -- minimapi imamo 'optimal questing for my current location'"): the guide keeps its route until
-  -- the player changes zones; "Best route from here" plans it again from where they stand
+  -- the player changes zones; "Best route from here" (1.2.0: "Recalculate route") plans it again
+  -- from where they stand
   -- (spec/addon/follow_plan_spec.lua has the plan). Both menus offer it after the modes while the
   -- leveling guide runs; greyed out with a line on the way on while it is paused or off; not at
   -- all while a Turn-in route runs (paused in the middle of one too).
-  describe("Best route from here", function()
+  describe("Recalculate route", function()
     local function minimap() ns.UI.Menu.openGuide(nil) end
     local function section()
       local h = ns.UI.Section.frame.header
       h:GetScript("OnMouseUp")(h, "RightButton")
     end
-    local TAIL = { "Open the book", "Reset position", "Hide this section" }
+    local TAIL = { TOUR, "Open the book", "Reset position", "Hide this section" }
     local function with(...)
       local t = { ... }
       for _, l in ipairs(TAIL) do t[#t + 1] = l end
@@ -387,7 +390,7 @@ describe("the two guide modes", function()
     it("both menus offer it while the leveling guide runs, with its tooltip; a click plans and says so", function()
       load()
       minimap()
-      assert.same({ "Guide: On", TURN_IN, BEST, "Settings" }, ui.labels(fake))
+      assert.same({ "Guide: On", TURN_IN, BEST, TOUR, "Settings" }, ui.labels(fake))
       assert.is_true(item().enabled)
       assert.same({ title = BEST, text = BEST_TIP }, item().tooltip)
       section()
@@ -413,7 +416,7 @@ describe("the two guide modes", function()
       load()
       pause()
       minimap()
-      assert.same({ "Guide: Paused", TURN_IN, RESUME, BEST, "Settings" }, ui.labels(fake))
+      assert.same({ "Guide: Paused", TURN_IN, RESUME, BEST, TOUR, "Settings" }, ui.labels(fake))
       assert.is_false(item().enabled)
       assert.same({ title = BEST, text = BEST_OFF_TIP }, item().tooltip)
       section()
@@ -427,7 +430,7 @@ describe("the two guide modes", function()
       Guide.continue()
       Guide.setEnabled(false)
       minimap()
-      assert.same({ "Guide: Off", TURN_IN, RESUME, BEST, "Settings" }, ui.labels(fake))
+      assert.same({ "Guide: Off", TURN_IN, RESUME, BEST, TOUR, "Settings" }, ui.labels(fake))
       assert.is_false(item().enabled)
       assert.same({ title = BEST, text = BEST_OFF_TIP }, item().tooltip)
       section()
@@ -446,19 +449,19 @@ describe("the two guide modes", function()
       Journey.start()
       fake.flush()
       minimap()
-      assert.same({ "Guide: On", TURN_IN, RESUME, "Settings" }, ui.labels(fake))
+      assert.same({ "Guide: On", TURN_IN, RESUME, TOUR, "Settings" }, ui.labels(fake))
       section()
       assert.same(with("Pause guide", TURN_IN, RESUME), ui.labels(fake))
       pause()
       minimap()
-      assert.same({ "Guide: Paused", CONTINUE, RESUME, "Settings" }, ui.labels(fake))
+      assert.same({ "Guide: Paused", CONTINUE, RESUME, TOUR, "Settings" }, ui.labels(fake))
       section()
       assert.same(with(CONTINUE, RESUME), ui.labels(fake))
       -- back to the leveling guide: offered again
       Guide.resumeLeveling()
       fake.flush()
       minimap()
-      assert.same({ "Guide: On", TURN_IN, BEST, "Settings" }, ui.labels(fake))
+      assert.same({ "Guide: On", TURN_IN, BEST, TOUR, "Settings" }, ui.labels(fake))
       assert.same({}, env.errors)
     end)
   end)
@@ -533,7 +536,7 @@ describe("the two guide modes", function()
     it("the minimap menu offers both; Continue keeps the route", function()
       pausedRoute()
       ns.UI.Menu.openGuide(nil)
-      assert.same({ "Guide: Paused", CONTINUE, RESUME, "Settings" }, ui.labels(fake))
+      assert.same({ "Guide: Paused", CONTINUE, RESUME, TOUR, "Settings" }, ui.labels(fake))
       local item = ui.button(fake, CONTINUE)
       assert.is_true(item.enabled)
       assert.same({ title = CONTINUE, text = CONTINUE_TIP }, item.tooltip)
@@ -547,7 +550,7 @@ describe("the two guide modes", function()
       pausedRoute()
       local h = ns.UI.Section.frame.header
       h:GetScript("OnMouseUp")(h, "RightButton")
-      assert.same({ CONTINUE, RESUME, "Open the book", "Reset position", "Hide this section" }, ui.labels(fake))
+      assert.same({ CONTINUE, RESUME, TOUR, "Open the book", "Reset position", "Hide this section" }, ui.labels(fake))
       ui.button(fake, CONTINUE).fn()
       assert.is_false(Guide.paused())
       assert.is_true(Journey.active())
@@ -590,8 +593,10 @@ describe("the two guide modes", function()
 
   describe("the old words are gone", function()
     local K = assert(loadfile("tools/locale-keys.lua"))("--lib")
+    -- "Recalculate route" was an old word (0.8.0) until it named "Best route from here" (1.2.0)
     local OLD = { "Turn-in journey", "Stop journey", "Resume guide", "Turn-in journey stopped.",
-      "Turn-in journey · %d of %d", "Recalculate route" }
+      "Turn-in journey · %d of %d", "Best route from here",
+      "Plans the most rewarding route from where you stand. Otherwise the guide keeps your route until you change zones." }
 
     it("no code uses their keys", function()
       local keys = {}
@@ -602,14 +607,10 @@ describe("the two guide modes", function()
       assert.is_true(keys["Turn-in route stopped."])
     end)
 
-    it("Recalculate route: no button, and nothing in the addon names it", function()
+    it("Recalculate route: no button in the book, only the menus' entry", function()
       load()
       ns.UI.show({ kind = "zone", mapID = 1439 })
       assert.is_nil(fake.find(function(w) return w.text == "Recalculate route" end))
-      local p = assert(io.popen("grep -rl 'Recalculate' LevelingAdvisor"))
-      local hits = p:read("*a")
-      p:close()
-      assert.equal("", hits)
     end)
 
     it("the pause line names Resume leveling guide", function()

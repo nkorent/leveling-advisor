@@ -64,10 +64,11 @@ describe("Route.timedOf", function()
     assert.is_nil(Route.timedOf(nil))
   end)
 
-  it("leaves out a quest whose shared item waits for another quest's turn-in (that rule comes first)", function()
+  -- 1.2.0 Task 1: a shared item waits for no other quest's turn-in
+  it("lists a quest with a shared item like any other", function()
     local s = timedState(S18, { [966] = 1800 })
-    s.log[966].shared = { { itemID = 1, index = 1, after = { 4730 } } }
-    assert.is_nil(Route.timedOf(s))
+    s.log[966].shared = { { itemID = 1, index = 1, have = 3, need = 10, quests = 2 } }
+    assert.same({ { id = 966, left = 1800 } }, Route.timedOf(s))
   end)
 end)
 
@@ -181,17 +182,16 @@ describe("Route.timed", function()
     assert.same({ { "9001:pickup" }, { "9001:objective" }, { "966:turnin" }, { "967:pickup" } }, labels(out))
   end)
 
-  it("an objective that waits for a turn-in gone after the block (a shared item) goes with it", function()
-    local state = with(S18, { log = { [9500] = { complete = false,
-      shared = { { itemID = 1, index = 1, after = { 9200 } } } } } })
+  -- 1.2.0 Task 1: a shared item's objective waits for no other quest's turn-in: on the way, it stays
+  it("an objective on the way stays in the block, though another quest's turn-in goes after it", function()
     local steps = {
       step(40, 40, { 9001, "pickup" }),
       step(80, 10, { 9200, "turnin" }),
       step(45, 37.5, { 9500, "objective", 1 }),
       step(50, 35, { 9001, "objective", 1 }),
     }
-    local out = Route.timed(db, steps, T, 0, nil, S18, state)
-    assert.same({ { "9001:pickup" }, { "9001:objective" }, { "9200:turnin" }, { "9500:objective" } }, labels(out))
+    local out = Route.timed(db, steps, T, 0)
+    assert.same({ { "9001:pickup" }, { "9500:objective" }, { "9001:objective" }, { "9200:turnin" } }, labels(out))
   end)
 
   it("judges the first steps by the way from the start when nothing is held", function()

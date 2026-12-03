@@ -90,6 +90,14 @@ Locale.ENGLISH_PLURALS = {
     one = "%s: only %d quest left for your level, more at level %d",
     other = "%s: only %d quests left for your level, more at level %d",
   },
+  -- 1.2.0 Task 1: the keep note (UI/Section.lua): the quests that share an item, their need
+  ["Keep them: %d quests need %d."] = {
+    one = "Keep them: %d quest needs %d.", other = "Keep them: %d quests need %d.",
+  },
+  -- 1.2.0 Task 2: the zone prompt after a level up (UI/ZonePrompt.lua): the zone, its quests
+  ["%s has %d quests for your level now. Stay here?"] = {
+    one = "%s has %d quest for your level now. Stay here?", other = "%s has %d quests for your level now. Stay here?",
+  },
 }
 
 local translations = {}

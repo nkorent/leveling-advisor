@@ -130,10 +130,10 @@ describe("Settings", function()
 
   it("aboutLine with and without data meta", function()
     local ns = setup()
-    assert.equals("Leveling Advisor 1.1.1 — GPL-3.0 — " .. SOURCES .. " Game data not built.",
+    assert.equals("Leveling Advisor 1.2.0 — GPL-3.0 — " .. SOURCES .. " Game data not built.",
       ns.Settings.aboutLine())
     ns.Data = { meta = { gameData = "1.60.1" } }
-    assert.equals("Leveling Advisor 1.1.1 — GPL-3.0 — " .. SOURCES .. " Game data 1.60.1.",
+    assert.equals("Leveling Advisor 1.2.0 — GPL-3.0 — " .. SOURCES .. " Game data 1.60.1.",
       ns.Settings.aboutLine())
   end)
 
@@ -322,8 +322,11 @@ describe("Settings marker row", function()
     return ns, env, fake, assert(registered.frame)
   end
 
+  -- the marker row's buttons: every button on the panel but Show the tour (1.2.0, under the sliders)
   local function row(fake, frame)
-    local buttons = fake.findAll(function(w) return w.kind == "Button" and w.parent == fake.content(frame) end)
+    local buttons = fake.findAll(function(w)
+      return w.kind == "Button" and w.parent == fake.content(frame) and w.text ~= "Show the tour"
+    end)
     local highlight = fake.find(function(w) return w.kind == "Texture" and w.parent == fake.content(frame) and w.color ~= nil end)
     return buttons, highlight
   end

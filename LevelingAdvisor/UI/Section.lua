@@ -736,9 +736,47 @@ local function layoutWhy(x, y)
   return layoutText(frame.why, text, x, y)
 end
 
--- The title, the time left, one row per line, the place, why the guide leaves the zone, and "Next:";
--- the heights follow. The block (its title and place: a click shows the step's place) ends with that
--- line.
+---------------------------------------------------------------------------
+-- Keep them (1.2.0, the owner: "you need 30 waters, keep them", short): while the step's quest
+-- needs an item other quests of the log need too (its log entry's `shared`,
+-- Adapter.shareItems), one dimmed line under the step: "Keep them: 2 quests need 10." Its tooltip
+-- says not to sell or destroy them. The text is made again only when the numbers change.
+---------------------------------------------------------------------------
+local KEEP_TIP = L["Other quests in your log need these too. Don't sell or destroy them."]
+local keepFor = {} -- the quests and the need the text was made for, and the text
+
+-- The line's text for the task's first action whose quest shares an item (an objective's own item,
+-- else the quest's first), or nil when none does.
+local function keepText(task)
+  local A = ns.Advisor
+  local state = A.last and A.last.state
+  local log = type(state) == "table" and state.log
+  if type(log) ~= "table" then return nil end
+  for _, a in ipairs(type(task) == "table" and type(task.actions) == "table" and task.actions or EMPTY) do
+    local entry = type(a) == "table" and log[a[1]]
+    local shared = type(entry) == "table" and type(entry.shared) == "table" and entry.shared
+    local s = shared and (a[2] == "objective" and ns.Adapter.sharedOf(state, a[1], a[3]) or shared[1])
+    if s then
+      if keepFor.quests ~= s.quests or keepFor.need ~= s.need then
+        keepFor.quests, keepFor.need = s.quests, s.need
+        keepFor.text = Locale.plural(s.quests, "Keep them: %d quests need %d.", s.quests, s.need)
+      end
+      return keepFor.text
+    end
+  end
+  return nil
+end
+
+-- The line from y down at x (its hover area with it); returns the y below it.
+local function layoutKeep(task, x, y)
+  local text = ns.Util.safe(keepText, task)
+  frame.keepHit:SetShown(text ~= nil)
+  return layoutText(frame.keep, text, x, y)
+end
+
+-- The title, the time left, one row per line, the place, the keep note, why the guide leaves the
+-- zone, and "Next:"; the heights follow. The block (its title and place: a click shows the step's
+-- place) ends with that line.
 local function layout(model, task)
   local dim = noMarking()
   local place = placeOf(task)
@@ -758,6 +796,7 @@ local function layout(model, task)
   shownLines = #lines
   local A = ns.Advisor
   y = layoutText(frame.place, place and ns.Util.mapName(A and A.db, place.mapID) or nil, left, y)
+  y = layoutKeep(task, left, y)
   y = layoutWhy(left, y)
   frame.block:SetHeight(-y)
   y = layoutNext(y)
@@ -1138,9 +1177,9 @@ end
 local function openBook() ns.Util.safe(ns.UI.open) end
 
 -- Pause guide (while the guide runs), the two guide modes as the minimap menu has them
--- (Menu.addModes: the turn-in entry, "Resume leveling guide", "Best route from here"), Open the
--- book, Reset position, Hide this section, each with its tooltip (Style.menuButton). Without
--- MenuUtil there is no menu.
+-- (Menu.addModes: the turn-in entry, "Resume leveling guide", "Recalculate route", "Show the
+-- tour"), Open the book, Reset position, Hide this section, each with its tooltip
+-- (Style.menuButton). Without MenuUtil there is no menu.
 local function openMenu(owner)
   local G, M = ns.UI.Guide, ns.UI.Menu
   local item = Style.menuButton
@@ -1237,6 +1276,23 @@ local function partScripts(part)
 end
 
 -- Made at login: Blizzard_ObjectiveTracker (its templates and fonts) has loaded by then.
+-- A dimmed note under the step's place (the keep note, why the guide leaves the zone) and the area
+-- over it that shows its tooltip. The area's clicks go on to the block (the step's place,
+-- Ctrl+Right-click's menu), and the block stays lit while the mouse is over it (1.1.1 review M9).
+local function noteLine(block, tip)
+  local fs = Style.text(block, fonts.line)
+  color(fs, colors.dim)
+  local hit = CreateFrame("Frame", nil, block)
+  hit:SetAllPoints(fs)
+  hit:EnableMouse(true)
+  hit:Hide()
+  Style.tooltip(hit, nil, tip, Style.TIP_LEFT)
+  method(hit, "SetPropagateMouseClicks", true)
+  method(hit, "HookScript", "OnEnter", function() light(block, true) end)
+  method(hit, "HookScript", "OnLeave", function() light(block, false) end)
+  return fs, hit
+end
+
 local function build()
   fonts.header = fontName("ObjectiveTrackerHeaderFont", "GameFontNormal")
   fonts.title = fontName("ObjectiveTrackerLineFont", "GameFontNormal")
@@ -1280,19 +1336,9 @@ local function build()
   f.clock:Hide()
   f.clock.laWait = TICK
   f.clock:SetScript("OnUpdate", tick)
-  -- why the guide leaves the zone, under the place, with its tooltip over it (layoutWhy)
-  f.why = Style.text(block, fonts.line)
-  color(f.why, colors.dim)
-  f.whyHit = CreateFrame("Frame", nil, block)
-  f.whyHit:SetAllPoints(f.why)
-  f.whyHit:EnableMouse(true)
-  f.whyHit:Hide()
-  Style.tooltip(f.whyHit, nil, WHY_TIP, Style.TIP_LEFT)
-  -- its clicks go on to the block (the step's place, Ctrl+Right-click's menu), and the block stays lit
-  -- while the mouse is over it (1.1.1 review M9)
-  method(f.whyHit, "SetPropagateMouseClicks", true)
-  method(f.whyHit, "HookScript", "OnEnter", function() light(block, true) end)
-  method(f.whyHit, "HookScript", "OnLeave", function() light(block, false) end)
+  -- under the place: the keep note (layoutKeep), then why the guide leaves the zone (layoutWhy)
+  f.keep, f.keepHit = noteLine(block, KEEP_TIP)
+  f.why, f.whyHit = noteLine(block, WHY_TIP)
   f.nextLabel = Style.text(block, fonts.line)
   f.nextLabel:SetText(L["Next:"])
   color(f.nextLabel, colors.dim)
@@ -1310,8 +1356,9 @@ local function build()
     tint(hit, fs, colors.dim)
     f.next[i], f.nextHits[i] = fs, hit
   end
-  for _, fs in ipairs({ f.title, f.place, f.why }) do fs:SetWordWrap(true) end
+  for _, fs in ipairs({ f.title, f.place, f.keep, f.why }) do fs:SetWordWrap(true) end
   f.place:Hide()
+  f.keep:Hide()
   f.why:Hide()
   f.nextLabel:Hide()
   for i = 1, NEXT_MAX do f.next[i]:Hide() end

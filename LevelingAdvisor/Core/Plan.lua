@@ -20,7 +20,7 @@ local EMPTY = {}
 local planKey, scan, targetOf, logMove = Rules.planKey, Rules.scan, Rules.targetOf, Rules.logMove
 local inZone, dungeonOf, sameQuests, pricing = Rules.inZone, Rules.dungeonOf, Rules.sameQuests, Rules.pricing
 local xpOf, without, agrees, untouched = Rules.xpOf, Rules.without, Rules.agrees, Rules.untouched
-local lostActions, waitsLate, timedOrder = Rules.lostActions, Rules.waitsLate, Rules.timedOrder
+local lostActions, timedOrder = Rules.lostActions, Rules.timedOrder
 local setLegs, followLegs, offPath = Legs.set, Legs.follow, Legs.offPath
 
 local plans = {}
@@ -32,11 +32,14 @@ local IDLE_RESULTS = 12
 -- result alive: its record holds every quest decoded for it, 0.5 to 1.3 MB per plan. The live
 -- result is held by Advisor.last, so an identity test against it works the same.
 local WEAK = { __mode = "v" }
--- The route across zones (Core/PlanRoute.lua: Plan.onResult): zone, the zone it goes on in; finish,
--- a zone whose quests in the log it finishes before leaving (kept while the player is away, to
--- finish on return); trip, the zone it leads the player to; at, the result it was advanced for;
--- held, the guide does not run it (paused, behind a Turn-in route, or off: the trip waits);
--- resume, make its legs again from where the player stands.
+-- The route across zones (Core/PlanRoute.lua: Plan.onResult): zone, the zone it goes on in (the
+-- zone it is committed to, 1.2.0); finish, a zone whose quests in the log it finishes before
+-- leaving (kept through a stray result away, let go once the route goes on), and next, the zone
+-- it goes on to after; at, the result it was advanced for; held, the guide does not run it
+-- (paused, behind a Turn-in route, or off: the trip waits); resume, make its legs again from where
+-- the player stands; fresh, the next result is ranked with nothing pinned (Plan.commit); here,
+-- judged, into, intoN, intoAsk, from, timed and ask, the zone prompt's (PlanRoute: question).
+-- zone, finish, next and from are kept for the character over a /reload (PlanRoute: save).
 local route = {}
 Plan.route = route
 
@@ -64,7 +67,7 @@ Plan.route = route
 --   left         the player left its zone after it was made: made again, keeping no step, on return
 --   finishing    it keeps only the steps of the quests in the log (PlanRoute: finish)
 --   improving    its optimizer job is queued
---   refs         WEAK table of the results it knows by identity: made, checked, tripEnded, legsFor
+--   refs         WEAK table of the results it knows by identity: made, checked, legsFor
 --   legs, leg    the rides that lead to its zone from away (Journey.legs; {} for a walk, nil in the
 --   legFrom, legSpot, inTo, boarded, boardedAt   zone or without a way) and the one under way;
 --                where they were planned from, whether the player stands in the leg's zone, which leg
@@ -87,13 +90,11 @@ end
 -- (`stale`, on its next read; checkPlan, once per advisor result) only when
 --   * a planned quest is ruled out, or nothing is left to do (the route may hold more now);
 --   * a quest the plan has leaves the log without being turned in (abandoned);
---   * the bags come to hold a short quest's own need of a shared item, and the plan collects it
---     before the turn-in that quest now waits for (PlanRules waitsLate, 1.1.0 Task 8);
 --   * the player is in another zone on Tuning.ROUTE_OFF_RESULTS results in a row (made again once
 --     they are back: there is no start for it while away; a cave's or a building's map under the
 --     zone is the zone, Adapter.spot). Where they walk inside the zone never makes it again (1.0.0,
 --     the owner: "it keeps your route unless you move away significantly, like another zone"; until
---     then being off the way to the current step did): "Best route from here" asks for a plan
+--     then being off the way to the current step did): "Recalculate route" asks for a plan
 --     from where they stand (Advisor.planFromHere);
 --   * a quest the plan does not have comes into the log (or another quest leaves it), a level up,
 --     or another recommended dungeon (its pickups join the route): made again when the route's
@@ -103,7 +104,7 @@ end
 -- Each re-plans once: the new plan starts from what it has seen. Every re-plan but one caused by
 -- leaving the route (in another zone and back) keeps the step the plan is on first while it can be
 -- done (targetOf; Route.forZone's opts.keep: 0.9.0 Task 2f, never leave the quest the player is
--- doing), and so does a plan made again for a new key (Advisor.plan); Best route from here keeps
+-- doing), and so does a plan made again for a new key (Advisor.plan); Recalculate route keeps
 -- none either. Without a kept step the optimizer chooses step 1 too (swapIn).
 -- Away from its zone the plan leads there first (0.9.0 Task 3): its legs (plan.legs) are the
 -- rides the Turn-in route would take from where the player stood to its current step
@@ -198,9 +199,6 @@ local function checkPlan(plan, last)
   plan.missing = missing
   -- the step the player was on (before the abandon), on an action that can still be done
   if move == "abandoned" then return replan(plan, before, state) end
-  -- the bags came to hold a short quest's own need of a shared item: its collect step waits for
-  -- the turn-in the plan makes later (waitsLate)
-  if waitsLate(plan, state) then return replan(plan, state) end
   local dungeon = dungeonOf(last)
   if move or state.level ~= plan.level or dungeon ~= plan.dungeon then
     plan.level, plan.dungeon, plan.compare = state.level, dungeon, true
@@ -239,10 +237,9 @@ local function checkPlan(plan, last)
   end
   plan.strikes = plan.strikes + 1
   if plan.strikes < ns.Tuning.ROUTE_OFF_RESULTS then return end
-  -- off its legs' way: the trip there ends for this result (the zone is not pinned on the next
-  -- one: Plan.onResult), and its legs lead there from here
-  if plan.legs then plan.refs.tripEnded = last end
-  -- away: made again on the first result back in the zone; its legs lead there from here
+  -- off its legs' way, its legs lead there from here: the trip goes on, its zone still pinned
+  -- (1.2.0: the zone prompt asks before the route changes zone); away, made again on the first
+  -- result back in the zone
   plan.left = plan.left or plan.origin ~= nil
   plan.origin, plan.strikes = nil, 0
   setLegs(plan, state, db, plan.steps[current])
@@ -391,15 +388,18 @@ function Advisor.cachedPlan(mapID)
   return plan
 end
 
--- "Best route from here" (1.0.0, the owner's ask: the guide keeps its route until another zone,
--- and plans the most rewarding one from where the player stands on request): a fresh result (where
--- they stand now), then the route's plan (Advisor.routePlan) made again for it keeping no step: its
--- step 1 is the ready step nearest to the player unless the optimizer's order saves
--- Tuning.ROUTE_FIRST_GAIN_S (0.9.0 Task 2f), taken in a few frames with the rest of that order
--- (swapIn). The route goes on with it (Plan.onResult again: a zone being finished keeps only the
--- steps of the log's quests), and the views are told (the guide moves its waypoint to step 1).
+-- "Recalculate route" (1.0.0 "Best route from here", the owner's ask: the guide keeps its route,
+-- and plans the most rewarding one from where the player stands on request; 1.2.0 its new name):
+-- the route committed afresh (Plan.commit: mapID, the zone prompt's "Plan here" and "Stay here";
+-- nil, the zone ranked first, as on the first plan), a fresh result (where they stand now), then
+-- the route's plan (Advisor.routePlan) made again for it keeping no step: its step 1 is the ready
+-- step nearest to the player unless the optimizer's order saves Tuning.ROUTE_FIRST_GAIN_S (0.9.0
+-- Task 2f), taken in a few frames with the rest of that order (swapIn). The route goes on with it
+-- (Plan.onResult again: a zone being finished keeps only the steps of the log's quests), and the
+-- views are told (the guide moves its waypoint to step 1).
 -- -> the route's plan now, or nil (no data or result, in combat, no route).
-function Advisor.planFromHere()
+function Advisor.planFromHere(mapID)
+  Plan.commit(mapID)
   if not Advisor.compute() then return nil end
   local last, plan = Advisor.last, Advisor.routePlan()
   if not plan then return nil end
@@ -414,39 +414,3 @@ end
 
 function Plan.planOf(mapID) return plans[mapID] end
 Plan.replan, Plan.tellLater = replan, tellLater
-
--- Who an item the log's quests share goes to first (1.1.0 Task 8, Adapter.shareItems): the plan the
--- route goes on in (Plan.route.zone), then the one of the zone it finishes, as they are (none is
--- made): { [questID] = { at = the place of its turn-in among their actions (nil: none), collects =
--- { [objective index] = true } of its objective actions ([0]: one without an index) } }, or nil
--- without a plan. A quest the plan hands in without collecting goes first: it was served when the
--- plan was made, so the plan and the next snapshot agree.
-function Plan.shareOrder()
-  local out, n = nil, 0
-  local function add(plan)
-    for _, step in ipairs(plan and plan.steps or EMPTY) do
-      for _, a in ipairs(step.actions or EMPTY) do
-        n = n + 1
-        local kind = a[2]
-        if kind == "turnin" or kind == "objective" then
-          out = out or {}
-          local o = out[a[1]]
-          if not o then
-            o = {}
-            out[a[1]] = o
-          end
-          if kind == "turnin" then
-            o.at = o.at or n
-          else
-            o.collects = o.collects or {}
-            o.collects[a[3] or 0] = true
-          end
-        end
-      end
-    end
-  end
-  add(route.zone ~= nil and plans[route.zone] or nil)
-  if route.finish ~= route.zone then add(route.finish ~= nil and plans[route.finish] or nil) end
-  return out
-end
-ns.Adapter.useShareOrder(Plan.shareOrder)

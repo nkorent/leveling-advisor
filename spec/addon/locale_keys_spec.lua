@@ -90,6 +90,8 @@ local ALLOW = {
   { "Engine/ZoneScore.lua", "^walk (%a+)$", "reads the pipeline's walk link label (English data)" },
   { "Engine/ZoneScore.lua", " to ", "rebuilds the pipeline's transport label to compare (English data)" },
   { "UI/QuestInfo.lua", " slain", "matched against the client's objective text" },
+  -- the zone prompt's demo (1.2.0): the client's own name of map 1444, this only without one
+  { "UI/ZonePrompt.lua", "Feralas", "the tour's sample zone, a game name the client gives" },
 }
 
 -- Letters left once format conversions, colour codes, textures and escapes are gone.

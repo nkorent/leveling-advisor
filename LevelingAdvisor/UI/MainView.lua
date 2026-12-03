@@ -338,6 +338,7 @@ local function build(leftParent, rightParent)
   left:SetAllPoints(leftParent)
   local right = CreateFrame("Frame", nil, rightParent)
   right:SetAllPoints(rightParent)
+  view.right = right
   view.questsHeading = Style.heading(right, L["Recommended Quests"])
   view.questsHeading:SetPoint("TOPLEFT", right, "TOPLEFT", 0, 0)
   MainView.buildGuideControls(right)
@@ -417,6 +418,24 @@ local function update(_, ctx)
   setHeading(view.dungeonHeading, m.dungeon ~= nil)
   if m.dungeon then view.dungeon:set(m.dungeon, "dungeon") end
   view.dungeon.frame:SetShown(m.dungeon ~= nil)
+end
+
+-- What the tour rings (UI/Tour.lua, 1.2.0). The first and the last card the page shows (the zone
+-- cards, then the dungeon card), or nil while it shows none.
+function MainView.cardFrames()
+  local first = view.cards and view.cards[1]
+  if not (first and first.frame:IsShown()) then return nil end
+  local last = first.frame
+  for _, c in ipairs(view.cards) do
+    if c.frame:IsShown() then last = c.frame end
+  end
+  if view.dungeon.frame:IsShown() then last = view.dungeon.frame end
+  return first.frame, last
+end
+
+-- The right page: "Your route" under the guide's buttons; nil before the page is built.
+function MainView.routePage()
+  return view.right
 end
 
 UI.registerView("main", { build = build, update = update })

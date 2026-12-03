@@ -265,32 +265,6 @@ local function untouched(plan, now)
   return true
 end
 
--- Whether the plan collects a shared item before a turn-in it waits for now (1.1.0 Task 8): an open
--- objective whose quest's own need the bags have come to hold since the plan was made
--- (Adapter.shareItems' `after`: the server counts that quest complete, so a quest-only item no
--- longer drops for it) comes before the turn-in of a quest served ahead of it. A route made now
--- hands that quest in first (Route's waits). Walks the plan only while the log shares an item.
-local function waitsLate(plan, state)
-  if not ns.Adapter.sharedItems(state) then return false end
-  local waiting
-  for _, step in ipairs(plan.steps) do
-    for _, a in ipairs(step.actions or EMPTY) do
-      if a[2] == "turnin" then
-        if waiting and waiting[a[1]] then return true end
-      elseif a[2] == "objective" and not Advisor.actionDone(a[1], a[2], state, a[3]) then
-        local entry = state.log[a[1]]
-        for _, s in ipairs(type(entry) == "table" and type(entry.shared) == "table" and entry.shared or EMPTY) do
-          if s.after and s.index == a[3] then
-            waiting = waiting or {}
-            for _, p in ipairs(s.after) do waiting[p] = true end
-          end
-        end
-      end
-    end
-  end
-  return false
-end
-
 -- The timed quests of the log in `now` (1.1.0, Route.timed) in `steps` (a plan's, or the optimizer's
 -- order for it): each one's actions one after the other, from the step of its pickup (taken there)
 -- or else from step `fixed` (the step the plan is on: it stays first). start: the point before
@@ -299,10 +273,10 @@ end
 local function timedOrder(plan, steps, now, db, fixed, start)
   local timed = ns.Route.timedOf(now)
   if not timed then return steps end
-  return (ns.Route.timed(db, steps, timed, fixed, start, plan.priced, now))
+  return (ns.Route.timed(db, steps, timed, fixed, start, plan.priced))
 end
 
 Rules.planKey, Rules.scan, Rules.firstOpen, Rules.targetOf, Rules.logMove = planKey, scan, firstOpen, targetOf, logMove
-Rules.lostActions, Rules.waitsLate, Rules.timedOrder = lostActions, waitsLate, timedOrder
+Rules.lostActions, Rules.timedOrder = lostActions, timedOrder
 Rules.inZone, Rules.dungeonOf, Rules.sameQuests = inZone, dungeonOf, sameQuests
 Rules.pricing, Rules.xpOf, Rules.without, Rules.agrees, Rules.untouched = pricing, xpOf, without, agrees, untouched

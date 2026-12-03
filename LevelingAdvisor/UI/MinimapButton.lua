@@ -147,6 +147,11 @@ function MB.attach()
   return (ns.Util.safe(MB.build))
 end
 
+-- The button, or nil before it is built: the tour rings it (UI/Tour.lua).
+function MB.button()
+  return mmButton
+end
+
 ns.Init.onReady(function()
   MB.attach()
   ns.Settings.onChange(function(key)

@@ -1,5 +1,53 @@
 # Changelog
 
+## 1.2.0 — 3 December 2026 · Release
+*A welcome window and a guided tour, a guide that asks before it changes zone, "Recalculate route", and quests that share an item collected together.*
+
+### New
+- **The welcome window.** The first time you enter the world with 1.2.0, a few seconds after login and never in combat, a window says what the advisor does: "Where to level next.", "Step by step." and "Always in view.", and that a short tour takes about a minute. Click "Start the tour", or "Not now" to close it.
+- **The guided tour.** Eight steps, each with a card ("Step 3 of 8") beside a gold glowing ring round the real part of the interface it is about:
+  1. the minimap button (click it, or press Next);
+  2. the book's zone cards and the dungeon card (the tour opens the book);
+  3. the book's route page and its "Guide: On" button;
+  4. your current step in the Leveling Advisor section;
+  5. the right-click menus, "Recalculate route" and Ctrl+Right-click on a step;
+  6. the way on the world map (the tour opens the map, and closes it on the next step);
+  7. the compass;
+  8. changing zones (the zone prompt below, as a demo whose buttons do nothing).
+  - Back, Next and Skip tour move through it; a closing window, "You're ready", says how to start it again.
+  - The tour hides in combat and comes back at the same step after the fight. Escape ends it. When the thing a step is about is hidden (the section turned off, say), the card shows in the middle of the screen without a ring.
+  - **Start it again any time:** "Show the tour" in the minimap button's right-click menu or the section's right-click menu, the "Show the tour" button in the settings, or `/advisor tour`.
+- **The guide asks before it changes zone.** Your route keeps its zone until you say otherwise. When you enter another zone that has 2 or more quests for you, our own window near the top of the screen asks "You're in Feralas now. Plan your route here?": "Plan here" plans the route there from where you stand; "Keep my route" (or Escape) keeps it, and you are not asked again in that zone until you leave it and come back.
+  - **After a level-up**, when the route is taking you away from your zone and that zone now has enough quests for you again: "Tanaris has 3 quests for your level now. Stay here?" with "Stay here" and "Keep going". This also asks while the guide is still finishing the last quests of your log there.
+  - **It doesn't ask** in a zone on the way to your route's zone, in the route's own zone, in a city or an instance, or for a step over a zone's border and back (that is no entering the zone, and an answer holds through it). It waits while you are in combat, dead or running back to your corpse, on a flight, on the boat or zeppelin your route takes, in an instance, during the Turn-in route, or while the guide is paused or off, and asks once that is over.
+  - **A timed quest** you take in the zone you are in, when that is not your route's zone, asks "Plan your route here?" again, also after "Keep my route".
+  - **No question needed:** your first route of the session and "Recalculate route" choose the zone directly.
+  - Drag the window anywhere; it keeps its spot.
+
+### Changed
+- **"Recalculate route".**
+  - *Before:* the right-click menus' entry was called "Best route from here".
+  - *Now:* it is called "Recalculate route", in the same places, with the tooltip "Plans the best route again from where you stand." It plans the best route from where you stand, the zone included: in a zone with 2 or more quests for you, that zone becomes your route's without a question.
+- **Quests that need the same item are collected together and handed in together.**
+  - *Before (1.1.0):* with 7 Water Pouches and two quests that need 5 each, the guide handed in one quest, then sent you to collect 3 more for the other.
+  - *Now:* the guide collects all 10 first, then hands both in, one after the other. Neither quest counts as complete until your bags hold enough for both: both objective lines read "Water Pouch 7/10 (2 quests)", and the Turn-in route leaves both out until then. Under the step, a dimmed line says "Keep them: 2 quests need 10."; its tooltip: "Other quests in your log need these too. Don't sell or destroy them."
+
+### Fixed
+- **The guide no longer moves your route to another zone on its own.** Before: on the way to another zone, stopping in a zone with 2 or more quests for you (a boat landing there, or a detour off the way) could make that zone the route's, without a word, and so could walking back into a zone whose last quests the guide had been finishing. Now: the route keeps its zone, and the guide asks first (see New).
+
+### Good to know
+- **Updating:** Restart the game after updating; a /reload is not enough (new files: UI/ZonePrompt.lua, UI/Tour.lua). Until you restart there is no welcome window and no tour, and the guide does not ask before a zone change: it keeps your route's zone, and "Recalculate route" moves it. Everything else works.
+- **The welcome window shows once per account,** also for players who had an earlier version, the first time they enter the world with 1.2.0 after the restart. "Not now" closes it for good; the tour stays a right-click away.
+- **When your route's zone runs out,** the guide still moves on to the next zone by itself, with the dimmed line saying why: that is your route going on, not a change of zone, so nothing asks.
+- **After a /reload or a new login,** the guide keeps your route's zone (it is saved for each character) while that zone still has quests for you; otherwise the first route is chosen afresh, without a question.
+
+### Under the hood
+- The owner's requests (3 December 2026): a first-run screen and a guided tour, "kao wizard koji ti pokazuje po interfaceu sto da kliknes i sto da radis"; a prompt on a zone change, "you switched zone, should we adjust your leveling advisor?"; "recalculate route" in the right-click menu; and for a shared item, "nek skupim za sve questove dovoljno i predam ih odjednom", with a short "keep them" note.
+- Core/PlanRoute.lua keeps the zone the route is committed to. It changes only on the first plan, as the route goes on from its own zone, and through `Plan.commit` (the prompt's yes and Recalculate route). It is kept in `LevelingAdvisorCharDB.route` and read back at login or a /reload. While you stand elsewhere, that zone is pinned first in the ranking (while the route finishes a zone's last quests, the zone it goes on to), so neither the zone you are in nor a new ranking takes the route over. Walking about a zone still never plans again (1.0.0).
+- The zone prompt is our own window (`Style.dialog`, now shared with the abandon confirm), never StaticPopup. The tour is new UI/Tour.lua: our own plain frames at FULLSCREEN_DIALOG, never Blizzard's tutorial frames or anything secure. Its ring is anchored to our own frames; round the world map it follows the map's rect, read at most every 0.5 s, without a table per tick. The map is opened and closed only out of combat. `LevelingAdvisorDB.tourSeen` records that the welcome window was seen.
+- The 1.1.0 hand-in order for shared items is gone: the order between quests, the route's waits, the optimizer's wait pairs and the re-plan on a late wait. Core/Adapter.lua now keeps every quest that shares an item open until the bags hold the sum. The offline route evaluation (`tools/route-eval.lua`) is unchanged.
+- New specs cover the tour (the welcome window once, each step's ring and fallback, the minimap click, the world map, combat, Escape, the ways to start it, and step 8 with the real zone prompt), the zone prompt (a landing off the way, Plan here, Keep my route, each wait, the commits without a question, the demo, and the level-up on the shipped data: a level 46 Orc in Tanaris reaching 47), and shared items on a fixture and on the shipped data (Tanaris' Water Pouch quests 379 and 1707 with 3, 7 and 10 pouches).
+
 ## 1.1.1 — 3 December 2026 · Release
 *Timed quests first, the way back to your corpse, and no more Alliance boats for the Horde.*
 

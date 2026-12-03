@@ -57,7 +57,7 @@ function Advisor.compute(route)
   local t0 = now()
   local state = ns.Adapter.snapshot(api, ns.db, ns.chardb, Advisor.db)
   local Plan = ns.Plan
-  if type(state) == "table" and Plan then state.travelTo = Plan.travelTo() end
+  if type(state) == "table" and Plan then state.travelTo = Plan.travelTo(state) end
   local rec = ns.Engine.compute(Advisor.db, state)
   local t1 = now()
   Advisor.last = { state = state, rec = rec, ms = (t0 and t1) and (t1 - t0) or nil }
@@ -66,8 +66,8 @@ function Advisor.compute(route)
     progressPending, Advisor.last.progressed = false, true
   end
   -- the route across zones (Core/PlanRoute.lua) goes on with each result while it is followed
-  -- (Plan.followed), or for `route` (the /advisor chat summary); its trip's zone is pinned in the
-  -- next result (state.travelTo above)
+  -- (Plan.followed), or for `route` (the /advisor chat summary); the zone it is committed to is
+  -- pinned while the player stands elsewhere (state.travelTo above)
   if Plan and (route == true or Plan.followed()) then ns.Util.safe(Plan.onResult, Advisor.last) end
   for i = 1, #listeners do ns.Util.safe(listeners[i], rec, Advisor.last) end
   return rec
@@ -103,9 +103,9 @@ end
 -- done once the quest is in the log, an objective once its objective is finished
 -- (with the index; the client's list read as the snapshot reads it) or the quest is
 -- complete, a turn-in only once flagged. An item the log's quests share (1.1.0 Task 8, the last
--- snapshot's allocation) is not the client's to judge: its objective is done once the bags hold the
--- quest's share now (Adapter.coveredNow), and the client's complete flag counts only while the quest
--- is short of none (Adapter.shortNow). Fail-soft: without the API nothing is done.
+-- snapshot's) is not the client's to judge: its objective is done once the bags hold what all those
+-- quests need now (Adapter.coveredNow), and the client's complete flag counts only while the quest
+-- collects none (Adapter.shortNow). Fail-soft: without the API nothing is done.
 function Advisor.liveActionDone(questID, kind, objectiveIndex)
   local Q = C_QuestLog
   if type(Q) ~= "table" or questID == nil then return false end

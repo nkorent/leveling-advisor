@@ -14,14 +14,10 @@ local L, Locale = ns.L, ns.Locale
 local questName = Menu.questName
 
 ---------------------------------------------------------------------------
--- Our own small dialogs (0.9.1): the abandon confirm and the destroy prompt. Never StaticPopup:
--- its shared tables taint (docs/superpowers/notes/research-091-abandon-delete.md). The book's
--- look, as the quest giver ribbon has it: a leather edge round a parchment page, the logo and
--- "Leveling Advisor", the question in ink and two red buttons, each with its tooltip. Made on
--- first use, on UIParent at FULLSCREEN_DIALOG, one under the other; ESC closes one
--- (UISpecialFrames), which is a no, as [Cancel] and [Keep] are.
+-- Our own small dialogs (0.9.1): the abandon confirm and the destroy prompt (Style.dialog: never
+-- StaticPopup), with a leather edge, each button with its tooltip. Made on first use, one under
+-- the other; ESC closes one (UISpecialFrames), which is a no, as [Cancel] and [Keep] are.
 ---------------------------------------------------------------------------
-local DIALOG_W, PAD, LOGO, BUTTON_W, BUTTON_H, GAP = 300, 10, 20, 120, 22, 12
 local DIALOGS = {
   abandon = { name = "LevelingAdvisorAbandonFrame", y = -150,
     yes = L["Abandon"], yesTip = L["Abandons this quest. The advisor stops recommending it."],
@@ -43,47 +39,17 @@ end
 
 local function onHide(f) answer(f, false) end
 
-local function newButton(f, label, tip, yes)
-  local b = Style.button(f, label, BUTTON_W)
+local function setButton(f, b, label, tip, yes)
   b:SetScript("OnClick", function() answer(f, yes) end)
   Style.tooltip(b, label, tip)
-  return b
 end
 
 local function newDialog(kind)
   local d = DIALOGS[kind]
-  local f = CreateFrame("Frame", d.name, UIParent)
-  f:Hide()
-  f:SetFrameStrata("FULLSCREEN_DIALOG")
-  f:SetToplevel(true)
-  f:EnableMouse(true)
-  f:SetClampedToScreen(true)
-  f:SetWidth(DIALOG_W)
-  f:SetPoint("TOP", UIParent, "TOP", 0, d.y)
-  local edge = f:CreateTexture(nil, "BACKGROUND", nil, -8)
-  edge:SetAllPoints(f)
-  edge:SetColorTexture(Style.LEATHER[1], Style.LEATHER[2], Style.LEATHER[3], 1)
-  local page = Style.texture(f, "BACKGROUND", Style.PARCHMENT_ATLAS, Style.PARCHMENT_FILE)
-  page:SetPoint("TOPLEFT", f, "TOPLEFT", 2, -2)
-  page:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -2, 2)
-  local logo = f:CreateTexture(nil, "ARTWORK")
-  logo:SetSize(LOGO, LOGO)
-  logo:SetPoint("TOPLEFT", f, "TOPLEFT", PAD, -PAD)
-  local Q = ns.UI.QuestLogTab -- loads after this file
-  if type(Q) == "table" and Q.ICON then logo:SetTexture(Q.ICON) end
-  local head = Style.text(f, "GameFontNormalSmall", Style.INK_SOFT)
-  head:SetPoint("LEFT", logo, "RIGHT", 6, 0)
-  head:SetText(Style.TITLE)
-  f.text = Style.text(f, "QuestFont", Style.INK, "CENTER")
-  f.text:SetPoint("TOP", f, "TOP", 0, -(PAD + LOGO + GAP / 2))
-  f.text:SetWidth(DIALOG_W - 2 * PAD)
-  f.text:SetWordWrap(true)
-  f.yes = newButton(f, d.yes, d.yesTip, true)
-  f.yes:SetPoint("BOTTOMRIGHT", f, "BOTTOM", -4, PAD)
-  f.no = newButton(f, d.no, d.noTip, false)
-  f.no:SetPoint("BOTTOMLEFT", f, "BOTTOM", 4, PAD)
+  local f = Style.dialog(d.name, d.y, Style.LEATHER, d.yes, d.no)
+  setButton(f, f.yes, d.yes, d.yesTip, true)
+  setButton(f, f.no, d.no, d.noTip, false)
   f:SetScript("OnHide", onHide)
-  if type(UISpecialFrames) == "table" then table.insert(UISpecialFrames, d.name) end
   return f
 end
 
@@ -96,13 +62,8 @@ local function ask(kind, text, fn)
     if not f then return end
     dialogs[kind] = f
   end
-  f.laAnswer = nil
-  f.text:SetText(text)
-  local h = math.ceil(tonumber(f.text:GetStringHeight()) or 0)
-  f:SetHeight(PAD + LOGO + GAP / 2 + h + GAP + BUTTON_H + PAD)
   f.laAnswer = fn
-  f:Show()
-  f:Raise()
+  Style.showDialog(f, text)
 end
 
 ---------------------------------------------------------------------------

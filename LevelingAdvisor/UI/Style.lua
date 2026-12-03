@@ -298,6 +298,59 @@ function Style.button(parent, label, width)
   return b
 end
 
+-- Our own small dialog (0.9.1: UI/Abandon.lua's abandon confirm and destroy prompt; 1.2.0: the zone
+-- prompt, UI/ZonePrompt.lua). Never StaticPopup: its shared tables taint
+-- (docs/superpowers/notes/research-091-abandon-delete.md). The book's look, as the quest giver
+-- ribbon has it: an edge of colour `edge` round a parchment page, the logo and "Leveling Advisor",
+-- the question in ink (f.text) and two red buttons, f.yes labelled `yes` and f.no labelled `no`
+-- (their clicks and tooltips are the caller's). Frame `name` on UIParent at FULLSCREEN_DIALOG, `y`
+-- px under the screen's top; ESC closes it (UISpecialFrames).
+local DIALOG_W, DIALOG_PAD, DIALOG_LOGO, DIALOG_BUTTON_W, DIALOG_BUTTON_H, DIALOG_GAP = 300, 10, 20, 120, 22, 12
+
+function Style.dialog(name, y, edge, yes, no)
+  local f = CreateFrame("Frame", name, UIParent)
+  f:Hide()
+  f:SetFrameStrata("FULLSCREEN_DIALOG")
+  f:SetToplevel(true)
+  f:EnableMouse(true)
+  f:SetClampedToScreen(true)
+  f:SetWidth(DIALOG_W)
+  f:SetPoint("TOP", UIParent, "TOP", 0, y)
+  local border = f:CreateTexture(nil, "BACKGROUND", nil, -8)
+  border:SetAllPoints(f)
+  border:SetColorTexture(edge[1], edge[2], edge[3], 1)
+  local page = Style.texture(f, "BACKGROUND", Style.PARCHMENT_ATLAS, Style.PARCHMENT_FILE)
+  page:SetPoint("TOPLEFT", f, "TOPLEFT", 2, -2)
+  page:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -2, 2)
+  local logo = f:CreateTexture(nil, "ARTWORK")
+  logo:SetSize(DIALOG_LOGO, DIALOG_LOGO)
+  logo:SetPoint("TOPLEFT", f, "TOPLEFT", DIALOG_PAD, -DIALOG_PAD)
+  local Q = ns.UI.QuestLogTab -- loads after this file
+  if type(Q) == "table" and Q.ICON then logo:SetTexture(Q.ICON) end
+  local head = Style.text(f, "GameFontNormalSmall", Style.INK_SOFT)
+  head:SetPoint("LEFT", logo, "RIGHT", 6, 0)
+  head:SetText(Style.TITLE)
+  f.text = Style.text(f, "QuestFont", Style.INK, "CENTER")
+  f.text:SetPoint("TOP", f, "TOP", 0, -(DIALOG_PAD + DIALOG_LOGO + DIALOG_GAP / 2))
+  f.text:SetWidth(DIALOG_W - 2 * DIALOG_PAD)
+  f.text:SetWordWrap(true)
+  f.yes = Style.button(f, yes, DIALOG_BUTTON_W)
+  f.yes:SetPoint("BOTTOMRIGHT", f, "BOTTOM", -4, DIALOG_PAD)
+  f.no = Style.button(f, no, DIALOG_BUTTON_W)
+  f.no:SetPoint("BOTTOMLEFT", f, "BOTTOM", 4, DIALOG_PAD)
+  if type(UISpecialFrames) == "table" then table.insert(UISpecialFrames, name) end
+  return f
+end
+
+-- Shows dialog f (Style.dialog) asking `text`, its height fitted to the text, over other frames.
+function Style.showDialog(f, text)
+  f.text:SetText(text)
+  local h = math.ceil(tonumber(f.text:GetStringHeight()) or 0)
+  f:SetHeight(DIALOG_PAD + DIALOG_LOGO + DIALOG_GAP / 2 + h + DIALOG_GAP + DIALOG_BUTTON_H + DIALOG_PAD)
+  f:Show()
+  f:Raise()
+end
+
 local DISC = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
 Style.DISC = DISC -- also the way's dots on the maps (UI/WayMap.lua)
 local SHIELD = "Interface\\AddOns\\" .. tostring(addonName) .. "\\Media\\PinShield"
