@@ -19,6 +19,8 @@ local _, ns = ...; ns.UI = ns.UI or {}; ns.UI.JourneyMap = ns.UI.JourneyMap or {
 -- are computed again only for a new map, a journey change, or the player coming onto or leaving
 -- the shown map. Closing the map needs no handler: the frame just stops updating, and a journey
 -- change meanwhile is drawn when the map opens. Placing the frame waits for the end of combat.
+-- While a way to the next stop shows (UI/WayMap.lua) the line leaves out its first segment, the player's point:
+-- the dots are that leg, and the line starts at the journey's first stop.
 -- Without CreateLine, WorldMapFrame or its canvas nothing is drawn and nothing errors.
 local JourneyMap = ns.UI.JourneyMap
 local Journey = ns.UI.Journey
@@ -172,12 +174,24 @@ local function layout(w, h, scale)
   shown = n
 end
 
+-- While the way's dots show (UI/WayMap.lua) to the journey's next stop, they are the first leg:
+-- the line starts at that stop, with no player point. A way to anything else leaves the line
+-- whole. UI/WayMap.lua may load after this file.
+local function wayShows(step)
+  local WM = ns.UI.WayMap
+  return type(WM) == "table" and type(step) == "table" and WM.shows()
+    and WM.leadsTo(step.mapID, step.x, step.y) or false
+end
+
 -- The points on map mapID from the journey and the player's spot last read.
 local function recompute(mapID)
   stale, view.mapID = false, mapID
   local db = data()
-  pts = JourneyMap.points(mapID, Journey.steps(1), spot, db)
-  playerOn = place(db, mapID, spot.mapID, spot.x, spot.y) ~= nil
+  local steps = Journey.steps(1)
+  local byWay = wayShows(type(steps) == "table" and steps[1] or nil)
+  pts = JourneyMap.points(mapID, steps, not byWay and spot or nil, db)
+  playerOn = not byWay and place(db, mapID, spot.mapID, spot.x, spot.y) ~= nil
+  view.byWay = byWay
   level()
 end
 
@@ -185,6 +199,7 @@ end
 -- only the line's start moves; coming onto or leaving it, the points are computed again; off it
 -- both times, nothing changes.
 local function moved(mapID)
+  if view.byWay then return false end -- no player point to move
   local nx, ny = place(data(), mapID, spot.mapID, spot.x, spot.y)
   if playerOn and nx then
     pts[1][1], pts[1][2] = nx, ny
@@ -238,6 +253,8 @@ local function install()
   f:SetScript("OnUpdate", onUpdate)
   frame, canvas = f, c
   Style.onMapEvent("WorldMapOnShow", onMapShow, JourneyMap)
+  local WM = ns.UI.WayMap
+  if type(WM) == "table" then WM.onChange(function() stale = true end) end -- a way came or went
   return f
 end
 

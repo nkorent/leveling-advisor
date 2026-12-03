@@ -83,10 +83,20 @@ describe("task box model", function()
     assert.same({ title = "3 quests", words = "Turn in 3 quests here", lines = {
       { text = "Turn in to Marshal Dughan", mark = "Marshal Dughan", markID = 100, done = false },
       { text = "A", done = false }, { text = "B", done = false },
-      { text = "Turn in to Bloodtusk Raider", mark = "Bloodtusk Raider", markID = 200, done = false } } },
+      { text = "Turn in C to Bloodtusk Raider", mark = "Bloodtusk Raider", markID = 200, done = false } } },
       model(task({ 1, "turnin" }, { 3, "turnin" }, { 2, "turnin" }), db))
     assert.equal("Turn in 3 quests here", ns.UI.Model.boxWords({ { 1, "turnin" }, { 3, "turnin" }, { 2, "turnin" } }, {}, db))
     assert.is_nil(model(task({ 1, "turnin" }, { 2, "turnin" }), db).words) -- one place: the header is the words
+  end)
+
+  it("3d. turn-ins to several places, one quest each: every line names its quest", function()
+    local poster = { kind = 2, id = 5, mapID = 1, x = 1, y = 2, name = "Old Crate" }
+    local db = mkdb({ [1] = q(1, "A"), [2] = q(2, "B", { turnIn = npcPlace(200) }), [3] = q(3, "C", { turnIn = poster }) }, NPCS)
+    assert.same({ title = "3 quests", words = "Turn in 3 quests here", lines = {
+      { text = "Turn in A to Marshal Dughan", mark = "Marshal Dughan", markID = 100, done = false },
+      { text = "Turn in B to Bloodtusk Raider", mark = "Bloodtusk Raider", markID = 200, done = false },
+      { text = "Turn in C at Old Crate", done = false } } },
+      model(task({ 1, "turnin" }, { 2, "turnin" }, { 3, "turnin" }), db))
   end)
 
   it("4. turn-ins", function()

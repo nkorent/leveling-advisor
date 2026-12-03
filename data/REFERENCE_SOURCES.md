@@ -123,3 +123,124 @@ file, then run `.venv/bin/python -m pipeline poi` and review the diff of the gen
   2 seconds between requests, the pipeline's user agent; no fetcher is committed, so this is the
   rule), copy the rows into the fixture, update the build in the test, the zones.toml `source =`
   strings and this file, and rerun the test.
+
+## Shortest Path Forever (the walk graph)
+
+`python -m pipeline walk` (pipeline/walk.py, pipeline/spf.py) reduces Shortest Path Forever's walking maps
+to our own walk graph, `LevelingAdvisor/Data/Walk0.lua`, `Walk1.lua` and `Walk2991.lua` (committed, each with
+the attribution in its header), and writes `data/build/walk-report.json` (not committed).
+
+- Project: Shortest Path Forever by Cillian Berragan, https://github.com/cjber/shortest-path-forever
+- **License:** GPL-3.0-or-later (its `LICENSE`; `THIRD_PARTY.md` calls the navigation bake "derived data,
+  GPL-3.0-or-later; Blizzard's EULA applies to the client files"). Compatible with our GPL-3.0.
+- Commit: `c7a1e42db753db84758ac6df96cfd6ae036e9259` (2026-12-02), pinned in `pipeline/spf_pin.json`.
+- Local copy: `data/vendor/spf/` (git-ignored, never committed): a sparse, shallow, blob-filtered checkout
+  made by `python -m pipeline walk --fetch` (one `git fetch --depth 1` of the pinned commit). Only these paths
+  are checked out and read: `Nav`, `Data/RoadCells.lua`, `Data/ZoneCells.lua`, `Data/TownAreas.lua`, `Data/Taxi.lua`, `LICENSE`, `THIRD_PARTY.md`.
+- Read as data, never run: the Nav and road strings by regular expression, the small Data tables in the
+  empty-environment lupa sandbox.
+- What is used:
+  - `Nav/Nav<map>*.lua`: per ADT tile the `grid` (cell class blocked / ground / water and the 8-direction
+    steps the bake's navmesh walk allows), `floor` (extra layers, their steps and landing layers, ledge drops,
+    the clearance of each step) and `terrain` (which layer is the ground) streams. `height`, `ceiling` and
+    `graph` are not read.
+  - `Data/RoadCells.lua`: road-texture coverage 0..63 per cell (the client's ADT road textures, with
+    Polestar's reviewed road-texture list, Fitz, GPL-3.0-or-later, used by SPF with permission).
+  - `Data/ZoneCells.lua` (the zone map the client names for each 64-yard square), `Data/TownAreas.lua`
+    (the client's own town ground round flight masters, from the terrain's area ids) and `Data/Taxi.lua`'s
+    `TaxiNodes` (flight masters' positions and sides, from the client's TaxiNodes table): the node tags
+    (the other side's towns, the zones' levels).
+- The bake header of each map (gated: another client build, format, grid or stream count stops the build):
+
+  | Map | Name | Client | TrinityCore | Recipe | Clusters | Grid streams |
+  |---|---|---|---|---|---|---|
+  | 0 | Eastern Kingdoms | `wowf 1.60.1.71139` | `e3916b2adcf2f8a70ae33817fc57b6c0266e2fb0` | `f36d51ebcaa0084fe99eef1dac4dce063e19e277d67d0098f21f76706df4d29f` | 42 x 23 from (-30, -14) | 736 |
+  | 1 | Kalimdor | `wowf 1.60.1.71139` | `e3916b2adcf2f8a70ae33817fc57b6c0266e2fb0` | `9cfd34afde8b98fa9b39814c363e29a4d83a723d11098e8a40d98452cf2a5280` | 56 x 49 from (-24, -17) | 979 |
+  | 2991 | Zephras Isle | `wowf 1.60.1.71139` | `e3916b2adcf2f8a70ae33817fc57b6c0266e2fb0` | `f3731fb43149de95e392123e6af7bc39f8e86bc1ca51de8f130927eef3ed5de4` | 7 x 6 from (2, 0) | 25 |
+
+  Format 4, graph format 1, floor format 1, 67 x 67 cells of 7.96 yd per ADT tile.
+- Gates (exit 2, nothing written): the checkout's commit, each file's SHA-256 (below and in
+  `pipeline/spf_pin.json`), a Nav file the pin does not list, the bake header, a stream that does not read to
+  its end, and the walk files passing 3,000,000 bytes.
+
+### Updating SPF
+
+After a Forever patch, once SPF has re-baked: set the new commit in `pipeline/spf_pin.json`, run
+`python -m pipeline walk --fetch`; it stops naming each file whose hash changed. Read SPF's changelog and the
+Nav headers (format numbers, client build), update `maps` and `files` in the pin from the new files
+(`shasum -a 256`), and this section; then rebuild and compare `walk-report.json` (node and edge counts,
+dropped parts, the golden checks) with the previous one before committing the new Walk files.
+
+### SHA-256 of the files read
+
+| File | SHA-256 |
+|---|---|
+| `Nav/Nav0.lua` | `ae1679893cd0b71f864ae09a0bca965923377dacdfbc7904b5f8ea98ace84965` |
+| `Nav/Nav0_1.lua` | `570fff115336c7092c5786c6eef9cb5968d4c8c66ad106ae1637aae0777ecff7` |
+| `Nav/Nav0_10.lua` | `6f6e84fe45d96ae9b66100668a31918cc6bd7befeb4867c5cd0782393092ea09` |
+| `Nav/Nav0_11.lua` | `979540a3cb7547dd81346cb3ae8ad30f17e63837620026639007fdee9de7c0a4` |
+| `Nav/Nav0_12.lua` | `45391152f173581a48e87d7a5da259174cb00d1f61ca1c6b7f04196368a5a60d` |
+| `Nav/Nav0_13.lua` | `0a85abaffdc30f2da6fcc15aa4f963970c56f8819379189058f367ed9c8f1663` |
+| `Nav/Nav0_14.lua` | `f63dc02b8d2ede903690db340bc199c284ecc0f9a7b4e49ed813e1cfa4970517` |
+| `Nav/Nav0_15.lua` | `61b07b9333ea889bc7a00685a2fe3cc12d2771806e8bf9de916b94f2de720e4e` |
+| `Nav/Nav0_16.lua` | `fab7e27866ead6cd5e7f389fd4c0ce61a6df1b2921a13cd7956559427848b85f` |
+| `Nav/Nav0_17.lua` | `5d8b3ab3d7a29a67d99fcb0733000741c756325ddc27872a76cf1983bc7dbf88` |
+| `Nav/Nav0_18.lua` | `7d288916a4b2383527726d12e4fd0500ce74339d8a8631cadace027f8a9257df` |
+| `Nav/Nav0_19.lua` | `a66c0532d5a670e388d1809bad417e7e8140ddd5824dc1f951c1a4df2c1fca53` |
+| `Nav/Nav0_2.lua` | `bb47283771f32087c20b981647b221207d465df679c2512f9d973e038b3cb1d6` |
+| `Nav/Nav0_20.lua` | `2c65197d894b41f88ca843e4276911dfadacd05a954d5d1633145bd244ac797c` |
+| `Nav/Nav0_21.lua` | `c6c6e0911df427356536e23c89d3e0fd82dcb06dc1d9865851f387daa8cce8fb` |
+| `Nav/Nav0_22.lua` | `02f251d43fc999bf70f076d4f07947d04dabb4f75d01a799a6622fe452ae0ab8` |
+| `Nav/Nav0_23.lua` | `611c44b8f628c34d14e6d7bd697d9e55f958d23743199e14d91958ac4085b6e8` |
+| `Nav/Nav0_24.lua` | `a57766fca5cb6711f79c6314954507b55ab269622a50d3080a78d7a4ccf2472c` |
+| `Nav/Nav0_25.lua` | `e516b81d38f1f4b724d2bd89da01df9443c8e02052ab30a5779f6c78a2f74c87` |
+| `Nav/Nav0_26.lua` | `3c3dc16fa571174e2d7a476c1ac0dfa9113b1316d02b7cc74ead5ddf68ef48dc` |
+| `Nav/Nav0_3.lua` | `26d97337d72ba66db9a6018737f6917e6810977bfc2d09b24c7d97d22bfe4537` |
+| `Nav/Nav0_4.lua` | `06c4866aaffbddd66120297915eb3521d973711d31899d99e97941fdc48d38a7` |
+| `Nav/Nav0_5.lua` | `34b6480ea96baaa78362d53eafccb57f46b4689977e1391b79352acd640e5f55` |
+| `Nav/Nav0_6.lua` | `b94450929ea08200cff72c9c9721bf8d4866db3b9fea50de30809cfde9e6eda1` |
+| `Nav/Nav0_7.lua` | `aafa3a7930f5bfe14b1352ccf776b7ca0658538a23c11d41b30c7cbc5bf83175` |
+| `Nav/Nav0_8.lua` | `71452dba3f0eaa23557b5104df1c12dbe1b9e675e1c7be5f5da0171e9b79a977` |
+| `Nav/Nav0_9.lua` | `74d65397fbbd1cf676f182b27e04bf834ac8b063cc31f83699b1058eed87af5b` |
+| `Nav/Nav1.lua` | `bf97f4f03e866f26b93faf1c554824a27ff4bc81c3604deaafd50847995475bd` |
+| `Nav/Nav1_1.lua` | `0d34a267d86ffaddd4691b70856900f877d1b650d9f0ff04315eba94e329c876` |
+| `Nav/Nav1_10.lua` | `2902b0c0cd126e705c6fcbd76a23ef603bd17fbe1dd7e5f04fc0c73784895a9a` |
+| `Nav/Nav1_11.lua` | `3b0ace0ac71cc9e9a42cb63279529d5b9659cee22ae7b92db8081e5fa66256f0` |
+| `Nav/Nav1_12.lua` | `6368a801aa4c9666f2eb3e05de7b49f7efed9a07f37890124b3fd9f5687433da` |
+| `Nav/Nav1_13.lua` | `21f1129ea1e0fcac302b266c2d1a33bf4ccdfcd1703aeba7154c1d924f76bbf6` |
+| `Nav/Nav1_14.lua` | `5bc8bbceada0afb5d875f4d638c0949c6a17b422bec494be71bd45bbb0c5f2f8` |
+| `Nav/Nav1_15.lua` | `3e5f4a634bb797f13b4d780cdd91b5c62a1c9145c4829e44d8d45361fae41f0d` |
+| `Nav/Nav1_16.lua` | `a6c6d6a2aacc44281c2ba745056121c7cd5ad850c42823051b415c53f1d87e6a` |
+| `Nav/Nav1_17.lua` | `2276709c9635d3156132c227ff800564b25743d941a3d4afaa28f02ce2c1c2ff` |
+| `Nav/Nav1_18.lua` | `d8d2b2e9f822fbbec1ddc9ce8a6f1bfc67ff8dbce453c38efd9c0510ed51a7bb` |
+| `Nav/Nav1_19.lua` | `9ec5e95b855bf8060591d5025c6a798abbd0af4af2af02badbfe8c06980aeed3` |
+| `Nav/Nav1_2.lua` | `2d996a3c7558c839261915699bddb00f891701ff71717acd2ca20cc44912e618` |
+| `Nav/Nav1_20.lua` | `8ac189d33c4692c4f3f195aa0bdbb1a641c2e6446ee5c85b38d814a4001a6d5f` |
+| `Nav/Nav1_21.lua` | `70922f46eda1be65dff65a02356a78b88e72f02217eafdbd45aa92a3151eaceb` |
+| `Nav/Nav1_22.lua` | `3f2224da3cf9e48dc47504cc9bb8aa864a6e9865c9f304e134fe1d1764eb03ad` |
+| `Nav/Nav1_23.lua` | `a6e6609adc10650c8ac3b1f33f9b2c662823071f60873b9f3ebcb99d9ec593cf` |
+| `Nav/Nav1_24.lua` | `a32adb88809a8e5a7ee1d4b1af34200ff2058b0b81053cd4a069561e4ff8aeb1` |
+| `Nav/Nav1_25.lua` | `17ef54729bf93e17c8b0051d6f5d4aeb117dc6d0a92dcab196ee48101d00751a` |
+| `Nav/Nav1_26.lua` | `4ddf483e5b2c75424ac8d1652d60c54889f34a546212d54d39884faee57a13d6` |
+| `Nav/Nav1_27.lua` | `788f5264e91b7882a13bbc4161b70ab5924fdd0291ddf040c2c8e0f137bb23d7` |
+| `Nav/Nav1_28.lua` | `bb09d66631e5a472ff44f3fa49233315cfbc313ade2dfee01db3c908d32d5e07` |
+| `Nav/Nav1_29.lua` | `d9be96a18c71ea7e119bca4448a9b2509bf04b1c07e35b07ede6302737ef0d45` |
+| `Nav/Nav1_3.lua` | `2e431ddf36546eac10f2a0ffc34e42e006a7633a19097939494ed8f82f3959ec` |
+| `Nav/Nav1_30.lua` | `d21e4828e4ef7c75cab4a764c2924b6b8461c7782f8494d46020ac5caad9491f` |
+| `Nav/Nav1_31.lua` | `66142ade515dc44bf9620ed1c77134b3298f5f488796c66b9ae231895c5d5e47` |
+| `Nav/Nav1_32.lua` | `053605a8b1895cd16994b3e638c71da3c01d7319157d5cae93c6107b9409bf69` |
+| `Nav/Nav1_33.lua` | `8403f848bc9dd17ba3c27484981cf5f8c019e6fe840a4b8bb97a04455c9e003c` |
+| `Nav/Nav1_4.lua` | `2d490454e0064dd0640efb669b77e04078b667f19c4423caa1fe7bea4db28d93` |
+| `Nav/Nav1_5.lua` | `ff92121a6271bca003aa1ef3b3d65756ce402be020a8947818f61e847f9fdfdd` |
+| `Nav/Nav1_6.lua` | `7a9ab0d8c482ce71bad5c3d5ef9a4c97fc4d37defe1f11372e471297e765704f` |
+| `Nav/Nav1_7.lua` | `dfbfc607cee48db6844b71bf37f937b735a1b39030ffb3174061d7472d58597e` |
+| `Nav/Nav1_8.lua` | `fa050178dee7cea222d027b7713866d047d031804f4b8aa1885fc8e078642f42` |
+| `Nav/Nav1_9.lua` | `a5c7de4f1287ddba95f324416076c36d8bc4abe95f57fcc5777eb896da788ff5` |
+| `Nav/Nav2991.lua` | `60ce5554672b377037e111c8092d99d3231efc76ae800c2e349d7314797e3a97` |
+| `Nav/Nav2991_1.lua` | `8408d6a7be7fb94c60c63be24279cc12c1af5c2184d37f5c0e5f15ccf713e832` |
+| `Data/RoadCells.lua` | `3e843e30463261538106f430ae7b7906b3bf515a5a54833ed196254350d5f72c` |
+| `Data/Taxi.lua` | `2755910afd5e68cff708e4a5e70cb67931fc0c09320e12ca63dbfd0a6926d2f1` |
+| `Data/TownAreas.lua` | `f1df0f875b3ae76097285dec3cb3e835691a577d4045c93e4306b3859749d86f` |
+| `Data/ZoneCells.lua` | `f0d5274d9e75625c09dccdcc582dd8e0b12c7dffdb023e8614e2dd1edc6385cd` |
+| `LICENSE` | `3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986` |
+| `THIRD_PARTY.md` | `c60304801c8ed43d6fc5ba073b85f61dac391e15e5ea3ade3fb8045d5d5ebf26` |

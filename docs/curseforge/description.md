@@ -60,6 +60,7 @@ The dungeon that fits your level, chosen by its level range and the dungeon ques
   - **Skip or abandon from the section.** Ctrl+Right-click a step (the block, a line or a "Next:" line) for "Skip this step" (the guide stops recommending its quests; undo with `/advisor unignore <id>` or the book's menu), "Abandon <quest>" (our own confirm; abandoning also skips it) and, on a Turn-in route stop, "Skip this turn-in". After an abandon the addon offers to destroy the quest's leftover items, one at a time: only items the quest gave you or quest items, never one a quest still in your log needs, never without your click, never in combat.
   - It finds its spot again after Edit Mode; `/advisor tracker reset` puts it back.
 - **The compass.** A small compass at the top of the screen, in the look of the game's own waypoint. It points at your next step from where you face, with the distance and what to do there ("Kill Young Panther", "Take the boat to Wetlands"). It shows as soon as the guide sets a waypoint and hides when you get there. Drag it anywhere; `/advisor compass reset` puts it back, and a setting hides it.
+- **The way on the map.** Gold dots on the world map and the minimap lead you along the walking way to your next step: along the roads, round cliffs, buildings and water, over bridges and up the ramp to an NPC on a hill, so you never have to look for the way up. It never leads up a cliff or across water inside a zone, and it goes round the other faction's towns and areas well above your level when a reasonable detour exists. The dots stay until you are within 10 yards. Where the addon does not know the ground (instances, a target on another continent or across a lake) it shows none, and the waypoint and the compass work as before. Two settings turn them off.
 - **Shift+click to mark the NPC.** Shift+click a quest giver, turn-in or enemy on the map (or on the book's mini map). It sets the waypoint and puts a raid marker over that NPC's head in the same click: X by default, or pick skull, star, moon and the rest in the settings.
   - Shift+click a line in the Leveling Advisor section, or its ✖ button, to mark the NPC once you are near (your waypoint stays as it is).
   - Marking works when the NPC is close enough for the game to see it, and not in combat.
@@ -104,7 +105,7 @@ Finished quests scattered all over the world? Press **"Turn in finished quests"*
 
 ## Settings
 
-Include elite and group quests · Steps shown (1 to 10) · Recommend dungeons · Map pins for all recommended quest givers · Minimap button · "Recommended — take it" at quest givers · The guide (per character) · The Leveling Advisor section · The compass · The Shift+click marker icon · The local quest recorder · Map icon size · Text size · Window size.
+Include elite and group quests · Steps shown (1 to 10) · Recommend dungeons · Map pins for all recommended quest givers · Minimap button · "Recommended — take it" at quest givers · The guide (per character) · The Leveling Advisor section · The compass · The way on the world map · The way on the minimap · The Shift+click marker icon · The local quest recorder · Map icon size · Text size · Window size.
 
 ---
 
@@ -126,6 +127,8 @@ The quest data is built from:
 - **OpenMap** (MIT: dungeon entrances, travel routes and zone levels);
 - **Blizzard's client tables**, via wago.tools (the Deeprun Tram and the Rut'theran Village portal);
 - an in-game census of zone map sizes.
+
+Walking maps: **Shortest Path Forever** by Cillian Berragan (GPL-3.0-or-later), baked from the WoW: Forever client's terrain with TrinityCore's tools (GPL-2.0-or-later; Recast/Detour, zlib); road coverage from the client's road textures, with Polestar's reviewed road-texture list (Fitz, GPL-3.0-or-later, used with permission). Leveling Advisor is not affiliated with these projects, and they are not needed in game.
 
 Leveling Advisor is open source under **GPL-3.0**, and is not affiliated with Questie.
 

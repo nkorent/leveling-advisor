@@ -220,6 +220,26 @@ function Util.methodNumber(obj, name, ...)
   return nil
 end
 
+-- The world place of point (x, y) (0-1) of uiMap mapID (C_Map.GetWorldPosFromMapPos): its
+-- continent (the instance map, UnitPosition's fourth value) and world x (north) and y (west) in
+-- yards; nil without the API or a readable answer. The compass, the way and its map dots use it.
+function Util.worldPos(mapID, x, y)
+  local M = C_Map
+  if type(M) ~= "table" or type(M.GetWorldPosFromMapPos) ~= "function" then return nil end
+  local pos = type(CreateVector2D) == "function" and Util.call(CreateVector2D, x, y) or nil
+  if type(pos) ~= "table" then pos = { x = x, y = y } end
+  local continent, world = Util.call(M.GetWorldPosFromMapPos, mapID, pos)
+  continent, world = Util.readableNumber(continent), Util.readable(world)
+  if not continent or type(world) ~= "table" then return nil end
+  local wx, wy = Util.readableNumber(world.x), Util.readableNumber(world.y)
+  if not (wx and wy) then
+    local gx, gy = Util.method(world, "GetXY")
+    wx, wy = Util.readableNumber(gx), Util.readableNumber(gy)
+  end
+  if not (wx and wy) then return nil end
+  return continent, wx, wy
+end
+
 -- NPC id is the 6th "-" separated field of Creature-/Vehicle- GUIDs.
 function Util.npcIDFromGUID(guid)
   guid = Util.readable(guid)

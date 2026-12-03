@@ -35,6 +35,33 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## Shortest Path Forever (GPL-3.0-or-later)
+
+The walk graph that the way on the map follows (`Data/Walk0.lua`, `Walk1.lua` and `Walk2991.lua`) is
+derived from the walking maps of Shortest Path Forever by Cillian Berragan
+(https://github.com/cjber/shortest-path-forever, commit `c7a1e42db753db84758ac6df96cfd6ae036e9259`):
+its `Nav/Nav*.lua` (the walkable cells, their steps and ledge drops), `Data/RoadCells.lua` (road
+coverage), and `Data/ZoneCells.lua`, `Data/TownAreas.lua` and `Data/Taxi.lua` (zones, towns and flight
+masters, for the faction and level tags). Leveling Advisor's pipeline (`pipeline/walk.py`) reads them as
+data at build time and reduces them to its own encoded graph; SPF's code is never run, nothing of SPF is
+needed in game, and Leveling Advisor is not affiliated with it. Shortest Path Forever is free software,
+licensed under the GNU General Public License as published by the Free Software Foundation, either
+version 3 of the License, or (at your option) any later version; Leveling Advisor's `LICENSE` is the
+same GPL-3.0 text.
+
+SPF credits these upstream sources for the walking maps (its `THIRD_PARTY.md` at that commit):
+
+- **The WoW: Forever client's terrain**, baked locally by SPF with
+  [TrinityCore](https://github.com/TrinityCore/TrinityCore)'s tools (GPL-2.0-or-later, with its vendored
+  CascLib, MIT, and Recast/Detour, zlib) and the player's collision limits from
+  [benilla-re](https://github.com/samwhosung/benilla-re) (MIT OR Apache-2.0): the walkable cells, their
+  steep down-only ground, steps and ledge drops. SPF licenses the derived data GPL-3.0-or-later;
+  Blizzard's EULA applies to the client files.
+- **Road coverage** from the client's road textures, with [Polestar](https://github.com/fitzforge/polestar)'s
+  reviewed road-texture list by Fitz (GPL-3.0-or-later), used by SPF with permission.
+- **WoW: Forever client tables**, via wago.tools (https://wago.tools): taxi nodes and areas; Blizzard
+  Entertainment's game data.
+
 ## Blizzard's client tables (via wago.tools)
 
 The Deeprun Tram and the Rut'theran Village ↔ Darnassus portal positions are computed from the game

@@ -8,11 +8,15 @@
                            [--questie-blacklist FILE] [--curated DIR] [--census FILE] [--levels FILE]
                            [--out DIR] [--report FILE]
   python -m pipeline poi [--openmap PATH] [--census FILE] [--curated DIR] [--problems FILE]
+  python -m pipeline walk [--fetch] [--spf DIR] [--maps MAP ...] [--workers N] [--data DIR] [--census FILE]
+                          [--out DIR] [--report FILE]
+  python -m pipeline walk --sample-fixture FILE   # the Lua specs' sample tiles (spec/fixtures/walk_sample.lua)
 """
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -27,6 +31,7 @@ from pipeline.merge import REMOVABLE_SOURCES
 from pipeline.poi import run as run_poi
 from pipeline.recorder_import import cmd_import_recorder
 from pipeline.robots import RobotsRules
+from pipeline.walk import WALK_SOURCE
 
 PRODUCT_TOKEN = "LevelingAdvisorDataBuilder"
 ROBOTS_URL = "https://outof.games/robots.txt"
@@ -127,6 +132,15 @@ def cmd_poi(args) -> int:
     return run_poi(args, log=lambda m: print(m, flush=True))
 
 
+def cmd_walk(args) -> int:
+    from pipeline import walk
+    if args.sample_fixture:
+        walk.write_sample_fixture(Path(args.sample_fixture))
+        print(f"walk: sample fixture -> {args.sample_fixture}", flush=True)
+        return 0
+    return walk.run(args, log=lambda m: print(m, flush=True))
+
+
 def cmd_census(args) -> int:
     src = Path(args.input)
     if not src.is_file():
@@ -184,8 +198,10 @@ def main(argv=None) -> int:
     b = sub.add_parser("build", help="build LevelingAdvisor/Data/*.lua and data/build/report.json")
     b.add_argument("--provisional", action="store_true",
                    help="build without the census and curated zones (zones from quest givers, no dungeons)")
-    b.add_argument("--without", action="extend", nargs="+", default=[], choices=sorted(REMOVABLE_SOURCES),
-                   metavar="SOURCE", help=f"build without a source ({', '.join(sorted(REMOVABLE_SOURCES))})")
+    removable = sorted(REMOVABLE_SOURCES | {WALK_SOURCE})
+    b.add_argument("--without", action="extend", nargs="+", default=[], choices=removable,
+                   metavar="SOURCE", help=f"build without a source ({', '.join(removable)}); without spf the "
+                                          "Walk*.lua files are written empty (no dots)")
     b.add_argument("--recorder", default=None, help="recorder export directory (optional)")
     b.add_argument("--oog", default="data/build/outofgames", help="crawl output directory")
     b.add_argument("--questiedb", default="data/vendor/QuestieDB", help="QuestieDB clone (Forever flavor is read)")
@@ -208,6 +224,23 @@ def main(argv=None) -> int:
                         "where the generated TOML files go")
     p.add_argument("--problems", default="data/build/poi-problems.json")
     p.set_defaults(func=cmd_poi)
+
+    w = sub.add_parser("walk", help="the walk graph (LevelingAdvisor/Data/Walk*.lua) from Shortest Path Forever's "
+                                    "walking maps (data/vendor/spf, see data/REFERENCE_SOURCES.md)")
+    w.add_argument("--fetch", action="store_true",
+                   help="first make the sparse, shallow checkout of SPF at the pinned commit (pipeline/spf_pin.json)")
+    w.add_argument("--spf", default="data/vendor/spf", help="SPF checkout (git-ignored)")
+    w.add_argument("--maps", nargs="+", choices=["0", "1", "2991"], default=None,
+                   help="only these instance maps (a partial build, for trials)")
+    w.add_argument("--workers", type=int, default=os.cpu_count() or 1, help="processes for the reduction")
+    w.add_argument("--data", default="LevelingAdvisor/Data", help="our Data files (Zones.lua for the area levels; "
+                                                                  "NPCs.lua and Quests.lua for the points that keep islets)")
+    w.add_argument("--census", default="data/census/maps.json")
+    w.add_argument("--out", default="LevelingAdvisor/Data")
+    w.add_argument("--report", default="data/build/walk-report.json")
+    w.add_argument("--sample-fixture", default=None, metavar="FILE",
+                   help="write the Lua specs' sample tiles and their expected decoding to FILE, and stop")
+    w.set_defaults(func=cmd_walk)
     args = ap.parse_args(argv)
     return args.func(args)
 

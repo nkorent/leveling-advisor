@@ -11,14 +11,15 @@ local PANEL_NAME = "Leveling Advisor"
 -- taskBox: the Leveling Advisor section next to the quest tracker (UI/Section.lua; the key is the
 -- 0.5.0 task box's, kept); its dragged spot is sectionPos (default nil), its fold sectionCollapsed.
 -- compass: the on-screen compass to the guide's waypoint (UI/Compass.lua); its dragged spot is
--- compassPos (default nil).
+-- compassPos (default nil). wayMap, wayMinimap: the way to the guide's waypoint on the world map
+-- and on the minimap (0.10.0; Core/Way.lua looks for it while either is on).
 -- pinScale, fontScale, windowScale, compassScale: the map icon, text, window and compass sizes
 -- (Settings_.RANGES). sectionSteps: how many next steps the section shows (0.9.0); it changes no
 -- route, so it is not an engine setting.
 Settings_.DEFAULTS = { elite = true, dungeons = true, pinsAll = true, recorder = true, minimap = true,
   giverRibbon = true, guide = true, markerIcon = 7, taskBox = true, sectionCollapsed = false,
   compass = true, pinScale = 1, fontScale = 1, windowScale = 1,
-  compassScale = 1, sectionSteps = 10 }
+  compassScale = 1, sectionSteps = 10, wayMap = true, wayMinimap = true }
 
 -- The sizes, each a factor of the normal size: the world map's pins (UI/MapPins.lua), the
 -- addon's text (UI/Style.lua font objects), the book window (UI/Window.lua) and the compass
@@ -48,6 +49,8 @@ local TIPS = {
   guide = L["When checked, the waypoint moves to your next step on its own."],
   taskBox = L["Shows what to do at the waypoint next to the quest tracker."],
   compass = L["Shows an arrow at the top of the screen that points to your waypoint."],
+  wayMap = L["When checked, the world map shows gold dots along the walking way to your waypoint: along roads, round cliffs and water. Where the addon does not know the ground, it shows none."],
+  wayMinimap = L["When checked, the minimap shows gold dots along the walking way to your waypoint."],
   pinScale = L["Drag to change the size of the addon's pins on the world map."],
   fontScale = L["Drag to change the size of the addon's text."],
   windowScale = L["Drag to make the leveling book bigger or smaller."],
@@ -77,6 +80,8 @@ local OPTIONS = {
   { key = "guide", label = L["Guide: set a waypoint to the next step automatically"] },
   { key = "taskBox", label = L["Show the Leveling Advisor section next to the quest tracker"] },
   { key = "compass", label = L["Show the compass"] },
+  { key = "wayMap", label = L["Show the way on the world map"] },
+  { key = "wayMinimap", label = L["Show the way on the minimap"] },
 }
 
 local listeners = {}
@@ -137,7 +142,7 @@ end
 function Settings_.aboutLine()
   local meta = ns.Data and ns.Data.meta
   local game = meta and meta.gameData
-  return Locale.format("Leveling Advisor %s — GPL-3.0 — data: QuestieDB Forever (GPL-3.0), outof.games, OpenMap (MIT), Blizzard client tables (wago.tools), an in-game census of map sizes and your own recorder.",
+  return Locale.format("Leveling Advisor %s — GPL-3.0 — data: QuestieDB Forever (GPL-3.0), outof.games, OpenMap (MIT), Blizzard client tables (wago.tools), an in-game census of map sizes and your own recorder; walking maps: Shortest Path Forever (GPL-3.0-or-later).",
     tostring(ns.VERSION)) .. " "
     .. (game and Locale.format("Game data %s.", tostring(game)) or L["Game data not built."])
 end

@@ -115,7 +115,7 @@ describe("tools/build.sh", function()
     local stub = "local _, ns = ...\n"
     writeData(dir, {
       Meta = "local _, ns = ...\nns.Data = ns.Data or {}\nns.Data.meta = {built = \"x\", provisional = true}\n",
-      Zones = stub, NPCs = stub, Dungeons = stub, Quests = stub,
+      Zones = stub, NPCs = stub, Dungeons = stub, Quests = stub, Walk0 = stub, Walk1 = stub, Walk2991 = stub,
     })
     local code, out = build(tmp, dir)
     local zip = zipIn(out, tmp, "%-provisional")
@@ -129,7 +129,8 @@ describe("tools/build.sh", function()
     local tmp = copyWithoutData()
     local dir = tmp .. "/LevelingAdvisor"
     local stub = "local _, ns = ...\n"
-    writeData(dir, { Meta = stub, Zones = stub, NPCs = stub, Dungeons = stub, Quests = stub })
+    writeData(dir, { Meta = stub, Zones = stub, NPCs = stub, Dungeons = stub, Quests = stub, Walk0 = stub,
+      Walk1 = stub, Walk2991 = stub })
     local code, out = build(tmp, dir)
     local zip = zipIn(out, tmp, "")
     run("rm -rf " .. tmp)
@@ -137,6 +138,21 @@ describe("tools/build.sh", function()
     assert.is_falsy(out:find("WARNING", 1, true), out)
     assert.is_truthy(zip, out)
     assert.is_falsy(zip:find("provisional", 1, true))
+  end)
+
+  it("needs the walk data, and refuses it over the 3,000,000-byte gate", function()
+    local tmp = copyWithoutData()
+    local dir = tmp .. "/LevelingAdvisor"
+    local stub = "local _, ns = ...\n"
+    writeData(dir, { Meta = stub, Zones = stub, NPCs = stub, Dungeons = stub, Quests = stub, Walk0 = stub })
+    local code, out = build(tmp, dir)
+    assert.are.equal(1, code, out)
+    assert.is_truthy(out:find("missing Data/Walk1.lua", 1, true), out)
+    writeData(dir, { Walk1 = stub, Walk2991 = "-- " .. string.rep("x", 3000000) .. "\n" })
+    code, out = build(tmp, dir)
+    run("rm -rf " .. tmp)
+    assert.are.equal(1, code, out)
+    assert.is_truthy(out:find("over the 3000000-byte gate", 1, true), out)
   end)
 
   it("fails without the flag when Data files are missing", function()

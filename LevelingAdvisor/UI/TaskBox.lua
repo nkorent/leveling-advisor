@@ -32,7 +32,8 @@ end
 -- Pickup or turn-in: `entries` are the open quests of the step, { place = ..., name = ... }
 -- (the first is `q`'s). One line per place (0.9.0): a pickup "Pick up Quest A, Quest B from
 -- Marshal Dughan" with ALL that place's names (the line wraps in the block), a turn-in "Turn in
--- to Marshal Dughan" followed by the place's quest names when it has several. Each NPC line
+-- to Marshal Dughan" followed by the place's quest names when it has several (a place with
+-- one quest among several places: "Turn in Quest A to Marshal Dughan"). Each NPC line
 -- carries its own mark. `words` (several pickups only) is the compact form for one-line
 -- places: "Pick up 4 quests from Marshal Dughan" for one giver, "Pick up 4 quests here" for
 -- several; turn-ins to several places "Turn in 4 quests here" (one place: the first line).
@@ -62,7 +63,14 @@ local function placeModel(db, q, qname, entries, kind, names)
     if kind == "pickup" then
       line = { text = Locale.format("Pick up %s from %s", ns.Util.nameList(g.quests, #g.quests), g.name), done = false }
     else
-      line = { text = npc and Locale.format("Turn in to %s", g.name) or Locale.format("Turn in at %s", g.name), done = false }
+      local one = total > 1 and #g.quests == 1 and g.quests[1] -- the title names no quest: the line does
+      local text
+      if one then
+        text = npc and Locale.format("Turn in %s to %s", one, g.name) or Locale.format("Turn in %s at %s", one, g.name)
+      else
+        text = npc and Locale.format("Turn in to %s", g.name) or Locale.format("Turn in at %s", g.name)
+      end
+      line = { text = text, done = false }
     end
     if npc then setMark(line, g.name, g.place.id) end
     lines[#lines + 1] = line

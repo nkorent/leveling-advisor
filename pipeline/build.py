@@ -25,6 +25,10 @@ quest level (the estimate when no game level) over the kept quests whose giver i
 Data files are written to a staging directory next to the report (outside the addon) first and
 moved into place only when all five were written, so a failed build leaves the previous files
 untouched and nothing stray inside the addon.
+
+The walk graph (Walk*.lua) is built by ``python -m pipeline walk`` (pipeline/walk.py). A build lists
+its SPF source in Meta.lua when the Walk files in the output hold SPF data; ``--without spf`` writes
+them empty instead (no walk data, no dots in game) and leaves the source out.
 """
 from __future__ import annotations
 
@@ -47,7 +51,7 @@ from pipeline.emit import emit_dungeons, emit_meta, emit_npcs, emit_quests, emit
 from pipeline.poi import OPENMAP_COMMIT, load_openmap_levels
 from pipeline.merge import QUESTIE_FRIENDLY, giver_factions, merge, spawn_check
 from pipeline.questiedb import load_questiedb
-from pipeline import recorder_import
+from pipeline import recorder_import, walk
 from pipeline.recorder_import import load_recorder
 
 COORD_TOLERANCE = 5.0     # map units (0-100); a census `here` record farther than this fails
@@ -367,6 +371,8 @@ def build(oog_quests: dict[int, dict], oog_npcs: dict[int, dict], out_dir: Path,
     if not oog_quests:
         raise BuildInputError("no outof.games quests to build from")
     without = frozenset(without)
+    walk_off = walk.WALK_SOURCE in without       # the walk files come from `pipeline walk`, not the merge
+    without = without - {walk.WALK_SOURCE}
     out_dir, report_path = Path(out_dir), Path(report_path)
     if questie is None:
         questie = questiedb.quests if questiedb is not None else {}
@@ -484,6 +490,9 @@ def build(oog_quests: dict[int, dict], oog_npcs: dict[int, dict], out_dir: Path,
     sources += [CLIENT_TABLES_SOURCE.format(build=b) for b in _client_table_builds(out_zones)]
     if recorder and "recorder" not in without:
         sources.append("recorder")
+    walk_source = None if walk_off else walk.shipped_source(out_dir)
+    if walk_source:
+        sources.append(walk_source)
     meta = {"built": built or date.today().isoformat(), "gameData": _game_data(oog_quests), "sources": sources,
             "counts": {"quests": len(quests), "npcs": len(out_npcs)}}
     if provisional:
@@ -495,6 +504,7 @@ def build(oog_quests: dict[int, dict], oog_npcs: dict[int, dict], out_dir: Path,
         "NPCs": lambda p: emit_npcs(out_npcs, p),
         "Dungeons": lambda p: emit_dungeons(out_dungeons, p),
         "Quests": lambda p: emit_quests(quests, p, stubs),
+        **(walk.empty_writers() if walk_off else {}),
     })
 
     report.update({

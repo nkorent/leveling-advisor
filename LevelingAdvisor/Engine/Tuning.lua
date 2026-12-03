@@ -121,4 +121,70 @@ ns.Tuning = {
     ARRIVE_YDS = 150,
     BOARD_YDS = 50,
   },
+  -- The way on the map (0.10.0): the walk over the walk graph from the player to the guide's
+  -- waypoint (Engine/WalkRoute.lua). World yards.
+  WAY = {
+    -- Each end joins up to SNAP_NODES graph nodes within SNAP_YD by a straight leg; with none in
+    -- reach there is no way.
+    SNAP_YD = 40,
+    SNAP_NODES = 4,
+    -- No way is looked for past MAX_WAY_YD straight (D), and none is drawn when the walk found is
+    -- longer than CAP_FACTOR x D + CAP_YD: water or a lift most likely lies between.
+    MAX_WAY_YD = 5000,
+    CAP_FACTOR = 4,
+    CAP_YD = 500,
+    -- The search keeps to the box of the two ends widened by SCOPE_YD and ends with no way when it
+    -- would reach more than NODE_BUDGET nodes (so it expands no more either): a way that needs
+    -- more shows nothing. A node reached costs about 136 bytes in WoW's Lua 5.1 (6 arrays of
+    -- 16-byte slots and a 40-byte hash node), and the arrays grow by powers of two: the spec's
+    -- 40,000 would peak near 8.9 MB, over the owner's 5 MB; 15,000 peaks near 2.2 MB (16,384
+    -- slots). Synthetic 3,000-yd searches reach 2-6 K nodes, 4,900-yd ones about 12.5 K (0.10.0
+    -- Task 2); on the shipped data a 3,600-yd way reaches about 4.5 K (tools/way-eval.lua).
+    -- In game the search runs in slices (Scheduler:addJob) that end once SLICE_MS have passed.
+    -- The clock is read every 100 expanded nodes (RouteImprove's CHECK_EVERY), some 1.5 ms of
+    -- them on the shipped data interpreted, so 6 keeps a slice within about 8 ms (measured
+    -- 7.8-8.1 ms at the longest under luajit -joff and Lua 5.5; with 8 they ran to 10 ms).
+    SCOPE_YD = 600,
+    NODE_BUDGET = 15000,
+    SLICE_MS = 6,
+    -- Avoidance (the owner, 2026-12-03 01:50: "Zaobilazi"). Walking on from a node of the other
+    -- faction's town costs HOSTILE_FACTOR times more, and from a node of an area DANGER_LEVELS or
+    -- more levels above the player DANGER_FACTOR times more (the larger when both). A cost, never
+    -- a block: with no way round, the way still goes through. 2.4 = 1.5 x 1.6, the walk graph's
+    -- off-road factor: a town's road runs through it, so a way round off the road is taken while
+    -- it is up to 1.5 times the stretch through on the road; on like ground, up to 2.4 times.
+    HOSTILE_FACTOR = 2.4,
+    DANGER_FACTOR = 2.4,
+    DANGER_LEVELS = 5,
+    -- Smoothing: an open node's block and its 8 neighbours are walkable on its layer, so the
+    -- square of OPEN_YD around the node is (a block's narrowest: 3 cells of 7.96 yd). A cut
+    -- that stays in such squares of one layer replaces the points it skips.
+    OPEN_YD = 23,
+    -- Progress: the way's start moves to the player's place on the nearest of the next AHEAD
+    -- segments; within DONE_YD of the target the way ends (the game's waypoint goes at ~40 yd).
+    AHEAD = 16,
+    DONE_YD = 10,
+    -- When the way is looked for (Core/Way.lua): the guide's target and the player's place are
+    -- checked every CHECK_S, the progress every PROGRESS_S. A new target, a new continent,
+    -- leaving an instance or a jump of more than JUMP_YD between two checks (the Hearthstone, a
+    -- portal, a taxi landing) looks again; so does being more than OFF_YD off the way on
+    -- OFF_CHECKS checks in a row, at most every AGAIN_S. With no way (none was found, or the way
+    -- ended), going RETRY_YD from where that was settled looks again, at most every AGAIN_S: a
+    -- target too far at first comes into reach.
+    CHECK_S = 1,
+    PROGRESS_S = 0.25,
+    JUMP_YD = 100,
+    OFF_YD = 30,
+    OFF_CHECKS = 2,
+    AGAIN_S = 2,
+    RETRY_YD = 100,
+    -- The dots, in screen pixels so a zoom keeps them even: one every MAP_DOT_PX on the world
+    -- map, MAP_DOT_SIZE_PX wide, at most MAP_MAX_DOTS; one every MINIMAP_DOT_PX on the minimap,
+    -- at most MINIMAP_MAX_DOTS.
+    MAP_DOT_PX = 12,
+    MAP_DOT_SIZE_PX = 6,
+    MAP_MAX_DOTS = 200,
+    MINIMAP_DOT_PX = 10,
+    MINIMAP_MAX_DOTS = 48,
+  },
 }

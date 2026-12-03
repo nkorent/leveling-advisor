@@ -618,7 +618,8 @@ describe("the compass", function()
   end)
 
   it("one SUPER_TRACKING_CHANGED refreshes it once", function()
-    local ns, _, _, _, Compass = load()
+    -- the way on the map off: it would read the position too (Core/Way.lua)
+    local ns, _, _, _, Compass = load({ db = { settings = { wayMap = false, wayMinimap = false } } })
     local reads = world.reads
     ns.Events.dispatch("SUPER_TRACKING_CHANGED")
     assert.equal(reads + 1, world.reads) -- each refresh while shown updates once

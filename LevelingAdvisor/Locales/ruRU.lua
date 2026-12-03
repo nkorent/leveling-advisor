@@ -205,8 +205,8 @@ ns.Locale.register("ruRU", {
   ["Leaves this stop out of the turn-in route. Its quests stay in your log to turn in later."] = "Убирает эту остановку из маршрута сдачи. Её задания остаются в журнале, их можно сдать позже.",
   ["Level %s"] = "Уровень %s",
   ["Level %s@@a level range, 22–28"] = "Уровни %s",
-  ["Leveling Advisor %s — GPL-3.0 — data: QuestieDB Forever (GPL-3.0), outof.games, OpenMap (MIT), Blizzard client tables (wago.tools), an in-game census of map sizes and your own recorder."] =
-    "Leveling Advisor %s — GPL-3.0 — данные: QuestieDB Forever (GPL-3.0), outof.games, OpenMap (MIT), таблицы клиента Blizzard (wago.tools), внутриигровой замер размеров карт и ваши собственные записи.",
+  ["Leveling Advisor %s — GPL-3.0 — data: QuestieDB Forever (GPL-3.0), outof.games, OpenMap (MIT), Blizzard client tables (wago.tools), an in-game census of map sizes and your own recorder; walking maps: Shortest Path Forever (GPL-3.0-or-later)."] =
+    "Leveling Advisor %s — GPL-3.0 — данные: QuestieDB Forever (GPL-3.0), outof.games, OpenMap (MIT), таблицы клиента Blizzard (wago.tools), внутриигровой замер размеров карт и ваши собственные записи; карты пеших путей: Shortest Path Forever (GPL-3.0-or-later).",
   ["Leveling Advisor: Export"] = "Leveling Advisor: экспорт",
   ["Leveling Advisor: given to you when you accept the quest"] = "Leveling Advisor: выдается при принятии задания",
   ["Leveling Advisor: needed for %s"] = "Leveling Advisor: требуется для задания «%s»",
@@ -354,6 +354,8 @@ ns.Locale.register("ruRU", {
   ["Show pins for all recommended quest givers"] = "Показывать значки всех рекомендуемых заданий на карте",
   ["Show the Leveling Advisor section next to the quest tracker"] = "Показывать раздел Leveling Advisor рядом со списком задач",
   ["Show the compass"] = "Показывать компас",
+  ["Show the way on the minimap"] = "Показывать путь на мини-карте",
+  ["Show the way on the world map"] = "Показывать путь на карте мира",
   ['Showing %d of %d quests for "%s"'] = {
     one = "Показано %d из %d задания по запросу «%s»",
     few = "Показано %d из %d заданий по запросу «%s»",
@@ -423,6 +425,8 @@ ns.Locale.register("ruRU", {
   ["Tracking %s on the map."] = "Отслеживается на карте: %s.",
   ["Turn in"] = "Сдать задание",
   ["Turn in %d"] = "Сдать: %d",
+  ["Turn in %s at %s"] = "Сдайте «%s»: %s",
+  ["Turn in %s to %s"] = "Сдайте «%s»: %s",
   ["Turn in at %s"] = "Место сдачи: %s",
   ["Turn in to %s"] = "Сдайте задание: %s",
   ["Turn in yourself: %s"] = "Сдайте сами: %s",
@@ -449,6 +453,8 @@ ns.Locale.register("ruRU", {
   ["When checked, the advisor recommends elite and group quests too."] = "Если включено, советник рекомендует также элитные и групповые задания.",
   ["When checked, the waypoint moves to your next step on its own."] = "Если включено, точка маршрута сама переходит к следующему шагу.",
   ["When checked, the world map shows a pin at every quest giver the advisor recommends."] = "Если включено, на карте мира отмечен значком каждый персонаж, дающий рекомендуемое задание.",
+  ["When checked, the minimap shows gold dots along the walking way to your waypoint."] = "Если включено, на мини-карте золотые точки показывают пеший путь до точки маршрута.",
+  ["When checked, the world map shows gold dots along the walking way to your waypoint: along roads, round cliffs and water. Where the addon does not know the ground, it shows none."] = "Если включено, на карте мира золотые точки показывают пеший путь до точки маршрута: по дорогам, в обход скал и воды. Где аддону неизвестна местность, точек нет.",
   ["guide paused — click %s to go on with the turn-in route, or %s to go back to your leveling quests."] = "гид на паузе — нажмите «%s», чтобы продолжить сдачу заданий, или «%s», чтобы вернуться к прокачке.",
   ["Turn-in route"] = "Сдача заданий",
   ["Turn-in route done."] = "Сдача заданий завершена.",

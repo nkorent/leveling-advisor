@@ -230,8 +230,7 @@ describe("the journey line on the world map", function()
         return map
       end
     end
-    local _
-    ns, env, fake, _ = ui.load({ state = withDone(FOUR), worldMap = opts.worldMap ~= false, wrap = wrap,
+    ns, env, fake = ui.load({ state = withDone(FOUR), worldMap = opts.worldMap ~= false, wrap = wrap,
       globals = { EventRegistry = registry } })
     fake.flush()
     wm = env.WorldMapFrame
@@ -299,6 +298,49 @@ describe("the journey line on the world map", function()
     stand(1439, 38, 41)
     assert.is_true(J.start())
   end
+
+  it("while a way to the journey's next stop shows, the line leaves out its first segment; a way elsewhere leaves it whole", function()
+    load({ way = true })
+    -- Darkshore (1439): (0,0) is world x 1000, y 2000; (1,1) is x 0, y 1000
+    env.C_Map.GetWorldPosFromMapPos = function(m, pos)
+      if m == 1439 then return 1414, ui.vector(1000 - 1000 * pos.y, 2000 - 1000 * pos.x) end
+    end
+    local listeners, current = {}, nil
+    ns.Way = {
+      current = function() return current end,
+      onChange = function(fn) listeners[#listeners + 1] = fn end,
+      progressed = function() end,
+    }
+    ns.UI.WayMap.hook()
+    local function announce() for _, fn in ipairs(listeners) do fn() end end
+    local function wayTo(tx, ty, version)
+      current = { version = version, mapID = 1414, n = 1, first = 1, x = {}, y = {}, tx = tx, ty = ty }
+      announce()
+      tick()
+    end
+    start()
+    open(1439)
+    drawn(DARKSHORE) -- no way yet
+    local stop = J.steps(1)[1] -- the next stop, as a map point (0-100)
+    local sx, sy = 1000 - 10 * stop.y, 2000 - 10 * stop.x
+    wayTo(sx + 2, sy - 3, 1) -- within a few yards of the stop
+    drawn({ DARKSHORE[2], DARKSHORE[3] }) -- the line starts at the first stop
+    stand(1439, 40, 41)
+    tick(0.3) -- a move changes nothing while the way shows
+    drawn({ DARKSHORE[2], DARKSHORE[3] })
+    wayTo(sx + 100, sy, 2) -- a way to something else: the line is whole
+    drawn({ { 400, -205, 550, -124.5 }, DARKSHORE[2], DARKSHORE[3] })
+    wayTo(sx, sy, 3)
+    drawn({ DARKSHORE[2], DARKSHORE[3] })
+    current = nil
+    announce()
+    tick()
+    drawn({ { 400, -205, 550, -124.5 }, DARKSHORE[2], DARKSHORE[3] }) -- the way's end: the player's point is back
+    ns.Settings.set("wayMap", false)
+    wayTo(sx, sy, 4)
+    drawn({ { 400, -205, 550, -124.5 }, DARKSHORE[2], DARKSHORE[3] }) -- the setting off: the full line
+    assert.same({}, env.errors)
+  end)
 
   it("is our own frame under the canvas: made with no parent, all points on the canvas, the mouse off", function()
     load()

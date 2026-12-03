@@ -51,7 +51,7 @@ describe("Settings", function()
   it("returns defaults when unset", function()
     local ns = setup()
     for _, k in ipairs({ "elite", "dungeons", "pinsAll", "recorder", "minimap", "giverRibbon", "guide", "taskBox",
-        "compass" }) do
+        "compass", "wayMap", "wayMinimap" }) do
       assert.is_true(ns.Settings.get(k))
     end
     assert.equal(7, ns.Settings.get("markerIcon"))
@@ -60,7 +60,8 @@ describe("Settings", function()
     assert.is_nil(ns.Settings.get("compassPos"))
     assert.same({ elite = true, dungeons = true, pinsAll = true, recorder = true, minimap = true,
       giverRibbon = true, guide = true, markerIcon = 7, taskBox = true, sectionCollapsed = false,
-      compass = true, pinScale = 1, fontScale = 1, windowScale = 1, compassScale = 1, sectionSteps = 10 }, ns.Settings.DEFAULTS)
+      compass = true, pinScale = 1, fontScale = 1, windowScale = 1, compassScale = 1, sectionSteps = 10,
+      wayMap = true, wayMinimap = true }, ns.Settings.DEFAULTS)
     assert.is_nil(ns.Settings.PER_CHARACTER.markerIcon) -- per account
     assert.is_nil(ns.Settings.PER_CHARACTER.taskBox)
     assert.is_nil(ns.Settings.PER_CHARACTER.sectionPos)
@@ -125,14 +126,14 @@ describe("Settings", function()
 
   -- spec 5.9: every data source is credited in the About line (final review).
   local SOURCES = "data: QuestieDB Forever (GPL-3.0), outof.games, OpenMap (MIT), Blizzard client tables (wago.tools),"
-    .. " an in-game census of map sizes and your own recorder."
+    .. " an in-game census of map sizes and your own recorder; walking maps: Shortest Path Forever (GPL-3.0-or-later)."
 
   it("aboutLine with and without data meta", function()
     local ns = setup()
-    assert.equals("Leveling Advisor 0.9.2 — GPL-3.0 — " .. SOURCES .. " Game data not built.",
+    assert.equals("Leveling Advisor 0.10.0 — GPL-3.0 — " .. SOURCES .. " Game data not built.",
       ns.Settings.aboutLine())
     ns.Data = { meta = { gameData = "1.60.1" } }
-    assert.equals("Leveling Advisor 0.9.2 — GPL-3.0 — " .. SOURCES .. " Game data 1.60.1.",
+    assert.equals("Leveling Advisor 0.10.0 — GPL-3.0 — " .. SOURCES .. " Game data 1.60.1.",
       ns.Settings.aboutLine())
   end)
 
@@ -158,9 +159,11 @@ describe("Settings", function()
       "Guide: set a waypoint to the next step automatically",
       "Show the Leveling Advisor section next to the quest tracker",
       "Show the compass",
+      "Show the way on the world map",
+      "Show the way on the minimap",
     }
 
-    it("uses Settings when present and builds nine labelled checkboxes", function()
+    it("uses Settings when present and builds eleven labelled checkboxes", function()
       local registered = {}
       local cat = { GetID = function() return 42 end }
       local ns, _, _, created = setup({
@@ -175,7 +178,7 @@ describe("Settings", function()
       assert.equals(cat, registered.cat)
       assert.equals("Leveling Advisor", registered.name)
       local boxes = checkboxes(created)
-      assert.equals(9, #boxes)
+      assert.equals(11, #boxes)
       for i, b in ipairs(boxes) do assert.equals(LABELS[i], b.Text.text) end
       -- OnShow reflects settings
       registered.frame.scripts.OnShow(registered.frame)
@@ -254,7 +257,7 @@ describe("Settings", function()
         if f.name == "Leveling Advisor" then panels = panels + 1 end
       end
       assert.equals(1, panels)
-      assert.equals(9, #checkboxes(created))
+      assert.equals(11, #checkboxes(created))
     end)
 
     it("registers its panel once", function()
@@ -271,7 +274,7 @@ describe("Settings", function()
       ns.Settings.open()
       assert.equals(cat, ns.Settings.registerPanel())
       assert.equals(1, registered)
-      assert.equals(9, #checkboxes(created))
+      assert.equals(11, #checkboxes(created))
     end)
 
     it("falls back to the legacy opener", function()

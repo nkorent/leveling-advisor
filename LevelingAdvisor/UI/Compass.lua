@@ -209,22 +209,10 @@ end
 
 -- A spot { mapID, x, y } (0-100) -> its continent and world position, or nil (once per target).
 local function worldOf(p)
-  local M = C_Map
-  if type(p) ~= "table" or type(M) ~= "table" or type(M.GetWorldPosFromMapPos) ~= "function" then return nil end
+  if type(p) ~= "table" then return nil end
   local mx, my = number(p.x), number(p.y)
   if not (mx and my) then return nil end
-  local pos = type(CreateVector2D) == "function" and call(CreateVector2D, mx / 100, my / 100) or nil
-  if type(pos) ~= "table" then pos = { x = mx / 100, y = my / 100 } end
-  local continent, world = call(M.GetWorldPosFromMapPos, p.mapID, pos)
-  continent, world = number(continent), readable(world)
-  if not continent or type(world) ~= "table" then return nil end
-  local x, y = number(world.x), number(world.y)
-  if not (x and y) then
-    local gx, gy = method(world, "GetXY")
-    x, y = number(gx), number(gy)
-  end
-  if not (x and y) then return nil end
-  return continent, x, y
+  return ns.Util.worldPos(p.mapID, mx / 100, my / 100)
 end
 
 ---------------------------------------------------------------------------
@@ -289,14 +277,12 @@ function onUpdate(_, dt)
   end
 end
 
--- The guide's waypoint while the guide runs, the waypoint is up and ours, and the setting is
--- on; else nil.
+-- The guide's target (MapPins.guideTarget, shared with the way on the map) while the setting is
+-- on; else nil. After arrival it holds, and the compass stays hidden (`reached`) until the next
+-- target.
 local function wanted()
   if ns.Settings.get("compass") == false then return nil end
-  local G = ns.UI.Guide
-  if type(G) ~= "table" or not G.enabled() or G.paused() then return nil end
-  if not ns.MapPins.isOurWaypoint() then return nil end
-  return ns.MapPins.taskPlace()
+  return ns.MapPins.guideTarget()
 end
 
 local function superTracked()

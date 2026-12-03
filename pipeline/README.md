@@ -22,6 +22,7 @@ Commands (from the repo root):
     .venv/bin/python -m pipeline build                  # -> LevelingAdvisor/Data/*.lua + data/build/report.json
     .venv/bin/python -m pipeline build --provisional    # same, before the in-game census exists
     .venv/bin/python -m pipeline poi                    # OpenMap + census -> data/curated/*.generated.toml
+    .venv/bin/python -m pipeline walk --fetch           # SPF's walking maps -> LevelingAdvisor/Data/Walk*.lua
     luajit tools/engine-smoke.lua                       # run the real engine on the generated Data files
 
 `build` needs `data/census/maps.json` and `data/curated/{zones,dungeons}.toml`; without them it exits 2.
@@ -41,6 +42,22 @@ through the classic continent bounds, which must reproduce the census continent 
 which always win; generated links from or to a zone that `zones.toml` does not define are dropped
 (counted in the report notes), and a zone can drop generated links with
 `drop_generated = [[to, "kind"], ...]`. `build --without openmap` removes the generated rows.
+
+## The walk graph (`walk`)
+
+`walk` reduces Shortest Path Forever's walking maps (GPL-3.0-or-later; a sparse, shallow checkout at the
+commit pinned in `pipeline/spf_pin.json`, in git-ignored `data/vendor/spf/`; `--fetch` makes it) to the
+walk graph the addon draws its way from: `LevelingAdvisor/Data/Walk0.lua` (Eastern Kingdoms),
+`Walk1.lua` (Kalimdor) and `Walk2991.lua` (Zephras Isle), each with SPF's attribution in its header, and
+the SPF line in `Data/Meta.lua`'s sources. It also reads `LevelingAdvisor/Data/Zones.lua`, `NPCs.lua`,
+`Quests.lua` and `data/census/maps.json` (area levels, and the quest points that keep an island's
+nodes). It stops with exit 2, writing nothing, when the checkout's commit, a file's SHA-256, the bake
+header (client build, format numbers, grid, stream counts) or the stream layout is not the pinned one,
+or when the files would pass 3,000,000 bytes. `data/build/walk-report.json` gives per map the tiles,
+nodes, edges, bends, bytes, what was dropped and the golden checks (bridges, docks, city gates, roads).
+The method and its parameters are in pipeline/walk.py's docstring; the source pin in
+`data/REFERENCE_SOURCES.md`. A full run takes about two minutes on 8 processes (`--workers`).
+`build --without spf` writes the Walk files empty (no dots in game).
 
 ## Crawl cache and refreshing after a game patch
 

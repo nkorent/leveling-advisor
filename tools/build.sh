@@ -81,7 +81,7 @@ if [ "${LA_BUILD_SKIP_TESTS:-0}" != "1" ]; then
 fi
 
 missing=0
-for f in Meta Zones NPCs Dungeons Quests; do
+for f in Meta Zones NPCs Dungeons Quests Walk0 Walk1 Walk2991; do
   if [ ! -f "$ADDON/Data/$f.lua" ]; then
     echo "build: missing Data/$f.lua" >&2
     missing=1
@@ -89,6 +89,15 @@ for f in Meta Zones NPCs Dungeons Quests; do
 done
 if [ "$missing" = 1 ] && [ "$ALLOW_MISSING" = 0 ]; then
   echo "build: data files missing (pass --allow-missing-data to build anyway)" >&2
+  exit 1
+fi
+# The walk graph (0.10.0) stays within the pipeline's gate: 3,000,000 bytes for the three files.
+walk=0
+for f in "$ADDON"/Data/Walk*.lua; do
+  [ -f "$f" ] && walk=$((walk + $(wc -c < "$f")))
+done
+if [ "$walk" -gt 3000000 ]; then
+  echo "build: the walk data (Data/Walk*.lua) is $walk bytes, over the 3000000-byte gate" >&2
   exit 1
 fi
 

@@ -765,6 +765,17 @@ function MapPins.taskPlace()
   return nil
 end
 
+-- The guide's target: taskPlace() while the guide runs and is not paused, else nil. The compass
+-- (UI/Compass.lua) and the way on the map (Core/Way.lua) both point at it, so they never
+-- disagree. It holds after the game clears our waypoint on arrival (task() keeps our task); a
+-- quest the player super-tracked from the quest log has no spot of ours, so it gives nil. UI/Guide.lua
+-- loads after this file: read when called.
+function MapPins.guideTarget()
+  local G = ns.UI and ns.UI.Guide
+  if type(G) ~= "table" or not G.enabled() or G.paused() then return nil end
+  return MapPins.taskPlace()
+end
+
 -- fn() is called after every successful setWaypoint and after releaseOurs.
 function MapPins.onWaypoint(fn)
   if type(fn) == "function" then listeners[#listeners + 1] = fn end

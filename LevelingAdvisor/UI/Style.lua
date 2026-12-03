@@ -296,6 +296,7 @@ function Style.button(parent, label, width)
 end
 
 local DISC = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
+Style.DISC = DISC -- also the way's dots on the maps (UI/WayMap.lua)
 local SHIELD = "Interface\\AddOns\\" .. tostring(addonName) .. "\\Media\\PinShield"
 
 -- The round "Show on Map" button: gold ring, dark disc, the pin's shield.
