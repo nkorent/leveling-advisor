@@ -17,7 +17,7 @@ local _, ns = ...
 -- Ids. A node's id is tileId * 4096 + block * 8 + part, tileId = mapSlot * 16384 + tile key: it names
 -- the node without reading anything, and stays valid while the graph lives (a dropped tile is indexed
 -- again). A bend's index is tileId * 2^19 + (block * 8 + part) * 64 + its place among the node's
--- bends. fromTables numbers nodes by index (the maps in ascending order, one after the other).
+-- bends.
 --
 -- Edges: `for to, yards, factor, bendFirst, bendCount in g:edges(id) do ... end`. The iterator is one
 -- shared function and its state one of CURSORS reused cursors: a call makes no table and no closure,
@@ -204,11 +204,6 @@ end
 -- (slot, local index, block) of a node id, or nil.
 function Graph:locate(id)
   if type(id) ~= "number" or id < 0 or id % 1 ~= 0 then return nil end
-  local st = self.static
-  if st then
-    if id >= 1 and id <= st.n then return st, id, 0 end
-    return nil
-  end
   local tileId = floor(id / NODE_IDS)
   local slot = self:tile(tileId)
   if not slot then return nil end
@@ -231,28 +226,9 @@ end
 function Graph:node(id)
   local t, i, b = self:locate(id)
   if not t then return nil end
-  if t == self.static then
-    local m = t.meta[i]
-    return t.x[i], t.y[i], m % 2, floor(m / 4) % 4, floor(m / 16), floor(m / 2) % 2 == 1
-  end
   local meta = t.node[i] % META
   local x, y = cellXY(t, b, meta % 16)
   return x, y, floor(meta / 16) % 2, floor(meta / 64) % 4, floor(meta / 256), floor(meta / 32) % 2 == 1
-end
-
--- A static graph's next edge (fromTables).
-local function nextStatic(c)
-  local t, j = c.g.static, c.at
-  if j >= c.stop then return nil end
-  c.at = j + 1
-  local px, py, yards = t.x[c.i], t.y[c.i], 0
-  local first, count = t.eb[j], t.bends[j]
-  for k = first, first + count - 1 do
-    yards = yards + sqrt((t.bx[k] - px) ^ 2 + (t.by[k] - py) ^ 2)
-    px, py = t.bx[k], t.by[k]
-  end
-  local to = t.to[j]
-  return to, yards + sqrt((t.x[to] - px) ^ 2 + (t.y[to] - py) ^ 2), t.factor[j], first, count
 end
 
 -- A tile's next edge, read from the tile's string at the cursor. The cursor holds only numbers: the
@@ -332,18 +308,12 @@ function Graph:edges(id)
   if not t then return noEdge end
   local c = self.cursors[self.cursor]
   self.cursor = self.cursor % CURSORS + 1
-  if t == self.static then
-    c.i, c.at, c.stop = i, t.e0[i], t.e0[i + 1]
-    return nextStatic, c
-  end
   start(c, t, i, b)
   return nextEdge, c
 end
 
 function Graph:bend(i)
   if type(i) ~= "number" then return nil end
-  local st = self.static
-  if st then return st.bx[i], st.by[i] end
   local tileId = floor(i / BEND_IDS)
   local rest = i - tileId * BEND_IDS
   local t, n, b = self:locate(tileId * NODE_IDS + floor(rest / 64))
@@ -367,16 +337,6 @@ end
 
 function Graph:nodesNear(mapID, x, y, radius, out)
   local dist, r2, n = self.dist, radius * radius, 0
-  local st = self.static
-  if st then
-    local range = self.ranges[mapID]
-    if not range then return 0 end
-    for i = range[1], range[2] do
-      local d2 = (st.x[i] - x) ^ 2 + (st.y[i] - y) ^ 2
-      if d2 <= r2 then n = insert(out, dist, n, i, d2) end
-    end
-    return n
-  end
   local mapSlot = self.mapSlot[mapID]
   if not mapSlot then return 0 end
   for tx = floor((x - radius) / TILE), floor((x + radius) / TILE) do
@@ -405,17 +365,10 @@ function Graph:nodesNear(mapID, x, y, radius, out)
   return n
 end
 
--- How many tiles are indexed now (debug, specs).
-function Graph:tilesCached()
-  local n = 0
-  for _ in next, self.slotOf do n = n + 1 end
-  return n
-end
-
 -- A cursor with every field it will hold, so using it never grows it.
 local function newCursor(g)
   return { g = g, at = 0, count = 0, near = 0, mask = 0, d = 0, xpos = 0, fpos = 0, cpos = 0, bpos = 0, gx = 0,
-    gy = 0, sx = 0, sy = 0, b = 0, tileId = 0, mapBase = 0, bendBase = 0, bord = 0, i = 0, stop = 0 }
+    gy = 0, sx = 0, sy = 0, b = 0, tileId = 0, mapBase = 0, bendBase = 0, bord = 0 }
 end
 
 local function newGraph()
@@ -437,46 +390,6 @@ function WalkGraph.new(data)
   table.sort(maps)
   for slot, mapID in ipairs(maps) do
     g.mapSlot[mapID], g.tiles[slot] = slot, data[mapID]
-  end
-  return g
-end
-
--- For specs: t = { [map] = { nodes = { {x, y, layer, faction, level, open}, ... },
---   edges = { {a, b, factor, bends = { {x, y}, ... }}, ... } } }, a and b node indexes of that map.
-function WalkGraph.fromTables(t)
-  local g = newGraph()
-  local s = { x = {}, y = {}, meta = {}, e0 = {}, to = {}, factor = {}, eb = {}, bends = {}, bx = {}, by = {},
-    n = 0 }
-  g.static, g.ranges = s, {}
-  local maps = {}
-  for mapID in next, t do maps[#maps + 1] = mapID end
-  table.sort(maps)
-  local ne, nb = 0, 0
-  for _, mapID in ipairs(maps) do
-    local m, base = t[mapID], s.n
-    local out = {}
-    for _, e in ipairs(m.edges or {}) do
-      out[e[1]] = out[e[1]] or {}
-      out[e[1]][#out[e[1]] + 1] = e
-    end
-    for i, nd in ipairs(m.nodes or {}) do
-      local id = base + i
-      s.x[id], s.y[id] = nd[1], nd[2]
-      s.meta[id] = (nd[3] or 0) + 2 * (nd[6] and 1 or 0) + 4 * (nd[4] or 0) + 16 * (nd[5] or 0)
-      s.e0[id] = ne + 1
-      for _, e in ipairs(out[i] or {}) do
-        ne = ne + 1
-        s.to[ne], s.factor[ne], s.eb[ne] = base + e[2], e[3] or 1, nb + 1
-        for _, p in ipairs(e.bends or {}) do
-          nb = nb + 1
-          s.bx[nb], s.by[nb] = p[1], p[2]
-        end
-        s.bends[ne] = nb + 1 - s.eb[ne]
-      end
-      s.n = id
-    end
-    s.e0[s.n + 1] = ne + 1
-    g.ranges[mapID] = { base + 1, s.n }
   end
   return g
 end

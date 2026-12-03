@@ -240,6 +240,31 @@ function Util.worldPos(mapID, x, y)
   return continent, wx, wy
 end
 
+-- The world place of a spot { mapID, x, y } (x and y 0-100 on its map; MapPins' tables): as
+-- worldPos. nil for no spot or one without numbers. The compass and the way each hold it once per
+-- target.
+function Util.placeWorld(p)
+  if type(p) ~= "table" then return nil end
+  local x, y = Util.readableNumber(p.x), Util.readableNumber(p.y)
+  if not (x and y) then return nil end
+  return Util.worldPos(p.mapID, x / 100, y / 100)
+end
+
+-- The player's world place (UnitPosition): x (north), y (west) in yards and the continent (the
+-- instance map); nil in an instance or without a readable answer.
+function Util.playerWorld()
+  local x, y, _, here = Util.call(UnitPosition, "player")
+  x, y, here = Util.readableNumber(x), Util.readableNumber(y), Util.readableNumber(here)
+  if not (x and y and here) then return nil end
+  return x, y, here
+end
+
+-- Yards between two world places.
+function Util.dist(ax, ay, bx, by)
+  local dx, dy = bx - ax, by - ay
+  return math.sqrt(dx * dx + dy * dy)
+end
+
 -- NPC id is the 6th "-" separated field of Creature-/Vehicle- GUIDs.
 function Util.npcIDFromGUID(guid)
   guid = Util.readable(guid)

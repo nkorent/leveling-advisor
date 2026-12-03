@@ -28,31 +28,24 @@ local function planKey(last)
 end
 
 -- One pass over the plan's steps in `state`: the index of its current step (nil when none is
--- left), whether some open-looking action belongs to a quest ruled out since the plan was made,
--- and with `pos` (the player on the plan's map) the yards to the nearest open step after the
--- current one.
-local function scan(plan, state, db, pos)
-  local current, anyDropped, nearest = nil, false, nil
+-- left), and whether some open-looking action belongs to a quest ruled out since the plan was made.
+local function scan(plan, state, db)
+  local current, anyDropped = nil, false
   local steps = plan.steps
   for i = 1, #steps do
-    local step, open = steps[i], false
-    local actions = step.actions or EMPTY
+    local actions = steps[i].actions or EMPTY
     for j = 1, #actions do
       local a = actions[j]
       if not Advisor.actionDone(a[1], a[2], state, a[3]) then
-        if Advisor.questDropped(db, a[1], state) then anyDropped = true else open = true end
-      end
-    end
-    if open then
-      if not current then
-        current = i
-      elseif pos then
-        local d = ns.Geo.distance(db, pos, step)
-        if d and (nearest == nil or d < nearest) then nearest = d end
+        if Advisor.questDropped(db, a[1], state) then
+          anyDropped = true
+        elseif not current then
+          current = i
+        end
       end
     end
   end
-  return current, anyDropped, nearest
+  return current, anyDropped
 end
 
 -- The plan's first action neither done nor ruled out in `state`, or nil.
@@ -154,22 +147,6 @@ local function lostActions(plan, lost, state, db)
     end
   end
   return skip
-end
-
--- Off the way to the current step where the player stands (`state`, on the plan's map): nearer to
--- a later open step than to it by more than Tuning.ROUTE_OFF_YD, and more than that off the way to
--- it (the detour through the player from the step before it, or from where the plan was made).
--- So standing at the step just done, whose hub the route comes back to later, or walking on to
--- the current step past a later one, is on the route.
-local function offWay(plan, state, db, current, nearest)
-  local D = ns.Tuning.ROUTE_OFF_YD
-  local cur = plan.steps[current]
-  local toCur = nearest and ns.Geo.distance(db, state, cur)
-  if not toCur or toCur - nearest <= D then return false end
-  local from = plan.steps[current - 1] or plan.origin
-  local toFrom = from and ns.Geo.distance(db, from, state)
-  local leg = from and ns.Geo.distance(db, from, cur)
-  return toFrom ~= nil and leg ~= nil and toFrom + toCur - leg > D
 end
 
 -- Whether the player stands in the plan's zone in `state`, with a position.
@@ -290,5 +267,5 @@ end
 
 Rules.planKey, Rules.scan, Rules.firstOpen, Rules.targetOf, Rules.logMove = planKey, scan, firstOpen, targetOf, logMove
 Rules.lostActions = lostActions
-Rules.offWay, Rules.inZone, Rules.dungeonOf, Rules.sameQuests = offWay, inZone, dungeonOf, sameQuests
+Rules.inZone, Rules.dungeonOf, Rules.sameQuests = inZone, dungeonOf, sameQuests
 Rules.pricing, Rules.xpOf, Rules.without, Rules.agrees, Rules.untouched = pricing, xpOf, without, agrees, untouched

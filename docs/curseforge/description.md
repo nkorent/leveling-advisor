@@ -33,7 +33,7 @@ Leveling Advisor reads your character's level, race, class, zone and quest log, 
 ### A route through the zone
 Pick a zone and you get a step-by-step route: where to pick up, what to do, and where to turn in. Each step shows the quests and the XP it is worth.
 - **Planned for the shortest clear time:** the whole zone is ordered at once. An area's objectives are batched into one visit and a chain's returns are done together. On real states it cuts the clear time by about 6% and raises XP per hour by about 7% against one stop at a time.
-- **It follows the plan:** the guide goes through the steps in order, and your progress never reshuffles the list. It plans again only when you leave the route, take or abandon a quest, a step becomes impossible, or a level-up changes the quests. The quest you are doing always stays first.
+- **It follows the plan:** the guide goes through the steps in order, and your progress never reshuffles the list. It plans again only when you go to another zone, take or abandon a quest, a step becomes impossible, or a level-up changes the quests. Walking about the zone keeps your route, and **"Best route from here"** (the minimap button's and the section's right-click menus) plans the most rewarding route from where you stand. The quest you are doing always stays first.
 - **It continues into the next zone,** after the quests already in your log are finished, with real travel: boat, zeppelin, tram, portal, the flights you know and your Hearthstone.
 - **Pickups read as pickups:** "Pick up *quest* from *NPC*" ("Pick up 4 quests from *NPC*" where space is short).
 
@@ -56,7 +56,7 @@ The dungeon that fits your level, chosen by its level range and the dungeon ques
   - Every button, menu item and setting has a tooltip that says what it does.
 - **The Leveling Advisor section.** A section next to the game's quest tracker, left of "All Objectives" with the top edges level, in the tracker's own look. It says what to do at your waypoint, with live counts: "Talk to …", "Turn in to …", "Kill Bloodtusk Raider 3/10", "Collect … — drops from …", "Look for Wanted Poster". Under the step it names the zone and, while the guide runs, the next steps (up to 10, set by "Steps shown", several actions at one place on one line).
   - Hover a line or the title to light it up, then click to open the world map at that place. A pulsing gold ring shows the spot and goes away when the map closes. An objective line opens its own place, and your waypoint stays as it is.
-  - Fold it with its collapse button, and drag its header anywhere. Right-click the header for Pause guide, the two modes, Open the book, reset its position or hide it.
+  - Fold it with its collapse button, and drag its header anywhere. Right-click the header for Pause guide, the two modes, Best route from here, Open the book, reset its position or hide it.
   - **Skip or abandon from the section.** Ctrl+Right-click a step (the block, a line or a "Next:" line) for "Skip this step" (the guide stops recommending its quests; undo with `/advisor unignore <id>` or the book's menu), "Abandon <quest>" (our own confirm; abandoning also skips it) and, on a Turn-in route stop, "Skip this turn-in". After an abandon the addon offers to destroy the quest's leftover items, one at a time: only items the quest gave you or quest items, never one a quest still in your log needs, never without your click, never in combat.
   - It finds its spot again after Edit Mode; `/advisor tracker reset` puts it back.
 - **The compass.** A small compass at the top of the screen, in the look of the game's own waypoint. It points at your next step from where you face, with the distance and what to do there ("Kill Young Panther", "Take the boat to Wetlands"). It shows as soon as the guide sets a waypoint and hides when you get there. Drag it anywhere; `/advisor compass reset` puts it back, and a setting hides it.
@@ -111,7 +111,7 @@ Include elite and group quests · Steps shown (1 to 10) · Recommend dungeons ·
 
 ## Good to know
 
-- **Beta.** The addon is in active development; please report anything that looks wrong.
+- **Feedback.** Please report anything that looks wrong on the project's issue tracker.
 - **Restart the game after updating** when the release notes say so (new addon files need a restart; /reload is not enough).
 - **Gamepad players:** the quest pins on the world map use the map's own pin system, which may cause problems with the gamepad interface. The journey's map line and the map ring don't use it.
 - **Another addon in the same spot:** if another addon draws its own section next to the quest tracker where ours sits, drag ours away.

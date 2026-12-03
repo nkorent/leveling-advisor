@@ -974,9 +974,10 @@ describe("Guide", function()
     end
     local function update() ns.Events.dispatch("QUEST_LOG_UPDATE") end
 
-    -- 0.9.0 Task 2c: progress marks the plan in place, and the plan is made again only off its
-    -- route (spec/addon/follow_plan_spec.lua has every trigger): here on the second result there.
-    it("progress far off the route: the plan's step stays the target; on the next result the plan is made from there", function()
+    -- 0.9.0 Task 2c: progress marks the plan in place, and the plan is made again only on its own
+    -- triggers (spec/addon/follow_plan_spec.lua has every one). Since 1.0.0 where the player walks
+    -- inside the zone is none: until then the second result here made the plan again from there.
+    it("progress far off the route: the plan's step stays the target, result after result", function()
       load()
       fake.useClock()
       liveLog(log966(0))
@@ -985,30 +986,23 @@ describe("Guide", function()
       assert.same({ 4763, "pickup" }, { Guide.target().questID, Guide.target().kind })
       local n = ns.Advisor.computes
       local routes = ui.spy(ns.Engine, "route")
-      liveLog(log966(1))
       ns.Adapter.snapshot = function() return walked() end
-      update()
-      fake.flush()
-      assert.equal(n + 1, ns.Advisor.computes)
-      assert.equal(0, routes.n)
-      assert.same({ 4763, "pickup" }, { Guide.target().questID, Guide.target().kind })
-      fake.advance(3)
-      liveLog(log966(2))
-      update()
-      fake.flush()
-      assert.equal(n + 2, ns.Advisor.computes)
-      assert.equal(1, routes.n)
-      -- made again from here, keeping nothing (the player left the route, 0.9.0 Task 2f): it starts
-      -- with the ready step beside the player, 966's objective (30 yd); The Lost Mine first would
-      -- save only 5 s, under Tuning.ROUTE_FIRST_GAIN_S
-      local t = Guide.target()
-      assert.same({ 966, "objective" }, { t.questID, t.kind })
-      at(fake.waypoints[#fake.waypoints], 1439, t.x / 100, t.y / 100)
-      -- the book shows the same plan: built from here, its step 1 is the guide's
+      for i = 1, 3 do
+        fake.advance(3)
+        liveLog(log966(i))
+        update()
+        fake.flush()
+        assert.equal(n + i, ns.Advisor.computes)
+        assert.equal(0, routes.n)
+        local t = Guide.target()
+        assert.same({ 4763, "pickup" }, { t.questID, t.kind })
+        at(fake.waypoints[#fake.waypoints], 1439, t.x / 100, t.y / 100)
+      end
+      -- the book shows the same plan, on the guide's step
       local r = ns.UI.Model.route(ns.Advisor.plan(1439), ns.Advisor.last.state, ns.Advisor.db)
       assert.equal(1, r.current)
-      assert.matches("^Your route · step 1 of %d+$", r.progress)
-      assert.same({ 966, "objective" }, { r.steps[1].actions[1][1], r.steps[1].actions[1][2] })
+      assert.same({ 4763, "pickup" }, { r.steps[1].actions[1][1], r.steps[1].actions[1][2] })
+      assert.same({}, env.errors)
     end)
 
     -- 0.6.1 final review: the log is read once per burst of updates (a quarter second after the

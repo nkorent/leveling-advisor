@@ -4,8 +4,9 @@ local _, ns = ...
 -- game"; the plan's Contract W): the walking way from the player to the guide's target over the walk
 -- graph (Engine/WalkGraph.lua over Data/Walk*.lua), found by Engine/WalkRoute.lua in the scheduler's
 -- slices (Scheduler:addJob). UI/WayMap.lua and UI/WayMinimap.lua draw it.
---   * The target: MapPins.guideTarget() (the compass's too), turned into world yards once per
---     target (Util.worldPos). The target joins the ground layer, or the floor layer when its map is
+--   * The target: the guide's spot, which UI/Guide.lua registers (Way.useTarget: MapPins.guideTarget,
+--     the compass's too; Core reads no UI module), turned into world yards once per target
+--     (Util.placeWorld). The target joins the ground layer, or the floor layer when its map is
 --     a cave or building map. The player joins the floor layer on such a map; elsewhere their layer
 --     is not known (UnitPosition's height is not read), so they join the nearest nodes of each
 --     layer: at Stormwind's flight master the ground nodes alone lead nowhere.
@@ -30,13 +31,15 @@ local _, ns = ...
 --   yards of the continent mapID from the player (1) to the target (n), drawn from w.first; tx, ty
 --   the target. The arrays are reused; version changes with each new way.
 -- Way.onChange(fn): fn() when a way is set or cleared. Way.progressed(fn): fn() when its start
---   moved. Way.refresh(): checks now (a new target, a setting, an event). Way.debugLine().
+--   moved. Way.useTarget(fn): fn() -> the guide's spot { mapID, x, y } (0-100) or nil. Way.refresh():
+--   checks now (a new target, a setting, an event); the UI calls it when the target may have
+--   changed. Way.debugLine().
 local Way = {}
 ns.Way = Way
 
 local Util = ns.Util
 local call, number, readable = Util.call, Util.readableNumber, Util.readable
-local sqrt, huge = math.sqrt, math.huge
+local huge = math.huge
 
 local FACTION = { Alliance = 1, Horde = 2 }
 -- the map types (Enum.UIMapType) of a cave or a building: the floor layer
@@ -73,11 +76,6 @@ end
 function Way.onChange(fn) changed[#changed + 1] = fn end
 function Way.progressed(fn) moved[#moved + 1] = fn end
 
-local function dist(ax, ay, bx, by)
-  local dx, dy = bx - ax, by - ay
-  return sqrt(dx * dx + dy * dy)
-end
-
 -- No way: the search under way dropped, the listeners told when a way was shown.
 local function clear(s, reason)
   if job then
@@ -96,9 +94,15 @@ local function enabled()
   return S.get("wayMap") ~= false or S.get("wayMinimap") ~= false
 end
 
+-- Where the guide's target is: told by the UI, which knows (UI/Guide.lua); with no one to say,
+-- there is none.
+local targetOf
 local function guideTarget()
-  local MP = ns.MapPins
-  return type(MP) == "table" and call(MP.guideTarget) or nil
+  return call(targetOf)
+end
+
+function Way.useTarget(fn)
+  targetOf = fn
 end
 
 -- Whether uiMap mapID is a cave or building map (its nodes are on the floor layer).
@@ -107,14 +111,6 @@ local function floorMap(mapID)
   local info = mapID and type(M) == "table" and readable(call(M.GetMapInfo, mapID)) or nil
   local kind = type(info) == "table" and number(info.mapType) or nil
   return kind ~= nil and FLOOR_MAPS[kind] == true
-end
-
--- The player's world place and continent, or nil (an instance).
-local function position()
-  local x, y, _, here = call(UnitPosition, "player")
-  x, y, here = number(x), number(y), number(here)
-  if not (x and y and here) then return nil end
-  return x, y, here
 end
 
 -- Whether the walk data covers continent `here`.
@@ -135,7 +131,7 @@ end
 local function setTarget(p)
   place, tcont, tx, ty, tlayer = p, nil, nil, nil, 0
   if p then
-    tcont, tx, ty = Util.worldPos(p.mapID, (number(p.x) or 0) / 100, (number(p.y) or 0) / 100)
+    tcont, tx, ty = Util.placeWorld(p)
     tlayer = floorMap(p.mapID) and 1 or 0
   end
   due, restX, restY = p and "target" or nil, nil, nil
@@ -236,19 +232,19 @@ local function check(px, py, here)
     return clear("nodata", "continent")
   end
   if Util.onTaxi() then return end -- the landing is a jump from where the flight began
-  if here ~= lastHere or (lastX and dist(px, py, lastX, lastY) > W.JUMP_YD) then due = due or "jump" end
+  if here ~= lastHere or (lastX and Util.dist(px, py, lastX, lastY) > W.JUMP_YD) then due = due or "jump" end
   lastX, lastY, lastHere = px, py, here
   if shown then
     offCount = offYd > W.OFF_YD and offCount + 1 or 0
     if offCount >= W.OFF_CHECKS and not job and now - searchedAt >= W.AGAIN_S then due = due or "off" end
-  elseif not job and restX and dist(px, py, restX, restY) > W.RETRY_YD and now - searchedAt >= W.AGAIN_S then
+  elseif not job and restX and Util.dist(px, py, restX, restY) > W.RETRY_YD and now - searchedAt >= W.AGAIN_S then
     due = due or "again"
   end
   if due then search(px, py, here) end
 end
 
 local function stepNow()
-  local px, py, here = position()
+  local px, py, here = Util.playerWorld()
   progress(px, py, here)
   if now >= nextCheck then
     nextCheck = now + ns.Tuning.WAY.CHECK_S
@@ -315,15 +311,11 @@ end)
 for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_ENABLED", "USER_WAYPOINT_UPDATED" }) do
   ns.Events.on(event, refresh)
 end
--- UI/MapPins.lua and UI/Guide.lua load after this file: their news is listened to from login
 ns.Init.onReady(function()
   local f = Util.safe(CreateFrame, "Frame")
   if type(f) ~= "table" then return end
   f:Hide()
   frame = f
   Way.frame = f
-  local MP, G = ns.MapPins, ns.UI and ns.UI.Guide
-  if type(MP) == "table" and type(MP.onWaypoint) == "function" then MP.onWaypoint(refresh) end
-  if type(G) == "table" and type(G.onChange) == "function" then G.onChange(refresh) end
   refresh()
 end)

@@ -256,12 +256,12 @@ describe("a tooltip on every button", function()
     end)
   end
 
-  -- 0.9.1: the abandon confirm and the destroy prompt (UI/Menu.lua), our own small frames
+  -- 0.9.1: the abandon confirm and the destroy prompt (UI/Abandon.lua), our own small frames
   it("the abandon confirm and the destroy prompt", function()
     local ns, env, fake = ui.load({ state = "S18", patch = withKill, chardb = { settings = { guide = false } } })
     fake.flush()
     killWaypoint(ns, fake)
-    ns.UI.Menu.confirmAbandon(966)
+    ns.UI.Abandon.confirm(966)
     local confirm = assert(fake.named("LevelingAdvisorAbandonFrame"))
     -- a destroy prompt: an abandoned quest's item left in the bags
     env.C_QuestLog.SetSelectedQuest = function() end
@@ -282,7 +282,7 @@ describe("a tooltip on every button", function()
     fake.flush()
     local prompt = assert(fake.named("LevelingAdvisorDestroyFrame"))
     assert.is_true(prompt:IsShown())
-    ns.UI.Menu.confirmAbandon(966)
+    ns.UI.Abandon.confirm(966)
     local checked = assertSwept(fake, { confirm, prompt })
     for _, s in ipairs({ "Abandon", "Cancel", "Destroy", "Keep" }) do
       assert(control(checked, s), "not checked: " .. s)
@@ -360,8 +360,9 @@ end)
 
 describe("a tooltip on every menu item", function()
   -- Menu items named by a formatted key: their title is their label, filled in ("Abandon The
-  -- Tower of Althalaxx"); the key is what must be translated.
-  local FORMATTED = { "Abandon %s" }
+  -- Tower of Althalaxx"); the key is what must be translated. So is a formatted line of a text
+  -- (a greyed-out "Best route from here" names the entry to click first, 1.0.0).
+  local FORMATTED = { "Abandon %s", "Works while the guide runs. Click %s first." }
   local function keyOf(title)
     for _, key in ipairs(FORMATTED) do
       if tostring(title):find("^" .. (key:gsub("%%s", ".+")) .. "$") then return key end
@@ -379,7 +380,9 @@ describe("a tooltip on every menu item", function()
       if not t then
         why = "no tooltip"
       else
-        why = untranslated(t.text)
+        -- each line of the text (a greyed-out item adds one on why)
+        why = untranslated(type(t.text) == "string" and t.text:match("^[^\n]+") or t.text)
+        for line in tostring(t.text):gmatch("\n([^\n]+)") do why = why or untranslated(keyOf(line)) end
         if not why and t.title ~= TITLE then why = untranslated(keyOf(t.title)) end
       end
       if why then out[#out + 1] = where .. " / " .. tostring(b.label) .. ": " .. why end
@@ -426,7 +429,8 @@ describe("a tooltip on every menu item", function()
     G.setEnabled(false)
     all() -- off
     for _, l in ipairs({ "Show on Map", "Link to Chat", "Ignore This Quest", "Stop Ignoring This Quest", "Cancel",
-        "Guide: On", "Guide: Paused", "Guide: Off", "Turn in finished quests", "Resume leveling guide", "Settings",
+        "Guide: On", "Guide: Paused", "Guide: Off", "Turn in finished quests", "Resume leveling guide",
+        "Best route from here", "Settings",
         "Pause guide", "Open the book", "Reset position", "Hide this section", "Hide the compass",
         "Skip this step", "Skip this turn-in", "Abandon The Tower of Althalaxx" }) do
       assert(labels[l], "menu item not seen: " .. l)

@@ -249,32 +249,28 @@ describe("Adapter.itemClass", function()
   end)
 end)
 
-describe("Adapter.logQuestIDs", function()
-  it("lists the log's quests (no headers, no hidden; a secret ID is skipped), nil when unreadable", function()
-    local entries = { { isHeader = true, questID = 0 }, { questID = 5 }, { questID = 6, isHidden = true },
-      { questID = "S" }, { questID = 7 } }
-    local ns, env = load({ C_QuestLog = { GetNumQuestLogEntries = function() return #entries end,
-      GetInfo = function(i) return entries[i] end } })
-    env.issecretvalue = function(v) return v == "S" end
-    assert.same({ 5, 7 }, ns.Adapter.logQuestIDs())
-    assert.is_nil(load({ C_QuestLog = {} }).Adapter.logQuestIDs())
-    assert.is_nil(load({ C_QuestLog = { GetNumQuestLogEntries = function() error("x") end,
-      GetInfo = function() end } }).Adapter.logQuestIDs())
-  end)
-end)
-
-describe("DB:questItems", function()
-  it("gives every item a quest lists, provided and required of any class, without duplicates", function()
+describe("DB:questsListing", function()
+  it("gives the quests that list an item (provided or required, any class), each once", function()
     local ns = addon.load(FILES)
     local data = { quests = {
       [1] = { "Q", 2, nil, nil, 1, 1, 1, 1, 0, nil, nil, nil, nil, nil,
         { provided = { 9001, 5 }, required = { { 9001, 1 }, { 2589, 10 } } } },
-      [2] = { "R", 2, nil, nil, 1, 1, 1, 1, 0 },
+      [2] = { "R", 2, nil, nil, 1, 1, 1, 1, 0, nil, nil, nil, nil, nil, { required = { { 2589, 1 } } } },
+      [3] = { "S", 2, nil, nil, 1, 1, 1, 1, 0 },
     }, zones = {} }
     local d = ns.DB.new(data)
-    assert.same({ 9001, 5, 2589 }, d:questItems(1))
-    assert.same({}, d:questItems(2))
-    assert.same({}, d:questItems(99))
+    assert.same({ 1 }, d:questsListing(9001))
+    assert.same({ 1, 2 }, d:questsListing(2589))
+    assert.same({}, d:questsListing(77))
+  end)
+
+  it("builds its index once", function()
+    local ns = addon.load(FILES)
+    local d = ns.DB.new({ quests = { [1] = { "Q", 2, nil, nil, 1, 1, 1, 1, 0, nil, nil, nil, nil, nil,
+      { provided = { 5 } } } }, zones = {} })
+    assert.same({ 1 }, d:questsListing(5))
+    d.data.quests[2] = { "R", 2, nil, nil, 1, 1, 1, 1, 0, nil, nil, nil, nil, nil, { provided = { 5 } } }
+    assert.same({ 1 }, d:questsListing(5))
   end)
 end)
 

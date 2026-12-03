@@ -2,9 +2,9 @@
 -- in Stranglethorn Vale (1434) at Nesingwary's camp (35.6, 10.6). Panther Mastery 190 (Young
 -- Panthers at 35.0, 14.2), 191 (Panthers at 28.2, 16.6) and Tiger Mastery 185 (tigers at
 -- 31.6, 8.2) start and end at the camp. Since 0.9.0 Task 2c the guide follows the plan in order:
--- progress marks the plan's actions done in place, and the plan is made again only when the
--- player is off its route (spec/addon/follow_plan_spec.lua has every trigger). Skipped without
--- the data.
+-- progress marks the plan's actions done in place, and the plan is made again only on its own
+-- triggers (spec/addon/follow_plan_spec.lua has every one; since 1.0.0 walking about the zone is
+-- none: "Best route from here" plans from where the player stands). Skipped without the data.
 local ui = require("spec.helpers.ui")
 local H = require("spec.helpers.engine")
 
@@ -110,24 +110,32 @@ end
     happen(s, unpack(events))
   end
 
-  it("off the old plan's route at the camp: made again from there on the second result", function()
+  -- 1.0.0 (the owner, 2026-12-03: the route stays until another zone, or until asked): at the camp
+  -- the guide keeps the old plan's step 1, result after result (until 1.0.0 the second result there
+  -- made the plan again from the camp), and "Best route from here" plans from the camp.
+  it("off the old plan's route at the camp: its step stays; Best route from here plans from the camp", function()
     load(30)
     local old = ns.Advisor.plan(STV)
     local t = Guide.target()
     assert.equal(STV, t.mapID)
     assert.is_true(yardsTo(t, CAMP) > 2000, "the old plan starts far from the camp")
+    local function stays(label)
+      assert.equal(old, ns.Advisor.plan(STV), label)
+      assert.same({ t.x, t.y, t.questID, t.kind }, { Guide.target().x, Guide.target().y, Guide.target().questID,
+        Guide.target().kind }, label)
+    end
 
-    -- at the camp the player takes Panther Mastery (the old plan's step 2): one result there is
-    -- no re-plan, the guide still sends them to the old plan's step 1
+    -- at the camp the player takes Panther Mastery (the old plan's step 2), then Tiger Mastery:
+    -- the guide still sends them to the old plan's step 1
     happen(player(30, CAMP, { [583] = true }, { [190] = { complete = false } }), "QUEST_ACCEPTED")
-    assert.equal(old, ns.Advisor.plan(STV))
-    assert.same({ t.x, t.y, t.questID, t.kind }, { Guide.target().x, Guide.target().y, Guide.target().questID,
-      Guide.target().kind })
-
-    -- ... and Tiger Mastery: the second result off the route makes the plan again from the camp;
-    -- its first stop is 190's Young Panthers
+    stays("Panther Mastery taken")
     happen(player(30, CAMP, { [583] = true }, { [190] = { complete = false }, [185] = { complete = false } }),
       "QUEST_ACCEPTED")
+    stays("Tiger Mastery taken")
+
+    -- Best route from here: made from the camp, keeping nothing; its first stop is 190's Young Panthers
+    Guide.bestRoute()
+    fake.flush()
     assert.are_not.equal(old, ns.Advisor.plan(STV))
     t = Guide.target()
     assert.same({ 190, "objective", 1, 35.0, 14.2 }, { t.questID, t.kind, t.objectiveIndex, t.x, t.y })

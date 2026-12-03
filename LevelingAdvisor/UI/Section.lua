@@ -882,8 +882,9 @@ end
 local function openBook() ns.Util.safe(ns.UI.open) end
 
 -- Pause guide (while the guide runs), the two guide modes as the minimap menu has them
--- (Menu.addModes: the turn-in entry, "Resume leveling guide"), Open the book, Reset position,
--- Hide this section, each with its tooltip (Style.menuButton). Without MenuUtil there is no menu.
+-- (Menu.addModes: the turn-in entry, "Resume leveling guide", "Best route from here"), Open the
+-- book, Reset position, Hide this section, each with its tooltip (Style.menuButton). Without
+-- MenuUtil there is no menu.
 local function openMenu(owner)
   local G, M = ns.UI.Guide, ns.UI.Menu
   local item = Style.menuButton

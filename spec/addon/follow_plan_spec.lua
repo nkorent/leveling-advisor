@@ -2,9 +2,10 @@
 -- place: the plan is not made again and its order does not change, so the book's list and the
 -- section do not jump, and the guide's target is always the plan's current step (its first step
 -- with something left to do). The plan is made again only when
---   * the player is off the route on Tuning.ROUTE_OFF_RESULTS results in a row: in another zone
---     (made again once they are back), or nearer to a later step than to the current one by more
---     than Tuning.ROUTE_OFF_YD and that much off the way to it;
+--   * the player is in another zone on Tuning.ROUTE_OFF_RESULTS results in a row (made again once
+--     they are back). Where they walk inside the zone never makes it again (1.0.0: before, being
+--     nearer to a later step than to the current one by more than Tuning.ROUTE_OFF_YD and that
+--     much off the way to it did); "Best route from here" plans again from where they stand;
 --   * a quest comes into the log that the plan does not have, and the route would take it;
 --   * a quest the plan has leaves the log without being turned in (abandoned);
 --   * a planned quest is ruled out (spec/addon/ui_route_spec.lua);
@@ -52,14 +53,14 @@ local function acts(step)
 end
 
 describe("Following the plan (0.9.0 Task 2c)", function()
-  local ns, env, fake, A
+  local ns, env, fake, out, A
 
   -- The guide is off unless guide = true: these specs read the plan themselves.
   local function load(opts)
     opts = opts or {}
     if opts.state == nil then opts.state = g18() end
     if not opts.guide then opts.chardb = { settings = { guide = false } } end
-    ns, env, fake = ui.load(opts)
+    ns, env, fake, out = ui.load(opts)
     A = ns.Advisor
   end
 
@@ -200,25 +201,42 @@ describe("Following the plan (0.9.0 Task 2c)", function()
     end)
   end)
 
-  describe("re-plans once", function()
-    it("when the player is off the route on two results in a row, from where they stand", function()
-      load()
-      local p = plan()
-      local seen = watch()
-      -- at The Lost Mine (step 4): 1585 yd from step 1, far off the way from 38, 41 to it
-      assert.equal(p, result(g18(60.3, 20.3)))
-      local q = result(g18(60.3, 20.3))
-      assert.are_not.equal(p, q)
-      -- leaving the route keeps nothing (0.9.0 Task 2f): step 1 is free for the optimizer
-      assert.equal(1, #seen)
-      assert.is_nil(seen[1].keep)
-      assert.is_true(seen[1].job.free)
-      assert.same({ "1000:pickup", "1000:objective", "1000:turnin" }, acts(q.steps[1]))
-      assert.equal(q, result(g18(60.3, 20.3)))
-      assert.equal(q, result(g18(60.5, 20.6)))
+  -- 1.0.0, the owner (2026-12-03 15:24): "ruta se rekalkulira krivo. isao sam prema questu koji
+  -- mi je pokazivao. onda sam se slucajno malo udaljio ... i ruta mi se resetirala ... u protivnom
+  -- zadrzava tvoju rutu osim ako se bas znacajno ne maknes, tipa odes u drugu zonu." Inside the
+  -- plan's zone, where the player walks never makes the plan again; another zone does (below).
+  describe("never for where the player walks inside the zone (1.0.0)", function()
+    it("drifting far off the route, nearer later steps, for many results: the plan and the target stay", function()
+      load({ guide = true })
+      fake.flush()
+      local p = A.plan(DARKSHORE)
+      local function assertTarget(label)
+        local t = ns.UI.Guide.target()
+        assert.same({ 4763, "pickup", 37.4, 40.1 }, { t.questID, t.kind, t.x, t.y }, label)
+        local wp = fake.waypoints[#fake.waypoints]
+        assert.near(0.374, wp.x, 1e-9, label)
+        assert.near(0.401, wp.y, 1e-9, label)
+      end
+      assertTarget("at the start")
+      local routes = ui.spy(ns.Engine, "route")
+      -- from 38, 41 the player drifts east and north: 4763's objective (step 3, 945 yd from step 1,
+      -- 922 yd off the way to it), 966's objectives (56, 26), The Lost Mine (step 4, 1585 yd away):
+      -- before 1.0.0 the second of these results made the plan again, starting beside the player
+      local spots = { { 46, 37 }, { 52.5, 33.4 }, { 52.5, 33.4 }, { 56, 26 }, { 56, 26 }, { 60.3, 20.3 },
+        { 60.3, 20.3 }, { 60.5, 20.6 }, { 60.3, 20.3 } }
+      for i, spot in ipairs(spots) do
+        assert.equal(p, result(g18(spot[1], spot[2])), "result " .. i)
+        fake.flush()
+        assertTarget("result " .. i)
+      end
+      assert.equal(0, routes.n)
+      assert.equal(1, current(p))
+      assert.equal(0, p.strikes)
       assert.same({}, env.errors)
     end)
+  end)
 
+  describe("re-plans once", function()
     it("not when one result alone is off the route", function()
       load()
       local p = plan()
@@ -834,13 +852,19 @@ describe("Following the plan (0.9.0 Task 2c)", function()
       assert.same({}, env.errors)
     end)
 
-    it("in a cave far off the way, the zone's own rule applies with the spot on the zone map", function()
+    -- 1.0.0: before, the zone's off-the-way rule made the plan again here on the second result
+    it("in a cave far off the way: the zone, so no re-plan for the distance, the guide stays on its step", function()
       local p = loadClient()
+      local routes = ui.spy(ns.Engine, "route")
       -- the cave's entrance is at The Lost Mine (step 4), 1585 yd from step 1
-      assert.equal(p, at(CAVE, { [CAVE] = { 20, 20 }, [DARKSHORE] = { 60.3, 20.3 } }))
-      local q = at(CAVE, { [CAVE] = { 21, 20 }, [DARKSHORE] = { 60.3, 20.3 } })
-      assert.are_not.equal(p, q)
-      assert.same({ "1000:pickup", "1000:objective", "1000:turnin" }, acts(q.steps[1]))
+      for i = 1, 4 do
+        assert.equal(p, at(CAVE, { [CAVE] = { 20 + i, 20 }, [DARKSHORE] = { 60.3, 20.3 } }))
+        assert.same({ DARKSHORE, 60.3, 20.3 }, { A.last.state.mapID, A.last.state.x, A.last.state.y })
+        local t = ns.UI.Guide.target()
+        assert.same({ 4763, "pickup", 37.4, 40.1 }, { t.questID, t.kind, t.x, t.y })
+      end
+      assert.equal(0, routes.n)
+      assert.same({}, env.errors)
     end)
 
     it("another zone still counts as away: made again once, on the first result back", function()
@@ -855,6 +879,127 @@ describe("Following the plan (0.9.0 Task 2c)", function()
       local q = at(DARKSHORE, { [DARKSHORE] = { 45, 90 } })
       assert.are_not.equal(p, q)
       assert.equal(q, at(DARKSHORE, { [DARKSHORE] = { 45, 89 } }))
+    end)
+  end)
+
+  -- 1.0.0 (the owner's ask, 2026-12-03): "Best route from here" in the minimap button's and the
+  -- section's menus (spec/addon/guide_modes_spec.lua) plans the route again from where the player
+  -- stands now: a fresh result, then the route's plan made again keeping nothing (step 1 free: the
+  -- ready step nearest to the player unless the optimizer's order saves Tuning.ROUTE_FIRST_GAIN_S,
+  -- 0.9.0 Task 2f), the guide's target on its step 1, one chat line.
+  describe("Best route from here (1.0.0)", function()
+    local NEW = "|cffffd100Leveling Advisor:|r New route from here."
+    local function count(line)
+      local n = 0
+      for _, l in ipairs(out) do if l == line then n = n + 1 end end
+      return n
+    end
+
+    it("plans from where the player stands now: a fresh result, step 1 free, the target moved", function()
+      load({ guide = true })
+      fake.flush()
+      local p = A.plan(DARKSHORE)
+      assert.same({ 4763, "pickup" }, { ns.UI.Guide.target().questID, ns.UI.Guide.target().kind })
+      -- the player has drifted to The Lost Mine (step 4, 1585 yd from step 1); no result saw it yet
+      ns.Adapter.snapshot = function() return g18(60.3, 20.3) end
+      local seen = watch()
+      local n = A.computes
+      ns.UI.Guide.bestRoute()
+      assert.equal(n + 1, A.computes)
+      assert.same({ DARKSHORE, 60.3, 20.3 }, { A.last.state.mapID, A.last.state.x, A.last.state.y })
+      local q = A.plan(DARKSHORE)
+      assert.are_not.equal(p, q)
+      assert.equal(q, A.routePlan())
+      -- keeping nothing: step 1 is free for the nearest-first rule and the optimizer
+      assert.equal(1, #seen)
+      assert.is_nil(seen[1].keep)
+      assert.is_true(seen[1].job.free)
+      assert.equal(1, count(NEW))
+      fake.flush() -- the optimizer's order (step 1 included: nothing done since)
+      assert.equal(q, A.plan(DARKSHORE))
+      assert.same({ "1000:pickup", "1000:objective", "1000:turnin" }, acts(q.steps[1]))
+      local t = ns.UI.Guide.target()
+      assert.same({ 1000, "pickup", q.steps[1].x, q.steps[1].y }, { t.questID, t.kind, t.x, t.y })
+      local wp = fake.waypoints[#fake.waypoints]
+      assert.near(q.steps[1].x / 100, wp.x, 1e-9)
+      assert.near(q.steps[1].y / 100, wp.y, 1e-9)
+      -- the new plan is followed as any: the next results keep it
+      local routes = ui.spy(ns.Engine, "route")
+      assert.equal(q, result(g18(60.5, 20.6)))
+      assert.equal(q, result(g18(45, 37)))
+      assert.equal(0, routes.n)
+      assert.equal(1, count(NEW))
+      assert.same({}, env.errors)
+    end)
+
+    it("the waypoint follows the optimizer's step 1 when it differs from the greedy one", function()
+      load({ guide = true, state = false })
+      -- the optimizer's job gives the greedy steps 2, 1, 3, ... (step 1 free)
+      local route = ns.Engine.route
+      ns.Engine.route = function(...)
+        local steps, job = route(...)
+        if job then
+          local order = { steps[2], steps[1] }
+          for i = 3, #steps do order[i] = steps[i] end
+          job = { run = function() return true end, result = order, free = job.free }
+        end
+        return steps, job
+      end
+      fake.setState(g18())
+      fake.flush()
+      local p = A.plan(DARKSHORE)
+      ns.UI.Guide.bestRoute()
+      local q = A.plan(DARKSHORE)
+      assert.are_not.equal(p, q)
+      local greedy = q.steps
+      fake.flush()
+      assert.equal(greedy[2], q.steps[1])
+      local t = ns.UI.Guide.target()
+      assert.same({ greedy[2].actions[1][1], greedy[2].x, greedy[2].y }, { t.questID, t.x, t.y })
+      assert.same({}, env.errors)
+    end)
+
+    it("does nothing while the guide is paused or off, or a Turn-in route runs", function()
+      load({ guide = true, state = g18(nil, nil, { [966] = { complete = true } }) })
+      fake.flush()
+      local p = A.plan(DARKSHORE)
+      local routes = ui.spy(ns.Engine, "route")
+      local function click(label)
+        local n = A.computes
+        ns.UI.Guide.bestRoute()
+        assert.equal(n, A.computes, label)
+      end
+      ns.UI.Guide.pause()
+      click("paused")
+      ns.UI.Guide.continue()
+      fake.flush()
+      assert.is_true((ns.UI.Journey.start()))
+      fake.flush()
+      click("a Turn-in route")
+      ns.UI.Journey.stop("user")
+      fake.flush()
+      ns.UI.Guide.setEnabled(false)
+      click("off")
+      assert.equal(p, A.plan(DARKSHORE))
+      assert.equal(0, routes.n)
+      assert.equal(0, count(NEW))
+      assert.same({}, env.errors)
+    end)
+
+    it("in combat chat says to wait; nothing is planned", function()
+      load({ guide = true })
+      fake.flush()
+      local p = A.plan(DARKSHORE)
+      local routes = ui.spy(ns.Engine, "route")
+      local n = A.computes
+      fake.combat(true)
+      ns.UI.Guide.bestRoute()
+      fake.combat(false)
+      assert.equal(n, A.computes)
+      assert.equal(0, routes.n)
+      assert.equal(p, A.plan(DARKSHORE))
+      assert.equal(1, count("|cffffd100Leveling Advisor:|r Not in combat: try again after the fight."))
+      assert.equal(0, count(NEW))
     end)
   end)
 

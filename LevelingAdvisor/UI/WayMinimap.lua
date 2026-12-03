@@ -238,8 +238,7 @@ local function tick()
     hide()
     return
   end
-  local px, py, _, here = call(UnitPosition, "player")
-  px, py, here = number(px), number(py), number(here)
+  local px, py, here = ns.Util.playerWorld()
   local width = number(method(Minimap, "GetWidth"))
   local M = C_Minimap
   local k = WayMinimap.scale(width, type(M) == "table" and number(call(M.GetViewRadius)) or nil)

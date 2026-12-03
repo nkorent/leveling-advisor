@@ -85,8 +85,7 @@ end
 -- Yards between two world positions, or nil without numbers.
 function Compass.distance(px, py, tx, ty)
   if not (finite(px) and finite(py) and finite(tx) and finite(ty)) then return nil end
-  local dx, dy = tx - px, ty - py
-  return math.sqrt(dx * dx + dy * dy)
+  return ns.Util.dist(px, py, tx, ty)
 end
 
 -- The arrow's offset from the icon's centre for a turn `rel` (Compass.relative): on a circle of
@@ -184,15 +183,6 @@ end
 ---------------------------------------------------------------------------
 -- Reading the client: none of these make a table of ours.
 ---------------------------------------------------------------------------
--- The player's world position and continent (UnitPosition: nil in instances), or nil.
-local function playerWorld()
-  if type(UnitPosition) ~= "function" then return nil end
-  local x, y, _, instance = call(UnitPosition, "player")
-  x, y = number(x), number(y)
-  if not (x and y) then return nil end
-  return x, y, number(instance)
-end
-
 -- The game's distance to our waypoint while it is super-tracked and the game has a target
 -- (in range or occluded), else nil.
 local function navYards()
@@ -205,14 +195,6 @@ local function navYards()
   local d = number(call(N.GetDistance))
   if d and d > 0 then return d end
   return nil
-end
-
--- A spot { mapID, x, y } (0-100) -> its continent and world position, or nil (once per target).
-local function worldOf(p)
-  if type(p) ~= "table" then return nil end
-  local mx, my = number(p.x), number(p.y)
-  if not (mx and my) then return nil end
-  return ns.Util.worldPos(p.mapID, mx / 100, my / 100)
 end
 
 ---------------------------------------------------------------------------
@@ -245,7 +227,7 @@ end
 
 -- One update: the distance, arrival, and the arrow.
 local function tick()
-  local px, py, here = playerWorld()
+  local px, py, here = ns.Util.playerWorld()
   local known = here ~= nil and tcont ~= nil
   local same = known and here == tcont and tx ~= nil
   land = not known and "unknown" or (same and "same" or "other")
@@ -311,9 +293,9 @@ local function update()
   local p = wanted()
   if p ~= place then
     place, reached = p, false
-    tcont, tx, ty = worldOf(p)
+    tcont, tx, ty = ns.Util.placeWorld(p)
   elseif p and not tcont then
-    tcont, tx, ty = worldOf(p) -- the client may know the map by now
+    tcont, tx, ty = ns.Util.placeWorld(p) -- the client may know the map by now
   end
   if not p or reached then
     hide()

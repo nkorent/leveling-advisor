@@ -57,7 +57,8 @@ end
 
 -- The client's quest log and bags for an abandon. opts.log: the quests in the log (fake.setLog;
 -- opts.complete marks them complete); opts.removed: what GetAbandonQuestItems gives; opts.refuse:
--- AbandonQuest errors; opts.stuck: DeleteCursorItem leaves the item on the cursor. bags[bag][slot]
+-- AbandonQuest errors; opts.stuck: DeleteCursorItem leaves the item on the cursor (opts.stuckAt:
+-- only the stacks at these "bag slot" places, { ["1 1"] = true }). bags[bag][slot]
 -- = { itemID, count }. Every client call lands in c.calls, in order.
 local function client(env, fake, opts)
   local c = { calls = {}, bags = opts.bags or {} }
@@ -93,7 +94,7 @@ local function client(env, fake, opts)
   env.GetCursorInfo = function() return (held or c.busy) and "item" or nil end
   env.DeleteCursorItem = function()
     rec("delete")
-    if opts.stuck or not held then return end
+    if opts.stuck or not held or (opts.stuckAt and opts.stuckAt[held[1] .. " " .. held[2]]) then return end
     c.bags[held[1]][held[2]] = nil
     held = nil
   end
@@ -169,6 +170,15 @@ describe("the step menu (Ctrl+Right-click on the Leveling Advisor section)", fun
       ctrlRight(fake, assert(nextHit(f, "Turn in to Marine Tidehunter")))
       assert.same({ "Skip this turn-in", "Abandon Beached Sea Creature", "Cancel" }, ui.labels(fake))
       ctrlRight(fake, assert(nextHit(f, "Take the boat to Loch Modan")))
+      assert.same({ "Cancel" }, ui.labels(fake))
+      assert.same({}, env.errors)
+    end)
+
+    it("without UI/Abandon.lua (an update applied with a /reload only): no skip or abandon entry, no error", function()
+      ui.withoutFiles({ "UI/Abandon.lua" }, load)
+      assert.is_nil(ns.UI.Abandon)
+      fake.setLog(966, { complete = false })
+      ctrlRight(fake, assert(nextHit(f, "Turn in to Gelkak Gyromast")))
       assert.same({ "Cancel" }, ui.labels(fake))
       assert.same({}, env.errors)
     end)
@@ -303,7 +313,7 @@ describe("the step menu (Ctrl+Right-click on the Leveling Advisor section)", fun
         data.quests[965][15] = { provided = { LEGGINGS } }
       end })
       local c = client(env, fake, { log = opts.log or { 966 }, removed = opts.removed, refuse = opts.refuse,
-        bags = opts.bags, stuck = opts.stuck })
+        bags = opts.bags, stuck = opts.stuck, stuckAt = opts.stuckAt })
       assert.is_true(ns.MapPins.setWaypoint({ mapID = 1439, x = 56.0, y = 26.0, quests = {},
         task = { actions = { { 966, "objective" } } } }, { quiet = true }))
       fake.flush()
@@ -424,9 +434,9 @@ describe("the step menu (Ctrl+Right-click on the Leveling Advisor section)", fun
 
     it("two abandons in a row: both are ignored once they leave, and both quests' items are offered", function()
       load966({ log = { 965, 966 }, bags = { [0] = { { BOWL, 1 }, { LEGGINGS, 1 } } } })
-      ns.UI.Menu.confirmAbandon(966)
+      ns.UI.Abandon.confirm(966)
       fake.click(fake.named("LevelingAdvisorAbandonFrame").yes)
-      ns.UI.Menu.confirmAbandon(965)
+      ns.UI.Abandon.confirm(965)
       fake.click(fake.named("LevelingAdvisorAbandonFrame").yes)
       leave(966)
       leave(965)
@@ -561,6 +571,88 @@ describe("the step menu (Ctrl+Right-click on the Leveling Advisor section)", fun
         assert.same({}, env.errors)
       end)
 
+      -- one click destroys every stack of an item; a stack the client does not delete is left in the
+      -- bag and said once, the others are destroyed all the same
+      for _, case in ipairs({
+        { stuck = "0 2", gone = { 1, 1 }, kept = { 0, 2 }, calls = { "pickup 0 2", "delete", "clear", "pickup 1 1", "delete" } },
+        { stuck = "1 1", gone = { 0, 2 }, kept = { 1, 1 }, calls = { "pickup 0 2", "delete", "pickup 1 1", "delete", "clear" } },
+      }) do
+        it("when the stack at " .. case.stuck .. " does not delete: it stays, the other is destroyed, one \"yourself\" line",
+          function()
+            local c = abandoned({ stuckAt = { [case.stuck] = true } })
+            ns.Events.dispatch("BAG_UPDATE_DELAYED")
+            fake.flush()
+            fake.click(prompt().no) -- the bowl
+            fake.flush()
+            local before = #c.calls
+            fake.click(prompt().yes) -- the talisman: two stacks
+            fake.flush()
+            assert.same(case.calls, { unpack(c.calls, before + 1) })
+            assert.same({ TALISMAN, case.kept[1] == 0 and 2 or 1 }, c.bags[case.kept[1]][case.kept[2]])
+            assert.is_nil(c.bags[case.gone[1]][case.gone[2]])
+            local lines = 0
+            for _, line in ipairs(out) do
+              if line == PREFIX .. "Destroy Talisman of Corruption yourself." then lines = lines + 1 end
+            end
+            assert.equal(1, lines)
+            assert.is_false(prompt():IsShown())
+            assert.same({}, env.errors)
+          end)
+      end
+
+      it("a stack whose slot holds another item at the click is left alone; the stacks still there are destroyed", function()
+        local c = abandoned()
+        ns.Events.dispatch("BAG_UPDATE_DELAYED")
+        fake.flush()
+        fake.click(prompt().no) -- the bowl
+        fake.flush()
+        c.bags[0][2] = { WAND, 1 } -- the talisman's slot changed after the prompt showed
+        local before = #c.calls
+        fake.click(prompt().yes)
+        fake.flush()
+        assert.same({ "pickup 1 1", "delete" }, { unpack(c.calls, before + 1) }) -- the other stack still goes
+        assert.same({ WAND, 1 }, c.bags[0][2])
+        assert.is_false(ui.said(out, "yourself"))
+        assert.same({}, env.errors)
+      end)
+
+      it("a fight starting at the click: the prompt is away, a late [Destroy] destroys nothing, it comes back after", function()
+        local c = abandoned()
+        ns.Events.dispatch("BAG_UPDATE_DELAYED")
+        fake.flush()
+        local p = prompt()
+        local text = p.text:GetText()
+        local before = #c.calls
+        ns.Events.dispatch("PLAYER_REGEN_DISABLED")
+        fake.combat(true)
+        assert.is_false(p:IsShown())
+        fake.click(p.yes) -- the click that was on its way
+        fake.flush()
+        assert.equal(before, #c.calls) -- no pickup, no delete
+        assert.is_false(p:IsShown())
+        fake.combat(false)
+        ns.Events.dispatch("PLAYER_REGEN_ENABLED")
+        fake.flush()
+        assert.is_true(p:IsShown())
+        assert.equal(text, p.text:GetText())
+        assert.same({}, env.errors)
+      end)
+
+      it("[Destroy] while the client is in combat already (no event yet): nothing is picked up, chat says to do it by hand", function()
+        local c = abandoned()
+        ns.Events.dispatch("BAG_UPDATE_DELAYED")
+        fake.flush()
+        local before = #c.calls
+        fake.combat(true)
+        fake.click(prompt().yes)
+        fake.combat(false)
+        fake.flush()
+        assert.equal(before, #c.calls)
+        assert.same({ BOWL, 1 }, c.bags[0][1])
+        assert.equal(PREFIX .. "Destroy Empty Cleansing Bowl yourself.", out[#out])
+        assert.same({}, env.errors)
+      end)
+
       it("never offers an item the game removed itself", function()
         -- the game lists the bowl and takes it; the bag still shows it for a moment
         abandoned({ removed = { BOWL } })
@@ -646,10 +738,10 @@ describe("the step menu (Ctrl+Right-click on the Leveling Advisor section)", fun
       it("an item two abandoned quests share: never offered nor destroyed once either is back in the log", function()
         local c = load966({ log = { 965, 966 }, bags = { [0] = { { BOWL, 1 } } } })
         ns.Advisor.db.data.quests[965][15] = { provided = { BOWL } }
-        ns.UI.Menu.confirmAbandon(966)
+        ns.UI.Abandon.confirm(966)
         local d = fake.named("LevelingAdvisorAbandonFrame")
         fake.click(d.yes)
-        ns.UI.Menu.confirmAbandon(965)
+        ns.UI.Abandon.confirm(965)
         fake.click(d.yes)
         leave(966)
         leave(965)
@@ -661,10 +753,10 @@ describe("the step menu (Ctrl+Right-click on the Leveling Advisor section)", fun
         -- the prompt on show (both out), then 965 taken again before [Destroy]: nothing goes
         c = load966({ log = { 965, 966 }, bags = { [0] = { { BOWL, 1 } } } })
         ns.Advisor.db.data.quests[965][15] = { provided = { BOWL } }
-        ns.UI.Menu.confirmAbandon(966)
+        ns.UI.Abandon.confirm(966)
         d = fake.named("LevelingAdvisorAbandonFrame")
         fake.click(d.yes)
-        ns.UI.Menu.confirmAbandon(965)
+        ns.UI.Abandon.confirm(965)
         fake.click(d.yes)
         leave(966)
         leave(965)
@@ -739,6 +831,60 @@ describe("the step menu (Ctrl+Right-click on the Leveling Advisor section)", fun
         fake.click(p.yes)
         fake.flush()
         assert.equal(before, #c.calls)
+        assert.same({ BOWL, 1 }, c.bags[0][1])
+        assert.same({}, env.errors)
+      end)
+
+      it("never offers or destroys an item of a quest the log walk misses (under a collapsed header)", function()
+        -- 965 is on the quest (IsOnQuest) but the log's entries do not list it: it needs the bowl
+        local c = load966({ log = { 965, 966 }, bags = { [0] = { { BOWL, 1 }, { TALISMAN, 1 } } } })
+        ns.Advisor.db.data.quests[965][15] = { required = { { BOWL, 1 } } }
+        env.C_QuestLog.GetNumQuestLogEntries = function() return 0 end
+        env.C_QuestLog.IsOnQuest = function(id) return fake.log[id] ~= nil end
+        fake.click(confirm().yes)
+        leave(966)
+        ns.Events.dispatch("BAG_UPDATE_DELAYED")
+        fake.flush()
+        local p = prompt()
+        assert.equal("Destroy Talisman of Corruption ×1? " .. TOWER .. " gave it, and you abandoned the quest.",
+          p.text:GetText())
+        fake.click(p.no)
+        fake.flush()
+        assert.same({ BOWL, 1 }, c.bags[0][1])
+        -- the bowl on show before 965 is taken (hidden from the walk): [Destroy] destroys nothing
+        c = load966({ log = { 966 }, bags = { [0] = { { BOWL, 1 } } } })
+        ns.Advisor.db.data.quests[965][15] = { required = { { BOWL, 1 } } }
+        env.C_QuestLog.GetNumQuestLogEntries = function() return 0 end
+        env.C_QuestLog.IsOnQuest = function(id) return fake.log[id] ~= nil end
+        fake.click(confirm().yes)
+        leave(966)
+        ns.Events.dispatch("BAG_UPDATE_DELAYED")
+        fake.flush()
+        p = prompt()
+        assert.is_true(p:IsShown())
+        fake.setLog(965, { complete = false })
+        local before = #c.calls
+        fake.click(p.yes)
+        fake.flush()
+        assert.equal(before, #c.calls)
+        assert.same({ BOWL, 1 }, c.bags[0][1])
+        assert.same({}, env.errors)
+      end)
+
+      it("while the client cannot tell whether a quest listing the item is on the log: no prompt", function()
+        local c = load966({ log = { 965, 966 }, bags = { [0] = { { BOWL, 1 } } } })
+        ns.Advisor.db.data.quests[965][15] = { required = { { BOWL, 1 } } }
+        env.issecretvalue = function(v) return v == "S" end
+        env.C_QuestLog.GetNumQuestLogEntries = function() return 0 end
+        env.C_QuestLog.IsOnQuest = function(id)
+          if id == 965 then return "S" end
+          return fake.log[id] ~= nil
+        end
+        fake.click(confirm().yes)
+        leave(966)
+        ns.Events.dispatch("BAG_UPDATE_DELAYED")
+        fake.flush()
+        assert.is_true(prompt() == nil or not prompt():IsShown())
         assert.same({ BOWL, 1 }, c.bags[0][1])
         assert.same({}, env.errors)
       end)

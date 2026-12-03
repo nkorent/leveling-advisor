@@ -167,7 +167,9 @@ describe("WalkGraph", function()
       local first = only(g, 0, x0, y0)
       local out = {}
       for i = 1, 29 do g:nodesNear(0, x0, y0 + i * TILE, 1, out) end
-      assert.is_true(g:tilesCached() <= 24)
+      local cached = 0
+      for _ in pairs(g.slotOf) do cached = cached + 1 end
+      assert.is_true(cached <= 24)
       local x, y = g:node(first)
       assert.near(x0, x, 1e-3)
       assert.near(y0, y, 1e-3)
@@ -247,46 +249,6 @@ describe("WalkGraph", function()
         assert.equals(whole.x[i], slices.x[i])
         assert.equals(whole.y[i], slices.y[i])
       end
-    end)
-  end)
-
-  describe("fromTables", function()
-    local g = WalkGraph.fromTables({
-      [0] = {
-        nodes = { { 0, 0, 0, 0, 10, true }, { 100, 0, 0, 1, 20 }, { 100, 100, 1, 2, 30 } },
-        edges = {
-          { 1, 2, 1.0 },
-          { 2, 3, 1.6, bends = { { 150, 0 }, { 150, 100 } } },
-          { 3, 1, 1.2 },
-        },
-      },
-      [1] = { nodes = { { 5, 5, 0, 0, 0 } }, edges = {} },
-    })
-
-    it("numbers nodes by index", function()
-      assert.same({ 100, 0, 0, 1, 20, false }, { g:node(2) })
-      assert.same({ 0, 0, 0, 0, 10, true }, { g:node(1) })
-      assert.same({ 5, 5, 0, 0, 0, false }, { g:node(4) })
-    end)
-
-    it("gives directed edges with their bends and yards", function()
-      local e = edgesOf(g, 2)
-      assert.equals(1, #e)
-      assert.equals(3, e[1].to)
-      assert.near(1.6, e[1].factor, 1e-9)
-      assert.near(50 + 100 + 50, e[1].yards, 1e-9)
-      assert.same({ { 150, 0 }, { 150, 100 } }, e[1].bends)
-      assert.equals(0, #edgesOf(g, 4))
-      local back = edgesOf(g, 3)
-      assert.equals(1, back[1].to)
-    end)
-
-    it("finds nodes near a point on its map only", function()
-      local out = {}
-      assert.equals(2, g:nodesNear(0, 10, 0, 100, out))
-      assert.same({ 1, 2 }, { out[1], out[2] })
-      assert.equals(1, g:nodesNear(1, 0, 0, 10, out))
-      assert.equals(4, out[1])
     end)
   end)
 end)

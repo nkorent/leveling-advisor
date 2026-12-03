@@ -110,7 +110,7 @@ describe("minimap button", function()
     assert.equal(btn, fake.menu.owner)
     local labels = {}
     for i, b in ipairs(fake.menu.buttons) do labels[i] = b.label end
-    assert.same({ "Guide: On", "Turn in finished quests", "Settings" }, labels)
+    assert.same({ "Guide: On", "Turn in finished quests", "Best route from here", "Settings" }, labels)
     assert.is_false(ns.UI.isShown())
     assert.same({}, env.errors)
   end)

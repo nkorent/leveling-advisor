@@ -335,19 +335,6 @@ local function logQuests()
   return list
 end
 
--- The quest IDs of the log now (its visible quests, as logQuests reads them; a secret ID is left
--- out), or nil when the log cannot be read.
-function Adapter.logQuestIDs()
-  local ok, list = pcall(logQuests)
-  if not ok then return nil end
-  local out = {}
-  for _, info in ipairs(list) do
-    local id = ns.Util.readableNumber(info.questID)
-    if id then out[#out + 1] = id end
-  end
-  return out
-end
-
 -- Fail-soft wrappers around the live WoW API. Globals are looked up at call
 -- time so missing APIs just yield nil. One api serves one snapshot (Advisor.compute makes
 -- a new one each time): the quest log is walked once for it, on first use, and both

@@ -3,11 +3,12 @@ local _, ns = ...
 -- The plans (0.9.0 Task 2c and Task 3, moved out of Core/Advisor.lua): one route plan per zone,
 -- shared by the guide, the book, the section and the map pins (Advisor.plan), each made on its
 -- first read and checked once per advisor result (checkPlan). Split by what changes together:
---   * Core/PlanRules.lua  the rules: scan, targetOf, logMove, offWay, without, agrees ... as
+--   * Core/PlanRules.lua  the rules: scan, targetOf, logMove, without, agrees ... as
 --                         functions of plan, state and data (no state, no client call);
 --   * Core/PlanLegs.lua   the legs that lead to a plan's zone (rides, boarding, off the way);
 --   * Core/Plan.lua       this file: the plans' life cycle (made, checked, made again, swapped
---                         for the optimizer's order, swept), and the plan record below;
+--                         for the optimizer's order, swept, made from here on request), and the
+--                         plan record below;
 --   * Core/PlanRoute.lua  the route across zones, advanced once per result (Plan.onResult).
 local Plan = {}
 if not (ns.PlanRules and ns.PlanLegs and ns.PlanLegs.set) then return end
@@ -16,7 +17,7 @@ ns.Plan = Plan
 local Advisor = ns.Advisor
 local Rules, Legs = ns.PlanRules, ns.PlanLegs
 local EMPTY = {}
-local planKey, scan, targetOf, logMove, offWay = Rules.planKey, Rules.scan, Rules.targetOf, Rules.logMove, Rules.offWay
+local planKey, scan, targetOf, logMove = Rules.planKey, Rules.scan, Rules.targetOf, Rules.logMove
 local inZone, dungeonOf, sameQuests, pricing = Rules.inZone, Rules.dungeonOf, Rules.sameQuests, Rules.pricing
 local xpOf, without, agrees, untouched = Rules.xpOf, Rules.without, Rules.agrees, Rules.untouched
 local lostActions = Rules.lostActions
@@ -54,11 +55,12 @@ Plan.route = route
 --   lost         { [action] = true } of the actions dropped since (dropMissing): swapIn leaves them
 --                out of the optimizer's order too
 --   seen         Advisor.computes at its last read (sweep drops an idle plan)
---   strikes      advisor results in a row off the route (Tuning.ROUTE_OFF_RESULTS)
+--   strikes      advisor results in a row away from its zone, or off its legs' way
+--                (Tuning.ROUTE_OFF_RESULTS)
 --   stale, keep  made again on the next read; keep: the target the new plan starts with (replan)
 --   compare      the route's quests are compared with a fresh route on the next read (Advisor.plan)
---   origin       where the player stood when it was made in its zone (offWay measures from there);
---                nil away from the zone
+--   origin       where the player stood when it was made in its zone (or arrived there); nil
+--                away from the zone
 --   left         the player left its zone after it was made: made again, keeping no step, on return
 --   finishing    it keeps only the steps of the quests in the log (PlanRoute: finish)
 --   improving    its optimizer job is queued
@@ -85,20 +87,22 @@ end
 -- (`stale`, on its next read; checkPlan, once per advisor result) only when
 --   * a planned quest is ruled out, or nothing is left to do (the route may hold more now);
 --   * a quest the plan has leaves the log without being turned in (abandoned);
---   * the player is off the route on Tuning.ROUTE_OFF_RESULTS results in a row: in another zone
---     (made again once they are back: there is no start for it while away; a cave's or a
---     building's map under the zone is the zone, Adapter.spot), or off the way to the current
---     step (offWay);
+--   * the player is in another zone on Tuning.ROUTE_OFF_RESULTS results in a row (made again once
+--     they are back: there is no start for it while away; a cave's or a building's map under the
+--     zone is the zone, Adapter.spot). Where they walk inside the zone never makes it again (1.0.0,
+--     the owner: "it keeps your route unless you move away significantly, like another zone"; until
+--     then being off the way to the current step did): "Best route from here" asks for a plan
+--     from where they stand (Advisor.planFromHere);
 --   * a quest the plan does not have comes into the log (or another quest leaves it), a level up,
 --     or another recommended dungeon (its pickups join the route): made again when the route's
 --     quests change (Advisor.plan compares them);
 --   * the route goes on in this zone now, and the plan was made for an earlier result away from
 --     it (a re-rank, or the zone before it ran out: Plan.onResult).
 -- Each re-plans once: the new plan starts from what it has seen. Every re-plan but one caused by
--- leaving the route (off the way, or in another zone and back) keeps the step the plan is on first
--- while it can be done (targetOf; Route.forZone's opts.keep: 0.9.0 Task 2f, never leave the quest
--- the player is doing), and so does a plan made again for a new key (Advisor.plan). Without a kept
--- step the optimizer chooses step 1 too (swapIn).
+-- leaving the route (in another zone and back) keeps the step the plan is on first while it can be
+-- done (targetOf; Route.forZone's opts.keep: 0.9.0 Task 2f, never leave the quest the player is
+-- doing), and so does a plan made again for a new key (Advisor.plan); Best route from here keeps
+-- none either. Without a kept step the optimizer chooses step 1 too (swapIn).
 -- Away from its zone the plan leads there first (0.9.0 Task 3): its legs (plan.legs) are the
 -- rides the Turn-in route would take from where the player stood to its current step
 -- (Journey.legs), followed in order (plan.leg, the current one) before its steps; each is done
@@ -179,7 +183,7 @@ local function checkPlan(plan, last)
   -- quests not turned in after all (the rule above)
   local trimmed = plan.missing ~= nil and dropMissing(plan, state, db)
   local here = inZone(plan, state)
-  local current, anyDropped, nearest = scan(plan, state, db, here and state or nil)
+  local current, anyDropped = scan(plan, state, db)
   if anyDropped then return replan(plan, state) end
   if current == nil and (#plan.steps > 0 or trimmed) then return replan(plan) end
   local move, missing = logMove(plan, before or EMPTY, state)
@@ -191,17 +195,21 @@ local function checkPlan(plan, last)
     plan.level, plan.dungeon, plan.compare = state.level, dungeon, true
   end
   if current == nil then return end
-  -- in the zone after away: a plan made away keeps the step its way led to; one the player left
-  -- for another zone (plan.left) keeps nothing
-  if here and not plan.origin then return replan(plan, not plan.left and state or nil) end
+  if here then
+    -- in the zone after away: a plan made away keeps the step its way led to; one the player left
+    -- for another zone (plan.left) keeps nothing
+    if not plan.origin then return replan(plan, not plan.left and state or nil) end
+    -- in its zone, where the player walks never makes it again (1.0.0); a result here ends a run
+    -- of results away
+    plan.strikes = 0
+    return
+  end
   -- away from its zone, the route's plan while the guide does not run it (paused, behind a
   -- Turn-in route, off) or on the result it resumes: off-route results are not counted (the trip
   -- waits; the resume goes on from where the player stands: Plan.onResult)
-  local held = not here and (route.held or route.resume) and route.zone == plan.mapID
+  local held = (route.held or route.resume) and route.zone == plan.mapID
   local off
-  if here then
-    off = offWay(plan, state, db, current, nearest)
-  elseif plan.origin then
+  if plan.origin then
     off = not held -- in another zone
   else
     followLegs(plan, state, db)
@@ -214,7 +222,6 @@ local function checkPlan(plan, last)
   end
   plan.strikes = plan.strikes + 1
   if plan.strikes < ns.Tuning.ROUTE_OFF_RESULTS then return end
-  if here then return replan(plan) end
   -- off its legs' way: the trip there ends for this result (the zone is not pinned on the next
   -- one: Plan.onResult), and its legs lead there from here
   if plan.legs then plan.refs.tripEnded = last end
@@ -282,7 +289,7 @@ local function newPlan(mapID, last, steps, job)
     for _, a in ipairs(step.actions or EMPTY) do plan.quests[a[1]] = true end
   end
   if inZone(plan, state) then
-    -- made from where the player stands in the zone: the off-route checks measure from there
+    -- made from where the player stands in the zone
     plan.origin = { mapID = mapID, x = state.x, y = state.y }
   else
     -- made away: its legs lead to its first step (the greedy route's: the optimizer keeps it)
@@ -361,6 +368,27 @@ function Advisor.cachedPlan(mapID)
   local last, plan = Advisor.last, plans[mapID]
   if not (last and plan) or plan.key ~= planKey(last) then return nil end
   plan.seen = Advisor.computes or 0
+  return plan
+end
+
+-- "Best route from here" (1.0.0, the owner's ask: the guide keeps its route until another zone,
+-- and plans the most rewarding one from where the player stands on request): a fresh result (where
+-- they stand now), then the route's plan (Advisor.routePlan) made again for it keeping no step: its
+-- step 1 is the ready step nearest to the player unless the optimizer's order saves
+-- Tuning.ROUTE_FIRST_GAIN_S (0.9.0 Task 2f), taken in a few frames with the rest of that order
+-- (swapIn). The route goes on with it (Plan.onResult again: a zone being finished keeps only the
+-- steps of the log's quests), and the views are told (the guide moves its waypoint to step 1).
+-- -> the route's plan now, or nil (no data or result, in combat, no route).
+function Advisor.planFromHere()
+  if not Advisor.compute() then return nil end
+  local last, plan = Advisor.last, Advisor.routePlan()
+  if not plan then return nil end
+  local steps, job = Advisor.route(plan.mapID)
+  if steps == nil then return nil end
+  newPlan(plan.mapID, last, steps, job)
+  ns.Util.safe(Plan.onResult, last)
+  plan = Advisor.routePlan()
+  if plan then told(plan.mapID, plan) end
   return plan
 end
 

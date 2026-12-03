@@ -23,9 +23,10 @@ local _, ns = ...; ns.UI = ns.UI or {}; ns.UI.Guide = ns.UI.Guide or {}
 --     QUEST_REMOVED and ZONE_CHANGED_NEW_AREA ask for a result at most once per
 --     PROGRESS_ASK_S (progress inside the window asks once when it ends). The plan follows
 --     it in order (0.9.0 Task 2c): progress marks its actions done in place and the target is
---     always its current step; the plan is made again only on its own triggers (off the route,
+--     always its current step; the plan is made again only on its own triggers (another zone,
 --     a quest come or abandoned, a planned quest ruled out, a level up that changes the route's
---     quests: Core/Plan.lua, Advisor.plan).
+--     quests: Core/Plan.lua, Advisor.plan), never for where the player walks inside the zone
+--     (1.0.0). "Best route from here" (Guide.bestRoute) plans it again from where they stand.
 --   * The book's "Your route" is the same plan, so progress is followed
 --     while the book is open too, with the guide off or paused (the same rate limit). Opening
 --     the book while the guide is not running counts as progress (nothing followed it while the
@@ -447,6 +448,41 @@ function Guide.resumeTip()
 end
 
 ---------------------------------------------------------------------------
+-- "Best route from here" (1.0.0, the owner's report of 2026-12-03: a short drift threw away the
+-- target they were heading to). The guide keeps its route while the player walks about the zone
+-- (another zone makes it again: Core/Plan.lua); on request it is planned again from where they
+-- stand (Advisor.planFromHere). The minimap button's menu and the section's menu offer it
+-- (Menu.addModes).
+---------------------------------------------------------------------------
+local BEST = L["Best route from here"]
+local BEST_TIP =
+  L["Plans the most rewarding route from where you stand. Otherwise the guide keeps your route until you change zones."]
+
+-- The menus' entry: nil while a Turn-in route runs (no entry, paused in the middle of one too);
+-- else its label, whether it can be clicked (while the guide runs) and its tooltip text, which
+-- greyed out (the guide paused or off) says how to go on.
+function Guide.bestRouteEntry()
+  if journeyRunning() then return nil end
+  if active() then return BEST, true, BEST_TIP end
+  return BEST, false, BEST_TIP .. "\n" .. Locale.format("Works while the guide runs. Click %s first.",
+    L["Resume leveling guide"])
+end
+
+-- The click: the route planned again from where the player stands, its step 1 the guide's target
+-- (the plan views are told: Advisor.planFromHere), and chat says so. In combat chat says to try
+-- after the fight. Nothing unless the guide runs the leveling route (the entry is greyed out or
+-- not there then: the client sends no click, and one that comes anyway does nothing).
+function Guide.bestRoute()
+  if not active() or journeyRunning() then return end
+  if inCombat() then
+    ns.Util.say(L["Not in combat: try again after the fight."])
+    return
+  end
+  local planned = ns.Util.safe(ns.Advisor.planFromHere) ~= nil
+  ns.Util.say(planned and L["New route from here."] or L["Guide: no next step right now."])
+end
+
+---------------------------------------------------------------------------
 -- Text for /advisor guide and /advisor debug.
 ---------------------------------------------------------------------------
 function Guide.describe()
@@ -727,6 +763,14 @@ ns.UI.Names.onChange(function() namesSeen = namesSeen + 1 end)
 -- the route's trip waits while the guide does not run it (Core/PlanRoute.lua: held)
 if ns.Plan then
   ns.Plan.holdWhen(function() return not active() or journeyRunning() end)
+end
+
+-- the way on the map (Core/Way.lua) follows the guide's target: told what it is, and when it may
+-- have changed (a waypoint set or let go, the guide paused, resumed, or turned on or off)
+if ns.Way then
+  ns.Way.useTarget(ns.MapPins.guideTarget)
+  ns.MapPins.onWaypoint(ns.Way.refresh)
+  Guide.onChange(ns.Way.refresh)
 end
 
 ns.Settings.onChange(function(key, value)

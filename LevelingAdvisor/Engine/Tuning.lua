@@ -32,22 +32,18 @@ ns.Tuning = {
   ROUTE_NEAR_YD = 150,
   -- The book's main page shows a zone route's first this many steps ("Your route").
   ROUTE_SHOWN_STEPS = 8,
-  -- The guide follows the plan in order (0.9.0 Task 2c): progress never re-plans, but being off
-  -- the route on ROUTE_OFF_RESULTS advisor results in a row does (Advisor.plan). Off the route is
-  -- another zone (a cave's or a building's map under the zone counts as the zone, read on the
-  -- zone's map: Adapter.spot), or a spot nearer to a later step than to the current one by more than
-  -- ROUTE_OFF_YD that is also more than ROUTE_OFF_YD off the way to the current step (the detour
-  -- through it from the step before). 400 yd is about a minute's run (Tuning.JOURNEY.WALK_YDS),
-  -- well past a hub's own spread (HUB_RADIUS_YD around its point, so up to 300 yd across): doing
-  -- a step's objectives around its point never counts. The way-to rule keeps the plan when the
-  -- player stands at a step just done whose hub the route comes back to later, or walks on past
-  -- a later step; two results in a row keep one stray result (a border crossed and crossed back)
-  -- from re-planning. Not checked in game yet. Away from the zone, off the way its legs lead
-  -- there on ROUTE_OFF_RESULTS results in a row ends the trip and makes the legs again from where
-  -- the player stands (0.9.0 Task 3): more than ROUTE_OFF_YD, or ROUTE_LEG_OFF_SHARE of the way's
-  -- straight length, off it. A long walk between two rides bends with its roads (Tanaris to
-  -- Ratchet: 6000 yd, one spot on the road 450 yd off the straight line); the share keeps a walk
-  -- 20 % longer than straight on the way. Not checked in game yet.
+  -- The guide follows the plan in order (0.9.0 Task 2c): progress never re-plans, and neither does
+  -- where the player walks inside the plan's zone (1.0.0, the owner: the route stays "unless you
+  -- move away significantly, like another zone"; "Best route from here" plans from where they
+  -- stand). Another zone on ROUTE_OFF_RESULTS advisor results in a row does (a cave's or a
+  -- building's map under the zone counts as the zone, read on the zone's map: Adapter.spot); two
+  -- results in a row keep one stray result (a border crossed and crossed back) from re-planning.
+  -- Away from the zone, off the way its legs lead there on ROUTE_OFF_RESULTS results in a row ends
+  -- the trip and makes the legs again from where the player stands (0.9.0 Task 3): more than
+  -- ROUTE_OFF_YD, or ROUTE_LEG_OFF_SHARE of the way's straight length, off it. 400 yd is about a
+  -- minute's run (Tuning.JOURNEY.WALK_YDS). A long walk between two rides bends with its roads
+  -- (Tanaris to Ratchet: 6000 yd, one spot on the road 450 yd off the straight line); the share
+  -- keeps a walk 20 % longer than straight on the way. Not checked in game yet.
   ROUTE_OFF_YD = 400,
   ROUTE_OFF_RESULTS = 2,
   ROUTE_LEG_OFF_SHARE = 0.2,

@@ -139,23 +139,35 @@ function DB:leftoverItems(questID, classOf)
   return out
 end
 
--- Every item a quest lists in the data (field 15: items.provided, then each items.required, of any
--- class), without duplicates; an empty list for an unknown quest or one without items. The
--- leftover items of an abandoned quest that another quest of the log lists are never offered.
-function DB:questItems(questID)
-  local r = self.data.quests and self.data.quests[questID]
-  local items = r and r[15]
-  local out, seen = {}, {}
-  if type(items) ~= "table" then return out end
-  local function add(id)
-    if id ~= nil and not seen[id] then
-      seen[id] = true
-      out[#out + 1] = id
+-- Appends questID to the list of item in index (the quests are walked one at a time, so a repeat
+-- of the same quest is the list's last entry).
+local function listItem(index, item, questID)
+  if item == nil then return end
+  local list = index[item]
+  if not list then index[item] = { questID }
+  elseif list[#list] ~= questID then list[#list + 1] = questID end
+end
+
+local NONE = {} -- shared, never changed
+
+-- The quests that list item itemID in the data (field 15: items.provided or items.required, of any
+-- class), by ID, each once; an empty list when none does. The index of every item is built on the
+-- first call and kept. The leftover items of an abandoned quest that a quest of the log lists are
+-- never offered. The list is the index's own, not to be changed.
+function DB:questsListing(itemID)
+  local index = self.itemQuests
+  if not index then
+    index = {}
+    for _, id in ipairs(self.ids) do
+      local items = self.data.quests[id][15]
+      if type(items) == "table" then
+        for _, item in ipairs(items.provided or NONE) do listItem(index, item, id) end
+        for _, req in ipairs(items.required or NONE) do listItem(index, req[1], id) end
+      end
     end
+    self.itemQuests = index
   end
-  for _, id in ipairs(items.provided or {}) do add(id) end
-  for _, req in ipairs(items.required or {}) do add(req[1]) end
-  return out
+  return index[itemID] or NONE
 end
 
 -- A quest's level straight from the data, without decoding it (nil: unknown quest or level).

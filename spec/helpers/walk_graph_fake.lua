@@ -1,5 +1,6 @@
 -- A stand-in for Engine/WalkGraph.lua (Contract G of the 0.10.0 plan) for the specs of the code
--- that searches it: the shape of WalkGraph.fromTables, nothing encoded or decoded.
+-- that searches it: the specs' small hand-made graphs (the shipped Graph reads only encoded tiles),
+-- nothing encoded or decoded.
 --   fake(t) -> g, with t = { [mapID] = { nodes = { {x, y, layer, faction, level, open}, ... },
 --     edges = { {a, b, factor, bends = { {x, y}, ... }, yards = n}, ... } } }.
 --   Nodes are by index per map; a node's id is its index plus the count of the maps before it

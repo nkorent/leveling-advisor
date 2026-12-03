@@ -1053,16 +1053,16 @@ describe("the Leveling Advisor section", function()
       assert.equal(f.header, fake.menu.owner)
       assert.equal("Leveling Advisor", fake.menu.title)
       -- nothing to hand in: the turn-in entry greyed out (0.8.1)
-      assert.same({ "Pause guide", "Turn in finished quests", "Open the book", "Reset position", "Hide this section" },
-        ui.labels(fake))
+      assert.same({ "Pause guide", "Turn in finished quests", "Best route from here", "Open the book", "Reset position",
+        "Hide this section" }, ui.labels(fake))
       assert.is_false(ui.button(fake, "Turn in finished quests").enabled)
       ui.button(fake, "Pause guide").fn()
       assert.is_true(Guide.paused())
       assert.equal(PREFIX .. "guide paused — click Resume leveling guide to continue.", out[#out])
       assert.equal("Guide: paused. Type /advisor guide resume to continue.", Guide.describe())
       rightClick(f.header)
-      assert.same({ "Turn in finished quests", "Resume leveling guide", "Open the book", "Reset position",
-        "Hide this section" }, ui.labels(fake))
+      assert.same({ "Turn in finished quests", "Resume leveling guide", "Best route from here", "Open the book",
+        "Reset position", "Hide this section" }, ui.labels(fake))
       assert.is_true(ui.button(fake, "Resume leveling guide").enabled)
       ui.button(fake, "Resume leveling guide").fn()
       assert.is_false(Guide.paused())
@@ -1089,8 +1089,8 @@ describe("the Leveling Advisor section", function()
       leftClick(h)
       assert.is_nil(fake.menu)
       rightClick(h)
-      assert.same({ "Turn in finished quests", "Resume leveling guide", "Open the book", "Reset position",
-        "Hide this section" }, ui.labels(fake))
+      assert.same({ "Turn in finished quests", "Resume leveling guide", "Best route from here", "Open the book",
+        "Reset position", "Hide this section" }, ui.labels(fake))
       assert.is_true(ui.button(fake, "Resume leveling guide").enabled)
       ui.button(fake, "Resume leveling guide").fn()
       assert.is_true(ns.UI.Guide.enabled())

@@ -137,4 +137,53 @@ describe("spec helpers for the UI specs", function()
     assert.equal(fake.menu.buttons[2], ui.button(fake, "B"))
     assert.is_nil(ui.button(fake, "C"))
   end)
+
+  describe("walk_graph_fake (the stand-in for Engine/WalkGraph.lua)", function()
+    local fake = require("spec.helpers.walk_graph_fake")
+    local g = fake({
+      [0] = {
+        nodes = { { 0, 0, 0, 0, 10, true }, { 100, 0, 0, 1, 20 }, { 100, 100, 1, 2, 30 } },
+        edges = {
+          { 1, 2, 1.0 },
+          { 2, 3, 1.6, bends = { { 150, 0 }, { 150, 100 } } },
+          { 3, 1, 1.2 },
+        },
+      },
+      [1] = { nodes = { { 5, 5, 0, 0, 0 } }, edges = {} },
+    })
+
+    -- the edges of id: { to, yards, factor, bendFirst, bendCount }, read to the end first
+    local function edgesOf(id)
+      local out = {}
+      for to, yards, factor, first, count in g:edges(id) do out[#out + 1] = { to, yards, factor, first, count } end
+      return out
+    end
+
+    it("numbers nodes by index", function()
+      assert.same({ 100, 0, 0, 1, 20, false }, { g:node(2) })
+      assert.same({ 0, 0, 0, 0, 10, true }, { g:node(1) })
+      assert.same({ 5, 5, 0, 0, 0, false }, { g:node(4) })
+    end)
+
+    it("gives directed edges with their bends and yards", function()
+      local e = edgesOf(2)
+      assert.equals(1, #e)
+      assert.equals(3, e[1][1])
+      assert.near(200, e[1][2], 1e-9)
+      assert.near(1.6, e[1][3], 1e-9)
+      assert.same({ 150, 0 }, { g:bend(e[1][4]) })
+      assert.same({ 150, 100 }, { g:bend(e[1][4] + 1) })
+      assert.equals(2, e[1][5])
+      assert.equals(0, #edgesOf(4))
+      assert.equals(1, edgesOf(3)[1][1])
+    end)
+
+    it("finds nodes near a point on its map only", function()
+      local out = {}
+      assert.equals(2, g:nodesNear(0, 10, 0, 100, out))
+      assert.same({ 1, 2 }, { out[1], out[2] })
+      assert.equals(1, g:nodesNear(1, 0, 0, 10, out))
+      assert.equals(4, out[1])
+    end)
+  end)
 end)

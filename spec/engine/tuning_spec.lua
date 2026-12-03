@@ -21,8 +21,8 @@ describe("Tuning invariants", function()
     assert.is_true(T.RIGHT_HERE_YD > 0)
     -- green before grey (0.9.0): an urgency only raises a zone's value; 0 is off
     assert.is_true(type(T.ZONE_GREEN_URGENCY) == "number" and T.ZONE_GREEN_URGENCY >= 0)
-    -- off the route (0.9.0 Task 2c): wider than a hub's spread, so working a step around its
-    -- point never counts, and at least one result
+    -- off the legs' way (0.9.0 Task 3; inside the zone nothing counts since 1.0.0): wider than a
+    -- hub's spread, and at least one result
     assert.is_true(T.ROUTE_OFF_YD >= 2 * T.HUB_RADIUS_YD)
     assert.is_true(T.ROUTE_OFF_RESULTS >= 1)
     -- off the legs' way (0.9.0 Task 3): a share of the way's length, a walk somewhat longer than

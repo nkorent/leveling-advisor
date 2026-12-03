@@ -1,7 +1,8 @@
 -- Core/Way.lua: the way from the player to the guide's target (0.10.0 Task 5; spec
 -- docs/superpowers/specs/2026-12-03-map-trail-design.md, "The way, in game"; the plan's Contract W).
--- The whole addon loads (ui.load); the walk graph is a synthetic grid (WalkGraph.fromTables) or the
--- shipped data, and the guide's target is stubbed (MapPins.guideTarget) unless the test is about it.
+-- The whole addon loads (ui.load); the walk graph is a synthetic grid (spec/helpers/walk_graph_fake.lua) or the
+-- shipped data, and the guide's target is a provider the test registers (Way.useTarget) unless the test is
+-- about the real one.
 --
 -- Conventions (as in compass_spec): world positions (UnitPosition, C_Map.GetWorldPosFromMapPos)
 -- in yards, x grows to the north and y to the west. The fake world: Darkshore (1439) on continent 1,
@@ -9,6 +10,7 @@
 -- (1000 - 10 * y, 1000 - 10 * x); Loch Modan (1432) on continent 0, (0, 0) at world (5000, 5000).
 local ui = require("spec.helpers.ui")
 local chunk = require("spec.helpers.chunk")
+local fakeGraph = require("spec.helpers.walk_graph_fake")
 
 local MAPS = {
   [1439] = { continent = 1, top = 1000, left = 1000, size = 1000 },
@@ -55,7 +57,7 @@ describe("Core/Way", function()
   local ns, env, fake, Way, W
   local world, target, searches, told, progressed
 
-  -- The addon with a synthetic walk graph (opts.graph: fromTables input; default grid()), the player
+  -- The addon with a synthetic walk graph (opts.graph: walk_graph_fake input; default grid()), the player
   -- at world.x, world.y on continent world.instance, and the guide's target `target`.
   -- opts.walk = false: no walk data at all; opts.load: extra ui.load options.
   local function load(opts)
@@ -90,11 +92,11 @@ describe("Core/Way", function()
     ns.Data = ns.Data or {}
     if opts.walk ~= false then
       ns.Data.walk = ns.Data.walk or { [1] = {} }
-      local g = ns.WalkGraph.fromTables(opts.graph or grid())
+      local g = fakeGraph(opts.graph or grid())
       ns.WalkGraph.new = function() return g end
     end
     target = opts.target
-    ns.MapPins.guideTarget = function() return target end
+    Way.useTarget(function() return target end)
     searches = {}
     local job = ns.WalkRoute.job
     ns.WalkRoute.job = function(...)
@@ -479,6 +481,33 @@ describe("Core/Way", function()
     noErrors()
   end)
 
+  it("the target is the registered provider's alone: Core/Way.lua reads no UI module", function()
+    load()
+    ns.MapPins.guideTarget = function() return spot(500, 100) end -- the UI's own target: not asked
+    Way.refresh()
+    fake.flush()
+    assert.is_nil(Way.current())
+    assert.equal(0, #searches)
+    target = spot(500, 100)
+    Way.refresh()
+    fake.flush()
+    assert.is_table(Way.current())
+    noErrors()
+  end)
+
+  it("with no provider, or one that fails, there is no target and no error", function()
+    load()
+    Way.useTarget(nil)
+    Way.refresh()
+    assert.is_nil(Way.current())
+    Way.useTarget(function() error("no target for you") end)
+    Way.refresh()
+    fake.flush()
+    assert.is_nil(Way.current())
+    assert.is_nil(Way.frame:GetScript("OnUpdate"))
+    noErrors()
+  end)
+
   it("no walk data: no way, no error", function()
     load({ walk = false, target = spot(500, 100) })
     step(3)
@@ -562,11 +591,16 @@ describe("MapPins.guideTarget", function()
     assert.is_table(p)
     assert.equal(MP.taskPlace(), p)
     assert.truthy(Compass.debugLine():find(string.format("target %d %.1f,%.1f", p.mapID, p.x, p.y), 1, true))
+    -- the way on the map follows the same target, and the guide's changes tell it
+    local at = string.format("target %d %.1f,%.1f", p.mapID, p.x, p.y)
+    assert.truthy(ns.Way.debugLine():find(at, 1, true))
     Guide.pause()
     assert.is_nil(MP.guideTarget())
     assert.truthy(Compass.debugLine():find("target none", 1, true))
+    assert.truthy(ns.Way.debugLine():find("target none", 1, true))
     Guide.continue()
     assert.same(p, MP.guideTarget()) -- the guide set it again
+    assert.truthy(ns.Way.debugLine():find(at, 1, true))
     ns.Settings.set("guide", false)
     assert.is_nil(MP.guideTarget())
     assert.same({}, env.errors)
@@ -612,10 +646,10 @@ describe("the real Way drives the views", function()
     fake.flush()
     ns.Data = ns.Data or {}
     ns.Data.walk = { [1] = {} }
-    local g = ns.WalkGraph.fromTables(grid())
+    local g = fakeGraph(grid())
     ns.WalkGraph.new = function() return g end
     local target = spot(500, 100)
-    ns.MapPins.guideTarget = function() return target end
+    ns.Way.useTarget(function() return target end)
     ns.Way.refresh()
     fake.flush()
     assert.is_table(ns.Way.current())
@@ -677,14 +711,11 @@ end)
 -----------------------------------------------------------------------------
 -- The shipped walk data.
 -----------------------------------------------------------------------------
+-- The data ships in every release, so a missing file fails here (spec/engine/walk_data_spec.lua
+-- holds the data itself to its invariants).
 local REAL = "LevelingAdvisor/Data/Walk1.lua"
-local function exists(path)
-  local f = io.open(path, "r")
-  if f then f:close() end
-  return f ~= nil
-end
 
-;(exists(REAL) and describe or pending)("Core/Way on the shipped walk data (Kalimdor)", function()
+describe("Core/Way on the shipped walk data (Kalimdor)", function()
   local walk1
   local function data()
     if not walk1 then
@@ -710,7 +741,7 @@ end
     ns.Data.walk = data()
     local t = { mapID = 1, x = 0, y = 0 }
     env.C_Map.GetWorldPosFromMapPos = function() return 1, ui.vector(tx, ty) end
-    ns.MapPins.guideTarget = function() return t end
+    ns.Way.useTarget(function() return t end)
     ns.Way.refresh()
     fake.flush()
     assert.same({}, env.errors)

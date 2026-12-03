@@ -290,9 +290,11 @@ describe("main page: Your route", function()
       assert.equal(1, routes.n)
     end)
 
-    -- 0.9.0 Task 2c: progress marks the plan in place; off its route on two results in a row the
-    -- plan is made again (spec/addon/follow_plan_spec.lua).
-    it("changes together with the guide after progress and a re-plan", function()
+    -- 0.9.0 Task 2c: progress marks the plan in place. Since 1.0.0 walking off its route inside the
+    -- zone keeps the plan (spec/addon/follow_plan_spec.lua; until then two results off it made the
+    -- plan again), and "Best route from here" makes it again from where the player stands: the
+    -- book's list and the guide change together.
+    it("changes together with the guide after progress and Best route from here", function()
       local box = open()
       fake.useClock()
       liveLog(log966(0))
@@ -300,20 +302,21 @@ describe("main page: Your route", function()
       fake.flush()
       assert.equal(4763, firstStep(box).quests[1].questID)
       local routes = ui.spy(ns.Engine, "route")
-      liveLog(log966(1))
       ns.Adapter.snapshot = function() return walked() end
-      update()
+      for i = 1, 2 do
+        fake.advance(3)
+        liveLog(log966(i))
+        update()
+        fake.flush()
+        assert.equal(0, routes.n) -- off the route: the plan and its first step stay
+        assert.equal(4763, firstStep(box).quests[1].questID)
+        assert.equal(4763, Guide.target().questID)
+      end
+      Guide.bestRoute()
       fake.flush()
-      assert.equal(0, routes.n) -- one result off the route: the plan and its first step stay
-      assert.equal(4763, firstStep(box).quests[1].questID)
-      assert.equal(4763, Guide.target().questID)
-      fake.advance(3)
-      liveLog(log966(2))
-      update()
-      fake.flush()
-      assert.equal(1, routes.n) -- the second: one re-plan, read by both
-      -- leaving the route keeps nothing (0.9.0 Task 2f): the plan starts with the ready step beside
-      -- the player, 966's objective (The Lost Mine first would save only 5 s)
+      assert.equal(1, routes.n) -- one new plan, read by both
+      -- keeping nothing (0.9.0 Task 2f): the plan starts with the ready step beside the player,
+      -- 966's objective (The Lost Mine first would save only 5 s)
       local t = Guide.target()
       assert.same({ 966, "objective" }, { t.questID, t.kind })
       local first = firstStep(box)
@@ -322,7 +325,7 @@ describe("main page: Your route", function()
       assert.same({}, env.errors)
     end)
 
-    it("off, with the book open: progress off the route re-plans the list once, as the guide would", function()
+    it("off, with the book open: progress off the route keeps the list, as the guide would", function()
       local box = open({ chardb = { settings = { guide = false } } })
       fake.useClock()
       liveLog(log966(0))
@@ -331,28 +334,27 @@ describe("main page: Your route", function()
       assert.equal(4763, firstStep(box).quests[1].questID)
       local routes = ui.spy(ns.Engine, "route")
       ns.Adapter.snapshot = function() return walked() end
+      local n = ns.Advisor.computes
       liveLog(log966(1))
       update()
       fake.flush()
-      assert.equal(0, routes.n) -- off the route on one result: no re-plan
-      assert.equal(4763, firstStep(box).quests[1].questID)
       for i = 2, 3 do
         fake.advance(0.5)
         liveLog(log966(i))
         update()
         fake.flush()
       end
-      assert.equal(1, routes.n) -- and on the next: made again from here, once (beside the player)
-      assert.same({ 1, 966, "objective" }, { firstStep(box).index, firstStep(box).quests[1].questID,
-        plan().steps[1].actions[1][2] })
       fake.advance(2.1)
       liveLog(log966(4))
       update()
       fake.flush()
-      assert.equal(1, routes.n)
+      assert.is_true(ns.Advisor.computes >= n + 3) -- progress followed while the book is open
+      assert.equal(0, routes.n) -- 1.0.0: off the route inside the zone, the plan stays
+      assert.same({ 1, 4763 }, { firstStep(box).index, firstStep(box).quests[1].questID })
       -- turned on, the guide's target is the section's first row
       Guide.setEnabled(true)
       fake.flush()
+      assert.equal(0, routes.n)
       local t = Guide.target()
       assert.same({ t.x, t.y }, { firstStep(box).place.x, firstStep(box).place.y })
       assert.same({}, env.errors)
@@ -377,7 +379,7 @@ describe("main page: Your route", function()
     -- Fix round 1 (review I1): a guide that is not running followed nothing while the book was
     -- closed, so the book's open counts as progress: one fresh result (rate-limited like any
     -- progress ask), and the list shows what the guide will do. Since 0.9.0 Task 2c that result
-    -- marks the plan in place; off its route on it and the next one, the plan is made again.
+    -- marks the plan in place (and since 1.0.0, walking off its route inside the zone keeps it).
     local function closedProgress(box, pausedOrOff)
       fake.useClock()
       liveLog(log966(0))
@@ -412,14 +414,14 @@ describe("main page: Your route", function()
         assert.same({ 1, 4763 }, { first.index, first.quests[1].questID })
         local t = Guide.target()
         assert.same({ t.x, t.y }, { first.place.x, first.place.y })
-        -- followed again: Resume (or turning it on) asks for the next result, off the route too: the
-        -- plan is made from where the player is, and the waypoint goes where the list starts
+        -- followed again: Resume (or turning it on) asks for the next result, off the route too; since
+        -- 1.0.0 that keeps the plan (until then it was made again from where the player is), and the
+        -- waypoint stays where the list starts
         if how == "paused" then Guide.continue() else Guide.setEnabled(true) end
         fake.flush()
-        assert.equal(1, routes.n)
-        -- made again keeping nothing (0.9.0 Task 2f): it starts beside the player, at 966's objective
+        assert.equal(0, routes.n)
         t = Guide.target()
-        assert.same({ 966, t.x, t.y }, { firstStep(box).quests[1].questID, firstStep(box).place.x, firstStep(box).place.y })
+        assert.same({ 4763, t.x, t.y }, { firstStep(box).quests[1].questID, firstStep(box).place.x, firstStep(box).place.y })
         assert.same({}, env.errors)
       end)
     end
