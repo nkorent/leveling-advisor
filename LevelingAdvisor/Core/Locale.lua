@@ -51,6 +51,8 @@ end
 Locale.ENGLISH_PLURALS = {
   ["%d quests"] = { one = "%d quest", other = "%d quests" },
   ["Pick up %d quests from %s"] = { one = "Pick up %d quest from %s", other = "Pick up %d quests from %s" },
+  ["Pick up %d quests here"] = { one = "Pick up %d quest here", other = "Pick up %d quests here" },
+  ["Turn in %d quests here"] = { one = "Turn in %d quest here", other = "Turn in %d quests here" },
   ["%d chains"] = { one = "%d chain", other = "%d chains" },
   ["%d players"] = { one = "%d player", other = "%d players" },
   ["+%d points in %s"] = { one = "+%d point in %s", other = "+%d points in %s" },

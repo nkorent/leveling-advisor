@@ -288,6 +288,8 @@ ns.Locale.register("ptBR", {
   ["Pick up %d"] = "Aceitar %d",
   ["Pick up %s from %s"] = "Aceite %s de %s",
   ["Pick up %d quests from %s"] = { one = "Aceite %d missão de %s", other = "Aceite %d missões de %s" },
+  ["Pick up %d quests here"] = { one = "Aceite %d missão aqui", other = "Aceite %d missões aqui" },
+  ["Turn in %d quests here"] = { one = "Entregue %d missão aqui", other = "Entregue %d missões aqui" },
   ["Pins on map %s (%s): %d"] = "Marcadores no mapa %s (%s): %d",
   ["Press %s to copy, then Escape to close."] = "Pressione %s para copiar e depois Esc para fechar.",
   ["Progress: %d/%d"] = "Progresso: %d/%d",

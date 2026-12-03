@@ -12,7 +12,6 @@ local L, Locale = ns.L, ns.Locale
 -- the client's names, UI/Names.lua), else from the data. The section shows it (0.7.0; the
 -- 0.5.0–0.6.x box frame is gone).
 
-local MAX_QUESTS = 3
 local FALLBACK = L["Go to the waypoint"]
 
 -- `fallback`: the box knows nothing better to say (UI/Model.lua keeps its own step title then).
@@ -30,35 +29,53 @@ local function setMark(line, name, id)
   line.mark, line.markID = name, id
 end
 
--- Pickup or turn-in. A turn-in: the place's line, then the quest names when there are several.
--- A pickup is one line, "Pick up Quest A, Quest B from Marshal Dughan" (0.9.0): the first
--- MAX_QUESTS names, then "+N more"; the line wraps in the block. `words` (several quests only)
--- is the compact form for one-line places: "Pick up 4 quests from Marshal Dughan".
-local function placeModel(db, q, qname, group, kind, names)
+-- Pickup or turn-in: `entries` are the open quests of the step, { place = ..., name = ... }
+-- (the first is `q`'s). One line per place (0.9.0): a pickup "Pick up Quest A, Quest B from
+-- Marshal Dughan" with ALL that place's names (the line wraps in the block), a turn-in "Turn in
+-- to Marshal Dughan" followed by the place's quest names when it has several. Each NPC line
+-- carries its own mark. `words` (several pickups only) is the compact form for one-line
+-- places: "Pick up 4 quests from Marshal Dughan" for one giver, "Pick up 4 quests here" for
+-- several; turn-ins to several places "Turn in 4 quests here" (one place: the first line).
+local function placeModel(db, q, qname, entries, kind, names)
   local QI = ns.UI.QuestInfo
-  local place = q[kind == "pickup" and "giver" or "turnIn"]
-  local title = #group > 1 and Locale.plural(#group, "%d quests") or qname
-  local name = type(place) == "table" and nonEmpty(QI.placeName(db, place, names)) or nil
-  if not name then return waypointModel(title) end
-  local npc = place.kind == 1
-  local text
-  if kind == "pickup" then
-    text = Locale.format("Pick up %s from %s", ns.Util.nameList(group, MAX_QUESTS), name)
-  else
-    text = npc and Locale.format("Turn in to %s", name) or Locale.format("Turn in at %s", name)
+  local order, byKey, total, firstOK = {}, {}, 0, false
+  for i, e in ipairs(entries) do
+    local place = e.place
+    local name = type(place) == "table" and nonEmpty(QI.placeName(db, place, names)) or nil
+    if name then
+      local key = place.kind .. ":" .. tostring(place.id)
+      local g = byKey[key]
+      if not g then
+        g = { place = place, name = name, quests = {} }
+        byKey[key], order[#order + 1] = g, g
+      end
+      g.quests[#g.quests + 1] = e.name
+      total = total + 1
+      if i == 1 then firstOK = true end
+    end
   end
-  local lines = { { text = text, done = false } }
-  if npc then setMark(lines[1], name, place.id) end
-  -- the one-line places (the compass, "Next:") count several pickups instead of naming them
-  local words = kind == "pickup" and #group > 1
-    and Locale.plural(#group, "Pick up %d quests from %s", Locale.number(#group), name) or nil
-  if kind ~= "pickup" and #group > 1 then
-    for i = 1, math.min(#group, MAX_QUESTS) do
-      lines[#lines + 1] = { text = group[i], done = false }
+  local title = total > 1 and Locale.plural(total, "%d quests") or qname
+  if not firstOK then return waypointModel(title) end
+  local lines = {}
+  for _, g in ipairs(order) do
+    local npc, line = g.place.kind == 1, nil
+    if kind == "pickup" then
+      line = { text = Locale.format("Pick up %s from %s", ns.Util.nameList(g.quests, #g.quests), g.name), done = false }
+    else
+      line = { text = npc and Locale.format("Turn in to %s", g.name) or Locale.format("Turn in at %s", g.name), done = false }
     end
-    if #group > MAX_QUESTS then
-      lines[#lines + 1] = { text = Locale.plural(#group - MAX_QUESTS, "+%d more"), done = false }
+    if npc then setMark(line, g.name, g.place.id) end
+    lines[#lines + 1] = line
+    if kind ~= "pickup" and #g.quests > 1 then
+      for _, n in ipairs(g.quests) do lines[#lines + 1] = { text = n, done = false } end
     end
+  end
+  local words
+  if kind == "pickup" and total > 1 then
+    words = #order > 1 and Locale.plural(total, "Pick up %d quests here", Locale.number(total))
+      or Locale.plural(total, "Pick up %d quests from %s", Locale.number(total), order[1].name)
+  elseif kind ~= "pickup" and #order > 1 then
+    words = Locale.plural(total, "Turn in %d quests here", Locale.number(total))
   end
   return { title = title, lines = lines, words = words }
 end
@@ -214,19 +231,17 @@ function TaskBox.model(task, db, state, liveFor, names)
   local qname = nonEmpty(q.name) and (nonEmpty(names("quest", q.id, q.name)) or q.name) or L["Quest"]
   if kind == "objective" then return objectivesModel(q, qname, task, liveFor, names) end
 
-  -- Open pickups (turn-ins) at the same place as the first: one box for all of them.
+  -- All open pickups (turn-ins) of the step: one box, one line per place.
   local field = kind == "pickup" and "giver" or "turnIn"
-  local here = type(q[field]) == "table" and q[field] or nil
-  local group = { qname }
+  local entries = { { place = q[field], name = qname } }
   for i = 2, #open do
     local a = open[i]
-    if a[2] == kind and here then
+    if a[2] == kind then
       local other = method(db, "quest", a[1])
-      local p = type(other) == "table" and other[field] or nil
-      if type(p) == "table" and p.kind == here.kind and p.id == here.id and nonEmpty(other.name) then
-        group[#group + 1] = nonEmpty(names("quest", other.id, other.name)) or other.name
+      if type(other) == "table" and nonEmpty(other.name) then
+        entries[#entries + 1] = { place = other[field], name = nonEmpty(names("quest", other.id, other.name)) or other.name }
       end
     end
   end
-  return placeModel(db, q, qname, group, kind, names)
+  return placeModel(db, q, qname, entries, kind, names)
 end

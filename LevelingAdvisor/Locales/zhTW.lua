@@ -259,6 +259,8 @@ ns.Locale.register("zhTW", {
   ["Pick up %d"] = "接取 %d",
   ["Pick up %s from %s"] = "從%2$s處接取%1$s",
   ["Pick up %d quests from %s"] = { other = "從%2$s處接取%1$d個任務" },
+  ["Pick up %d quests here"] = { other = "在此接取%d個任務" },
+  ["Turn in %d quests here"] = { other = "在此交付%d個任務" },
   ["Pins on map %s (%s): %d"] = "地圖%s（%s）上的圖示：%d",
   ["Press %s to copy, then Escape to close."] = "按%s複製，然後按Esc關閉。",
   ["Progress: %d/%d"] = "進度：%d/%d",

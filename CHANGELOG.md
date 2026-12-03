@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.2 (beta), 2026-12-03
+
+- **Every quest at a busy hub, by its NPC.** A step with quests from several NPCs now shows one line per NPC with every quest named. Before, the block listed the first three names and hid the rest behind "+2 more", crediting them all to the first NPC. In Tanaris, Pirate Hats Ahoy! was hidden that way behind the WANTED poster. Turn-ins get one "Turn in to" line per NPC, with the quest names under an NPC that has several.
+- **The compass and "Next:" lines** say "Pick up N quests here" or "Turn in N quests here" when several NPCs are involved, instead of naming the first NPC only. One NPC reads as before.
+- **No restart needed:** this update adds no file, so a /reload is enough after updating from 0.9.1.
+
 ## 0.9.1 (beta), 2026-12-03
 
 - **Skip a step, abandon a quest, right from the section.** Ctrl+Right-click a step in the Leveling Advisor section (the block, one of its lines or a "Next:" line) for a menu:

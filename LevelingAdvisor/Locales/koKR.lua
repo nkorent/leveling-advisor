@@ -262,6 +262,8 @@ ns.Locale.register("koKR", {
   ["Pick up %d"] = "수락 %d",
   ["Pick up %s from %s"] = "%2$s에서 %1$s 수락",
   ["Pick up %d quests from %s"] = { other = "%2$s에서 퀘스트 %1$d개 수락" },
+  ["Pick up %d quests here"] = { other = "여기서 퀘스트 %d개 수락" },
+  ["Turn in %d quests here"] = { other = "여기서 퀘스트 %d개 완료" },
   ["Pins on map %s (%s): %d"] = "지도 %s (%s)의 아이콘: %d",
   ["Press %s to copy, then Escape to close."] = "%s 키로 복사한 다음 Esc 키로 닫으세요.",
   ["Progress: %d/%d"] = "진행도: %d/%d",

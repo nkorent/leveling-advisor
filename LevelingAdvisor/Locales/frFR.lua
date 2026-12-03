@@ -269,6 +269,8 @@ ns.Locale.register("frFR", {
   ["Pick up %d"] = "Accepter %d",
   ["Pick up %s from %s"] = "Acceptez %s auprès de %s",
   ["Pick up %d quests from %s"] = { one = "Acceptez %d quête auprès de %s", other = "Acceptez %d quêtes auprès de %s" },
+  ["Pick up %d quests here"] = { one = "Acceptez %d quête ici", other = "Acceptez %d quêtes ici" },
+  ["Turn in %d quests here"] = { one = "Rendez %d quête ici", other = "Rendez %d quêtes ici" },
   ["Pins on map %s (%s): %d"] = "Repères sur la carte %s (%s) : %d",
   ["Press %s to copy, then Escape to close."] = "Appuyez sur %s pour copier, puis sur Échap pour fermer.",
   ["Progress: %d/%d"] = "Progression : %d/%d",

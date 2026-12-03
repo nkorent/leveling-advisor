@@ -39,7 +39,7 @@ describe("task box model", function()
       model(task({ 1, "pickup" }), db))
   end)
 
-  it("3. several pickups at one NPC", function()
+  it("3. several pickups at one NPC: every name, no +N more", function()
     local qs = {}
     for i = 1, 5 do qs[i] = q(i, "Q" .. i) end
     local db = mkdb(qs, NPCS)
@@ -47,7 +47,7 @@ describe("task box model", function()
       { text = "Pick up Q1, Q2, Q3 from Marshal Dughan", mark = "Marshal Dughan", markID = 100, done = false } } },
       model(task({ 1, "pickup" }, { 2, "pickup" }, { 3, "pickup" }), db))
     assert.same({ title = "5 quests", words = "Pick up 5 quests from Marshal Dughan", lines = {
-      { text = "Pick up Q1, Q2, Q3, +2 more from Marshal Dughan", mark = "Marshal Dughan", markID = 100, done = false } } },
+      { text = "Pick up Q1, Q2, Q3, Q4, Q5 from Marshal Dughan", mark = "Marshal Dughan", markID = 100, done = false } } },
       model(task({ 1, "pickup" }, { 2, "pickup" }, { 3, "pickup" }, { 4, "pickup" }, { 5, "pickup" }), db))
   end)
 
@@ -57,23 +57,36 @@ describe("task box model", function()
     for i = 1, 5 do qs[i] = q(i, "Q" .. i) end
     local db = mkdb(qs, NPCS)
     local m = model(task({ 1, "pickup" }, { 2, "pickup" }, { 3, "pickup" }, { 4, "pickup" }), db)
-    assert.equal("Pick up Q1, Q2, Q3, +1 more from Marshal Dughan", m.lines[1].text)
+    assert.equal("Pick up Q1, Q2, Q3, Q4 from Marshal Dughan", m.lines[1].text)
     assert.equal("Pick up 4 quests from Marshal Dughan", m.words)
-    assert.equal("Pick up Q1, Q2, Q3 from Marshal Dughan", model(task({ 1, "pickup" }, { 2, "pickup" }, { 3, "pickup" }), db).lines[1].text)
     assert.is_nil(model(task({ 1, "pickup" }), db).words) -- one quest: the line is short already
     assert.equal("Pick up Q1 from Marshal Dughan", ns.UI.Model.boxWords({ { 1, "pickup" } }, {}, db))
     assert.equal("Pick up 4 quests from Marshal Dughan",
       ns.UI.Model.boxWords({ { 1, "pickup" }, { 2, "pickup" }, { 3, "pickup" }, { 4, "pickup" } }, {}, db))
   end)
 
-  it("3b. several pickups at one object: no mark; another object's quest is not in the group", function()
+  it("3b. pickups at two givers: one line each, own mark, words say \"here\"", function()
     local poster = { kind = 2, id = 5, mapID = 1, x = 1, y = 2, name = "Wanted Poster" }
     local db = mkdb({ [1] = q(1, "Bounty A", { giver = poster }), [2] = q(2, "Bounty B", { giver = poster }),
-      [3] = q(3, "Bounty C", { giver = { kind = 2, id = 6, mapID = 1, x = 1, y = 2, name = "Old Crate" } }),
-      [4] = q(4, "Fresh Start") }, NPCS)
-    assert.same({ title = "2 quests", words = "Pick up 2 quests from Wanted Poster",
-      lines = { { text = "Pick up Bounty A, Bounty B from Wanted Poster", done = false } } },
+      [3] = q(3, "Hats", { giver = npcPlace(200) }), [4] = q(4, "Fresh Start") }, NPCS)
+    assert.same({ title = "4 quests", words = "Pick up 4 quests here", lines = {
+      { text = "Pick up Bounty A, Bounty B from Wanted Poster", done = false },
+      { text = "Pick up Hats from Bloodtusk Raider", mark = "Bloodtusk Raider", markID = 200, done = false },
+      { text = "Pick up Fresh Start from Marshal Dughan", mark = "Marshal Dughan", markID = 100, done = false } } },
       model(task({ 1, "pickup" }, { 3, "pickup" }, { 2, "pickup" }, { 4, "pickup" }), db))
+    assert.equal("Pick up 4 quests here",
+      ns.UI.Model.boxWords({ { 1, "pickup" }, { 3, "pickup" }, { 2, "pickup" }, { 4, "pickup" } }, {}, db))
+  end)
+
+  it("3c. turn-ins to two NPCs: a header per place, names under a place with several", function()
+    local db = mkdb({ [1] = q(1, "A"), [2] = q(2, "B"), [3] = q(3, "C", { turnIn = npcPlace(200) }) }, NPCS)
+    assert.same({ title = "3 quests", words = "Turn in 3 quests here", lines = {
+      { text = "Turn in to Marshal Dughan", mark = "Marshal Dughan", markID = 100, done = false },
+      { text = "A", done = false }, { text = "B", done = false },
+      { text = "Turn in to Bloodtusk Raider", mark = "Bloodtusk Raider", markID = 200, done = false } } },
+      model(task({ 1, "turnin" }, { 3, "turnin" }, { 2, "turnin" }), db))
+    assert.equal("Turn in 3 quests here", ns.UI.Model.boxWords({ { 1, "turnin" }, { 3, "turnin" }, { 2, "turnin" } }, {}, db))
+    assert.is_nil(model(task({ 1, "turnin" }, { 2, "turnin" }), db).words) -- one place: the header is the words
   end)
 
   it("4. turn-ins", function()

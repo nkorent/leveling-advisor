@@ -581,13 +581,15 @@ describe("Counts in Russian", function()
       local route = ns.UI.Model.route({ mapID = 1, steps = { { mapID = 1, x = 5, y = 5, actions = actions } } },
         { completed = {}, log = log, level = 20 }, db)
       assert.equals("Z · " .. p("%d quests left"), route.header)
-      -- the task box: n + 3 quests at one giver, the first three listed, "+n more"
+      -- the task box: n + 3 quests at one giver, all listed (fix 092)
       local task = { actions = {} }
       for i = 1, n + 3 do task.actions[i] = { 200 + i, "pickup" } end
       local m = ns.UI.TaskBox.model(task, db, state)
       local total = n + 3
       assert.equals(total .. " quests:" .. russian(total), m.title)
-      assert.equals("Pick up Q201, Q202, Q203, " .. p("+%d more") .. " from Bob", m.lines[1].text)
+      local names = {}
+      for i = 1, total do names[i] = "Q" .. (200 + i) end
+      assert.equals("Pick up " .. table.concat(names, ", ") .. " from Bob", m.lines[1].text)
     end)
   end
 end)
