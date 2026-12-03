@@ -5,8 +5,10 @@ local L, Locale = ns.L, ns.Locale
 
 -- Pure view models for the book. No widgets, no client calls but the names: quest,
 -- NPC and zone names are the client's (UI/Names.lua through Util.name and QuestInfo),
--- the data's until the game has them; on an English client always the data's.
+-- the data's until the game has them; on an English client always the data's. The cards'
+-- estimates (1.1.0, estimatesFor) route through the engine and refine through the scheduler.
 local gameName = ns.Util.name
+local EMPTY = {}
 
 local function statsLine(questCount, xp, chains)
   local s = Locale.plural(questCount or 0, "%d quests for you") .. Style.SEP .. Locale.format("~%s XP", Style.number(xp or 0))
@@ -20,6 +22,130 @@ local function zoneReason(z, name)
   local ZS = ns.ZoneScore
   if type(ZS) == "table" and type(ZS.reasonNamed) == "function" then return ZS.reasonNamed(z, name) end
   return z.reason
+end
+
+-- The estimate line of a card (1.1.0): "~50 min · level 31 (60%) at the end" from Estimate's
+-- seconds, level and frac, or nil without numbers (no estimate).
+local function estimateLine(seconds, level, frac)
+  if type(seconds) ~= "number" or type(level) ~= "number" or type(frac) ~= "number" then return nil end
+  local min = math.max(1, math.floor(seconds / 60 + 0.5))
+  local time = min < 60 and Locale.format("~%d min", min) or Locale.format("~%d h %d min", math.floor(min / 60), min % 60)
+  return time .. Style.SEP .. Locale.format("level %d (%d%%) at the end", level, math.min(99, math.floor(frac * 100 + 1e-9)))
+end
+
+-- The estimates of one recommendation: { zones = { [mapID] = line }, dungeon = line }, made on
+-- the first ask and kept as long as the recommendation lives (a weak cache keyed on it), so a
+-- refresh draws them without routing again. A zone's line is its route replayed (Estimate.zone
+-- with opts.steps), plus the trip there when the player stands elsewhere (tripSeconds):
+--   * the zone the guide's route is on (Advisor.routePlan, for this recommendation): its plan's
+--     open steps, made again whenever the plan's steps change (its optimizer's order swapped in:
+--     Advisor.onPlan draws the book again);
+--   * every other zone: its greedy route at once, then the optimizer's order (Route.forZone's
+--     sliced job, as a plan's route has) in slices through the scheduler; the line is made again
+--     with it, and the main page is drawn again once the recommendation's last job is done
+--     (refine). Greedy alone overstates the time by about a quarter (1.1.0 ruling).
+-- Routing waits out a fight (the book draws the main page again at its end). Fail-soft: without
+-- ns.Estimate (an update applied with a /reload only) or when it errors, a card has no line.
+local estimates = setmetatable({}, { __mode = "k" })
+local NO_ESTIMATES = { zones = EMPTY }
+local refining -- the recommendation whose jobs are queued: a newer one's estimates drop them
+
+-- The seconds of the trip from where the player stands to `first` (a route's first step) when
+-- they are elsewhere: Journey.legs' (the way the route's legs lead to its next zone, Core/
+-- PlanLegs.lua). 0 in the zone, or with no way known there.
+local function tripSeconds(db, state, mapID, first, travel)
+  local J = ns.Journey
+  if state.mapID == mapID or type(J) ~= "table" then return 0 end
+  local ok, legs, seconds = pcall(J.legs, db, state, state, first, travel)
+  return ok and type(legs) == "table" and tonumber(seconds) or 0
+end
+
+-- The line of a zone route's `steps`, or nil (no step, or an Estimate that errors).
+local function routeLine(db, state, mapID, candidates, steps, travel)
+  if type(steps) ~= "table" or steps[1] == nil then return nil end
+  local opts = { steps = steps, speed = travel.speed, startSeconds = tripSeconds(db, state, mapID, steps[1], travel) }
+  local ok, seconds, _, level, frac = pcall(ns.Estimate.zone, db, state, mapID, candidates, opts)
+  return ok and estimateLine(seconds, level, frac) or nil
+end
+
+-- The open steps of a plan (Model.openActions: the actions neither done nor ruled out), in order.
+local function openSteps(plan, state, db)
+  local out = {}
+  for _, step in ipairs(plan.steps) do
+    local actions = Model.openActions(step, state, db)
+    if actions[1] then out[#out + 1] = { mapID = step.mapID, x = step.x, y = step.y, actions = actions } end
+  end
+  return out
+end
+
+-- Queues the optimizer jobs of `jobs` ({ mapID, job } each) for rec's cached lines: one slice a
+-- frame (Core/Scheduler.lua), the line made again with each finished order (not the plan's zone:
+-- its own line follows its plan), then the main page drawn again once, after the last.
+local function refine(rec, cached, jobs, line)
+  local S, left = ns.Advisor.scheduler, #jobs
+  for _, j in ipairs(jobs) do
+    pcall(S.addJob, S, function()
+      if refining ~= rec then return true end
+      local ok, done = pcall(j.job.run)
+      if ok and not done then return false end
+      if ok and cached.planZone ~= j.mapID then cached.zones[j.mapID] = line(j.mapID, j.job.result) or cached.zones[j.mapID] end
+      left = left - 1
+      local UI = ns.UI
+      if left == 0 and UI.isShown() and (UI.current() or EMPTY).kind == "main" then UI.refresh() end
+      if not ok then error(done, 0) end -- the optimizer broke: the greedy line stays, reported once
+      return true
+    end)
+  end
+end
+
+local function estimatesFor(rec, state, db)
+  local E = ns.Estimate
+  if type(E) ~= "table" or not db then return NO_ESTIMATES end
+  local cached = estimates[rec]
+  if not cached then
+    cached = { zones = {} }
+    estimates[rec] = cached
+    if rec.dungeon then
+      -- its quests' XP as the card counts it, plus the kills (Estimate.dungeon)
+      local ok, seconds, _, level, frac = pcall(E.dungeon, db, state, rec.dungeon.key, rec.dungeon.xp)
+      if ok then cached.dungeon = estimateLine(seconds, level, frac) end
+    end
+  end
+  if ns.Util.inCombat() then return cached end
+  local A, travel, candidates = ns.Advisor, nil, nil
+  local plan = A.last and A.last.rec == rec and ns.Util.call(A.routePlan) or nil
+  -- the line of a route in mapID; what the character knows of travel and the candidates read once
+  local function line(mapID, steps)
+    local TM = ns.TravelMemory
+    travel = travel or (TM and ns.Util.call(TM.opts, db)) or EMPTY
+    candidates = candidates or ns.Engine.candidates(db, state, rec)
+    return routeLine(db, state, mapID, candidates, steps, travel)
+  end
+  if plan and plan.steps ~= cached.planSteps then
+    for _, z in ipairs(rec.zones or EMPTY) do
+      if z.mapID == plan.mapID then
+        cached.planZone, cached.planSteps = plan.mapID, plan.steps
+        cached.zones[plan.mapID] = line(plan.mapID, openSteps(plan, state, db))
+      end
+    end
+  end
+  if cached.routed then return cached end
+  cached.routed, refining = true, rec
+  local S, jobs = A.scheduler, {}
+  local clock = type(debugprofilestop) == "function" and debugprofilestop or nil
+  for _, z in ipairs(rec.zones or EMPTY) do
+    if z.mapID ~= cached.planZone then
+      -- the greedy route and its optimizer's job, with the recommended dungeon's pickups as a
+      -- plan's (Engine.route); without the scheduler the greedy route alone
+      candidates = candidates or ns.Engine.candidates(db, state, rec)
+      local ok, steps, job = pcall(ns.Route.forZone, db, state, z.mapID, candidates,
+        { dungeonKey = rec.dungeon and rec.dungeon.key, clock = clock, sliced = true, improve = S ~= nil })
+      if ok then cached.zones[z.mapID] = line(z.mapID, steps) end
+      if ok and job then jobs[#jobs + 1] = { mapID = z.mapID, job = job } end
+    end
+  end
+  if jobs[1] then refine(rec, cached, jobs, line) end
+  return cached
 end
 
 -- The character line, up to three zone cards and the dungeon card of the main
@@ -46,11 +172,13 @@ function Model.left(rec, state, db, info)
     char = { left = table.concat(who, Style.SEP), right = right, xp = xp, xpMax = xpMax, rested = tonumber(info.rested) or 0 },
     zones = {},
   }
+  local est = ns.Util.safe(estimatesFor, rec, state, db) or NO_ESTIMATES
   for i, z in ipairs(rec.zones or {}) do
     local name = gameName("zone", z.mapID, z.name)
     left.zones[i] = {
       mapID = z.mapID, name = name, levels = Style.levels(z.minLevel, z.maxLevel),
       stats = statsLine(z.questCount, z.xp, z.chains), reason = zoneReason(z, name), isHere = z.isHere and true or false,
+      estimate = est.zones[z.mapID],
     }
   end
   local d = rec.dungeon
@@ -59,7 +187,7 @@ function Model.left(rec, state, db, info)
       key = d.key, name = d.name, levels = Style.levels(d.minLevel, d.maxLevel),
       group = Locale.plural(d.groupSize or 5, "%d players"),
       stats = statsLine(d.questCount, d.xp, 0), reason = d.reason,
-      artMapID = d.entrance and d.entrance.mapID,
+      artMapID = d.entrance and d.entrance.mapID, estimate = est.dungeon,
     }
   end
   return left

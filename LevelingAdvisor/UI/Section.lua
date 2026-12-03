@@ -17,7 +17,8 @@ local Mark = ns.UI.Mark
 --     and "Next:" names its next steps; the block is its step (the guide's waypoint task).
 --   * One plain insecure frame on UIParent, never protected: it shows, hides and lays its lines
 --     out in combat too. Only its place on the screen and the [✖] covers (Mark.cover) wait for
---     the end of combat.
+--     the end of combat. The step's quest item (1.1.0) is UI/QuestItem.lua's own secure button
+--     on UIParent beside the block, never a child of the section (each update: followItem).
 --   * The quest tracker (ObjectiveTrackerFrame) is only read: its corners give the default spot
 --     (Section.defaultSpot). Nothing is added to it, hooked, moved or anchored on it.
 --   * Blizzard's tracker header and line templates, fonts and colours are used where the client
@@ -56,10 +57,15 @@ local FALLBACK_X, FALLBACK_Y = -80, -260 -- from UIParent's top right: under the
 local HEADER_TEMPLATE = "ObjectiveTrackerModuleHeaderTemplate"
 local LINE_TEMPLATE = "ObjectiveTrackerLineTemplate"
 local COMBAT_TIP = L["Marking is off in combat"]
--- What a click does (Style.tooltip, left of the section: it sits near the screen's right edge).
-local MAP_TIP = L["Click: show on the map."]
-local MAP_MARK_TIP = L["Click: show on the map. Shift+click: mark the NPC."]
-local MAP_COMBAT_TIP = L["Click: show on the map. Shift+click marking is off in combat."]
+-- What a click does (Style.tooltip, left of the section: it sits near the screen's right edge):
+-- the map; the map and the quest log for a part whose click opens a quest there (1.1.0: openInLog).
+-- Each alone, with a markable NPC's Shift+click, and that marking off in combat (clickTip).
+local MAP_TIPS = { L["Click: show on the map."], L["Click: show on the map. Shift+click: mark the NPC."],
+  L["Click: show on the map. Shift+click marking is off in combat."] }
+local LOG_TIPS = { L["Click: show on the map and the quest log."],
+  L["Click: show on the map and the quest log. Shift+click: mark the NPC."],
+  L["Click: show on the map and the quest log. Shift+click marking is off in combat."] }
+local MAP_TIP = MAP_TIPS[1]
 local HEADER_TIP = L["Drag to move this section. Right-click opens its menu."]
 -- under the click line of every part (Style.tooltip's `more`)
 local STEP_MENU_TIP = L["Ctrl+Right-click: skip this step or abandon its quest."]
@@ -185,6 +191,49 @@ local function showPlace(p)
 end
 
 local stepMenu -- Ctrl+Right-click: the step menu (defined with the "Next:" lines below)
+local blockStep -- the block's step (defined with the step menu below)
+
+-- The quest a click on part opens in the quest log: a line's own quest when it is in the log;
+-- else the first quest in the log of the part's step (a "Next:" line's, none without one; or the
+-- block's). nil when none is in the log (a pickup): the map alone.
+local function logQuestOf(part)
+  local id = part.laQuest
+  if id ~= nil then return ns.Adapter.inLog(id) == true and id or nil end
+  local step
+  if part.laNext then step = part.laStep else step = ns.Util.safe(blockStep) end
+  for _, q in ipairs(type(step) == "table" and step.quests or EMPTY) do
+    if ns.Adapter.inLog(q) == true then return q end
+  end
+end
+
+-- Opens the quest's details in the Map & Quest Log (Blizzard's QuestMapFrame_OpenToQuestDetails:
+-- it opens the log, shows the details and sets the map to the quest's). Fail-soft: without the
+-- function, or when it errors, the map alone stays. Not in combat: the map itself waits then.
+local function openInLog(part)
+  if inCombat() then return end
+  local id = logQuestOf(part)
+  if id then call(QuestMapFrame_OpenToQuestDetails, id) end
+end
+
+-- What a click on part, which has a place, says: the map, and the quest log when it opens a quest
+-- there (logQuestOf). The block, and a line of no quest of its own, open one of the block's step:
+-- block.laLog, set at layout from the task's quests (the Turn-in route's stop is not asked for a
+-- tooltip). markName: a markable NPC on it, whose Shift+click (off in combat) follows.
+local function clickTip(part, markName)
+  local log
+  if part.laQuest == nil and not part.laNext then log = frame.block.laLog else log = logQuestOf(part) ~= nil end
+  local tips = log and LOG_TIPS or MAP_TIPS
+  if not markName then return tips[1] end
+  return noMarking() and tips[3] or tips[2]
+end
+
+-- Whether one of the task's quests is in the log (the block's step, for clickTip).
+local function taskInLog(task)
+  for _, a in ipairs(type(task) == "table" and not task.travel and task.actions or EMPTY) do
+    if type(a) == "table" and a[1] ~= nil and ns.Adapter.inLog(a[1]) == true then return true end
+  end
+  return false
+end
 
 -- A left click on a part (the block, a line or a "Next:" line) shows its place (part.laSpot, set at
 -- layout). Shift held on a line that names an NPC is a mark click, which Mark's cover takes out of
@@ -196,6 +245,9 @@ local function onPartMouseUp(part, button)
     return
   end
   if button ~= "LeftButton" or (part.markName and call(IsShiftKeyDown)) then return end
+  -- the quest's details first: Blizzard's call moves the map to the quest's own map, and the place
+  -- with its ring is shown last
+  if hasPoint(part.laSpot) then openInLog(part) end
   showPlace(part.laSpot)
 end
 
@@ -266,8 +318,7 @@ end
 local function lineTip(r)
   local text
   if r.laSpot then
-    text = MAP_TIP
-    if r.markName then text = noMarking() and MAP_COMBAT_TIP or MAP_MARK_TIP end
+    text = clickTip(r, r.markName)
   elseif r.markName then
     text = (Mark.tooltipLine(r.markName))
   end
@@ -372,7 +423,9 @@ local function layoutLine(r, line, y, dim, step)
   r:SetPoint("TOPLEFT", frame.block, "TOPLEFT", 0, y)
   r:SetWidth(CONTENT_W)
   r:Show()
-  setSpot(r, line.objectiveIndex ~= nil and objectivePlace(line.questID, line.objectiveIndex, step) or step)
+  r.laQuest = line.questID
+  setSpot(r, line.place or (line.objectiveIndex ~= nil and objectivePlace(line.questID, line.objectiveIndex, step))
+    or step)
   r.dash:ClearAllPoints()
   r.dash:SetPoint("TOPLEFT", r, "TOPLEFT", 0, 0)
   tint(r, r.dash, c)
@@ -531,7 +584,7 @@ local function layoutNext(y)
     local hit = frame.nextHits[i]
     setSpot(hit, type(places) == "table" and places[i] or nil)
     hit.laStep = type(steps) == "table" and steps[i] or nil
-    partTip(hit, hit.laSpot and MAP_TIP or nil)
+    partTip(hit, hit.laSpot and clickTip(hit) or nil)
     hit:SetShown(hit.laSpot ~= nil or hit.laStep ~= nil)
     n = i
   end
@@ -550,7 +603,8 @@ local function layout(model, task)
   local place = placeOf(task)
   local block = frame.block
   setSpot(block, place)
-  partTip(block, place and MAP_TIP or nil)
+  block.laLog = taskInLog(task)
+  partTip(block, place and clickTip(block) or nil)
   local y = layoutText(frame.title, tostring(model.title or ""), 0, 0)
   local lines = type(model.lines) == "table" and model.lines or EMPTY
   local left = DASH_W -- the lines' text column: the place line lines up with it
@@ -681,8 +735,61 @@ function Section.resetPosition()
 end
 
 ---------------------------------------------------------------------------
+-- "Collect … along the way" (1.1.0): under the step's lines, the log's objectives gathered from
+-- objects by the way ahead (Engine/Along.lua; an update applied with a /reload only lacks it, and
+-- there are none), counted live like the step's own (TaskBox.addAlong). The way is the way on the
+-- map (Core/Way.lua) when there is one, else the straight line from the player to the step's place.
+-- Made with each refresh (a new step, quest progress, a new way: never per frame); walking on the
+-- way makes them again every Tuning.ALONG_AGAIN_YD while some show (the ones passed go).
+---------------------------------------------------------------------------
+local alongOpts = { world = ns.Util.placeWorld } -- Along.near's opts, reused
+local alongX, alongY -- the player's place on the way when the shown lines were made, or nil
+
+local function addAlong(model, task)
+  alongX, alongY = nil, nil
+  local Al, A, Util = ns.Along, ns.Advisor, ns.Util
+  if type(Al) ~= "table" or type(task) ~= "table" or type(task.actions) ~= "table" then return end
+  local w = type(ns.Way) == "table" and ns.Way.current() or nil
+  local fx, fy, tx, ty, here
+  if w then
+    here = w.mapID
+  else
+    fx, fy, here = Util.playerWorld()
+    local c
+    c, tx, ty = Util.placeWorld(placeOf(task))
+    if not (fx and c == here) then return end
+  end
+  local plan = call(A.routePlan)
+  alongOpts.own, alongOpts.continent = task.actions, here
+  local found, n = Al.near(A.db, A.last and A.last.state, type(plan) == "table" and plan.steps or nil,
+    fx, fy, tx, ty, w, alongOpts)
+  alongOpts.own = nil
+  local before = #model.lines
+  ns.UI.TaskBox.addAlong(model, found, n, A.db, ns.UI.QuestInfo.liveObjectives, Util.name,
+    A.last and A.last.state)
+  if w and #model.lines > before then alongX, alongY = w.x[w.first], w.y[w.first] end
+end
+
+-- The way walked on: the lines are made again once the player is ALONG_AGAIN_YD from where they
+-- were made.
+local function alongWalked()
+  local w = alongX and ns.Way.current()
+  if w and ns.Util.dist(w.x[w.first], w.y[w.first], alongX, alongY) >= ns.Tuning.ALONG_AGAIN_YD then
+    alongX = nil
+    Section.refresh()
+  end
+end
+
+---------------------------------------------------------------------------
 -- Refresh.
 ---------------------------------------------------------------------------
+-- The step's quest item button left of the block (UI/QuestItem.lua, its own secure frame; an
+-- update loaded with a /reload only lacks it): the block while it shows, else nil, and the task.
+local function followItem(block, task)
+  local Q = ns.UI.QuestItem
+  if type(Q) == "table" then ns.Util.safe(Q.follow, block, task) end
+end
+
 local function update()
   if not frame then return end
   local task = currentTask()
@@ -693,6 +800,7 @@ local function update()
     shownLines = 0
     placeCovers() -- first: a cover hidden under the mouse takes its tooltip along
     frame:Hide()
+    followItem(nil)
     return
   end
   if collapsed() then
@@ -701,11 +809,13 @@ local function update()
     frame:SetHeight(HEADER_H)
   else
     frame.block:Show()
+    ns.Util.safe(addAlong, model, task)
     layout(model, task)
   end
   frame:Show()
   placeCovers()
   follow() -- the tracker grows with its quests: a spot under it moves along
+  followItem(not collapsed() and frame.block or nil, task)
 end
 
 local function run()
@@ -808,7 +918,7 @@ end
 
 -- The block's step: a ride's TRAVEL; the running Turn-in route's current stop when the block shows
 -- it (journeyStep); else the quests of the task the block shows. nil without a task.
-local function blockStep()
+function blockStep()
   local task = currentTask()
   if type(task) ~= "table" then return nil end
   if task.travel then return TRAVEL end
@@ -1127,6 +1237,12 @@ if type(ns.UI.Guide) == "table" and type(ns.UI.Guide.onChange) == "function" the
 end
 -- a new text size: the lines are measured again (after UI/Style.lua re-sized the fonts)
 if type(Style.onFontScale) == "function" then Style.onFontScale(refreshSoon) end
+-- the way found or gone, and walked on: the "along the way" lines follow it (an update from before
+-- 0.10.0 applied with a /reload only has no way)
+if type(ns.Way) == "table" then
+  ns.Way.onChange(refreshSoon)
+  ns.Way.progressed(alongWalked)
+end
 ns.Settings.onChange(function(key, value)
   if key == "taskBox" or key == "markerIcon" or key == "sectionSteps" then refreshSoon() end
   -- turned on: the names of the task it now shows

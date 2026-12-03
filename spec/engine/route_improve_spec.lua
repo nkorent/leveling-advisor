@@ -302,6 +302,29 @@ describe("RouteImprove", function()
     local first = math.min(stepOf(steps, 9001, "turnin"), stepOf(steps, 9002, "turnin"))
     assert.is_true(stepOf(steps, 9003, "pickup") > first)
   end)
+  -- 1.1.0 final re-review: a short quest's objective of a shared item, the bags holding its own
+  -- need, waits for the turn-ins of the quests served ahead of it (Route's waits)
+  it("keeps an objective after the turn-ins it waits for (opts.waits), in slices as at once", function()
+    -- 9002's objective (51) and turn-in (52) lie by the start, 9001's turn-in (80) far off
+    local input = { st(50, 9000, "turnin"), st(80, 9001, "turnin"), st(51, 9002, "objective"),
+      st(52, 9002, "turnin") }
+    local function xs(steps)
+      local out = {}
+      for i, s in ipairs(steps) do out[i] = s.x end
+      return out
+    end
+    assert.same({ 50, 51, 52, 80 }, xs((improved(db, input, START, {})))) -- free: it goes first
+    local waits = { [9002] = { { after = { 9001 } } } }
+    local steps = improved(db, input, START, { waits = waits })
+    assert.same({ 50, 80, 51, 52 }, xs(steps))
+    local job = RouteImprove.job(db, input, START, { waits = waits, sliceMoves = 1 }, true)
+    local slices = 1
+    while not job.run() do slices = slices + 1 end
+    assert.is_true(slices > 1)
+    assert.same(xs(steps), xs(job.result))
+    -- step 1 free too
+    assert.same({ 50, 80, 51, 52 }, xs((improved(db, input, START, { waits = waits, fixed = 0 }))))
+  end)
   it("returns an invalid input unchanged and flags it", function()
     local input = { st(60, 9001, "turnin"), st(51, 9001, "pickup"), st(40, 9002, "turnin") }
     local steps, stats = improved(db, input, START, {})

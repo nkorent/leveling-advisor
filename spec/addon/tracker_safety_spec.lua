@@ -5,7 +5,9 @@
 -- UI/JourneyMap.lua and UI/MapPulse.lua).
 -- Our own frame anchored relative to the tracker is allowed. Nothing shows or adds a Blizzard popup
 -- (StaticPopup) or calls the restricted deletes (0.9.1: the abandon confirm and the destroy prompts
--- are our own frames; DeleteCursorItem from our own click is the one delete).
+-- are our own frames; DeleteCursorItem from our own click is the one delete). Nothing uses the
+-- tracker's quest item buttons or their protected UseQuestLogSpecialItem (1.1.0: the quest item
+-- beside the section is our own secure button).
 
 local ADDON = "LevelingAdvisor"
 
@@ -40,6 +42,9 @@ local RULES = {
   { "StaticPopupDialogs", "adds a Blizzard popup" },
   { "C_Item%.DeleteItem", "calls a restricted delete" },
   { "ConfirmDeleteItem", "calls a restricted delete" },
+  -- 1.1.0 (the quest item button): our own secure button, never the tracker's item buttons
+  { "QuestObjectiveItemButton", "uses the quest tracker's item buttons" },
+  { "UseQuestLogSpecialItem", "calls the tracker's protected item use" },
 }
 
 -- The rule hits of source src in file rel: { "rel:line  what" }.
@@ -83,6 +88,9 @@ describe("the quest tracker and the world map stay untouched", function()
       "C_Item.DeleteItem(guid)",
       "C_Item.ConfirmDeleteItem(guid)",
       "DeleteCursorItem()",
+      "CreateFrame('Button', nil, UIParent, 'QuestObjectiveItemButtonTemplate')",
+      "UseQuestLogSpecialItem(index)",
+      "local link, icon = GetQuestLogSpecialItemInfo(index)",
     }, "\n")
     assert.same({
       "UI/X.lua:1  moves the quest tracker",
@@ -97,6 +105,8 @@ describe("the quest tracker and the world map stay untouched", function()
       "UI/X.lua:12  adds a Blizzard popup",
       "UI/X.lua:13  calls a restricted delete",
       "UI/X.lua:14  calls a restricted delete",
+      "UI/X.lua:16  uses the quest tracker's item buttons",
+      "UI/X.lua:17  calls the tracker's protected item use",
     }, hits("UI/X.lua", src))
     -- the map pins' data provider and their pins are the ones allowed
     assert.same({}, hits("UI/MapPins.lua", "WorldMapFrame:AddDataProvider(p)\nmap:AcquirePin('T')"))

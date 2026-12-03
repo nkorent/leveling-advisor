@@ -44,7 +44,7 @@ def test_layers_apply_in_order(qdb):
     assert list(qdb.stats["layers"]["Npc"]) == ["legacy", "generated", "traces", "authored"]
     assert qdb.stats["layers"]["Quest"]["traces"]["rows"] == 3
     assert qdb.stats["raw"] == {"Quest": 19, "Npc": 7, "Object": 1, "Item": 3}
-    assert qdb.stats["final"] == {"Quest": 20, "Npc": 9, "Object": 2, "Item": 4}
+    assert qdb.stats["final"] == {"Quest": 20, "Npc": 11, "Object": 2, "Item": 4}
 
 
 def test_add_remove_operations(qdb):
@@ -100,7 +100,8 @@ def test_named_row_creates_and_nameless_row_is_skipped(qdb):
     assert ("Quest", 300, "generated") in qdb.stats["created"]
     assert 301 not in qdb.quests and ("Quest", 301, "traces") in qdb.stats["skipped"]
     assert 21 not in qdb.npcs and ("Npc", 21, "generated") in qdb.stats["skipped"]
-    assert qdb.npcs[20] == {"name": "Forever Giver", "friendly": "A", "level": 12, "faction_known": True}
+    assert qdb.npcs[20] == {"name": "Forever Giver", "friendly": "A", "level": 12, "faction_known": True,
+                            "max_level": None, "rank": None, "areas": {12: 1}}
     assert qdb.objects[424005] == {"name": "Forever Crate"}
     assert qdb.stats["layers"]["Quest"]["generated"]["created"] == 1
 
@@ -139,22 +140,37 @@ def test_blacklist_forever_flags(qdb):
 
 def test_spawn_area_to_uimap(qdb):
     # area 12 -> 1429; (-1, -1) and (120, 50) dropped; the phase of (30.5, 40.5, 2) dropped;
-    # area 2257 is overridden to 0 and area 4242 has no mapping: both dropped
+    # area 2257 is overridden to 0 and area 4242 has no mapping: both dropped (so is NPC 23's instance
+    # area 1581, which has no mapping either)
     assert qdb.npc_spawns[11] == [{"map_id": 1429, "x": 10.0, "y": 10.0},
                                   {"map_id": 1429, "x": 30.5, "y": 40.5}]
     assert qdb.npc_spawns[12] == [{"map_id": 9999, "x": 60.0, "y": 60.0}]   # override wins
-    assert qdb.stats["spawns"]["Npc"] == {"kept": 9, "unmapped": 2, "bad_coords": 2}
+    assert qdb.stats["spawns"]["Npc"] == {"kept": 9, "unmapped": 3, "bad_coords": 2}
     assert 99 not in qdb.npc_spawns
 
 
 def test_npc_shapes(qdb):
-    assert qdb.npcs[10] == {"name": "Starter Ten", "friendly": "A", "level": 20, "faction_known": True}
+    assert qdb.npcs[10] == {"name": "Starter Ten", "friendly": "A", "level": 20, "faction_known": True,
+                            "max_level": 20, "rank": 0, "areas": {1519: 1}}
     assert qdb.npcs[12]["friendly"] == "AH"         # "HA" normalised
     # raw Era data: nil means hostile to both (a known faction)
-    assert qdb.npcs[99] == {"name": "Hostile Ninety-Nine", "friendly": None, "level": 10, "faction_known": True}
+    assert qdb.npcs[99] == {"name": "Hostile Ninety-Nine", "friendly": None, "level": 10, "faction_known": True,
+                            "max_level": 10, "rank": 0, "areas": {}}
     # created by a Forever layer that never states friendlyToFaction: unknown, not hostile
-    assert qdb.npcs[22] == {"name": "Unknown Side", "friendly": None, "level": 8, "faction_known": False}
-    assert len(qdb.npcs) == 9 and len(qdb.objects) == 2
+    assert qdb.npcs[22] == {"name": "Unknown Side", "friendly": None, "level": 8, "faction_known": False,
+                            "max_level": None, "rank": None, "areas": {12: 1}}
+    assert len(qdb.npcs) == 11 and len(qdb.objects) == 2
+
+
+def test_npc_rank_max_level_and_areas(qdb):
+    # spawn areas with the points that have real coordinates: (-1, -1) and (120, 50) are not counted
+    assert qdb.npcs[11]["areas"] == {12: 2, 2257: 1, 4242: 1}
+    # a creature inside an instance: its one (-1, -1) placeholder names the area, with no point
+    elite = qdb.npcs[23]
+    assert (elite["level"], elite["max_level"], elite["rank"], elite["areas"]) == (25, 27, 1, {1581: 0})
+    # no spawns: the zoneID guess places it
+    assert (qdb.npcs[24]["rank"], qdb.npcs[24]["level"], qdb.npcs[24]["areas"]) == (3, None, {16611: 0})
+    assert qdb.npcs[99]["areas"] == {}            # neither spawns nor a zoneID (0)
 
 
 def test_new_in_forever_marks_quests_created_by_forever_layers(qdb):

@@ -80,6 +80,8 @@ Locale.ENGLISH_PLURALS = {
   ["Turn-in route: %d stops, about %d min."] = {
     one = "Turn-in route: %d stop, about %d min.", other = "Turn-in route: %d stops, about %d min.",
   },
+  -- an item quests share (QuestInfo.sharedName): its name, the bags' count, their need, the quests
+  ["%s %d/%d (%d quests)"] = { one = "%s %d/%d (%d quest)", other = "%s %d/%d (%d quests)" },
 }
 
 local translations = {}

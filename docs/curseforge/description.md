@@ -20,6 +20,7 @@ Leveling Advisor reads your character's level, race, class, zone and quest log, 
 - **Zones are ranked by the XP of the quests that fit you,** minus the travel to get there.
 - **Your current zone stays on top** while it still has quests that fit you. When it runs out, the advisor points you to the next zone and how to get there (road, boat, zeppelin, tram or portal).
 - **Catch up:** a zone with many green quests you skipped says so ("Catch up — 6 quests you skipped at your level"), so you can tidy up before moving on.
+- **How long, and what level at the end:** each zone card says about how long the zone takes and the level you reach when you finish it, for example "~2 h 11 min · level 22 (75%) at the end". The time is the zone's route at your running speed, about 30 seconds per quest step, plus the trip there from where you stand. It is an estimate, made to compare one zone with another.
 
 ### Recommendation lists
 - **Your route:** the next steps of your top zone's route, in the order the guide takes you, with the guide's current step first. The lists below leave out the quests already in it.
@@ -42,7 +43,8 @@ The dungeon that fits your level, chosen by its level range and the dungeon ques
 - its level range and the level it is **best at**;
 - how many of its quests you can do now ("Best at 19 — 4 quests to do"), or **"Best at 19 — All quests done"** when none are left;
 - the entrance on the map;
-- a **"Before You Go"** list of the dungeon quests to pick up first.
+- a **"Before You Go"** list of the dungeon quests to pick up first;
+- about how long a typical run takes and the level you reach at the end ("~1 h 0 min · level 21 (86%) at the end"), for a group of 5 and not a full clear.
 
 ---
 
@@ -55,7 +57,9 @@ The dungeon that fits your level, chosen by its level range and the dungeon ques
   - "Guide: On/Off" is on the book's heading line, and `/advisor guide` works too.
   - Every button, menu item and setting has a tooltip that says what it does.
 - **The Leveling Advisor section.** A section next to the game's quest tracker, left of "All Objectives" with the top edges level, in the tracker's own look. It says what to do at your waypoint, with live counts: "Talk to …", "Turn in to …", "Kill Bloodtusk Raider 3/10", "Collect … — drops from …", "Look for Wanted Poster". Under the step it names the zone and, while the guide runs, the next steps (up to 10, set by "Steps shown", several actions at one place on one line).
-  - Hover a line or the title to light it up, then click to open the world map at that place. A pulsing gold ring shows the spot and goes away when the map closes. An objective line opens its own place, and your waypoint stays as it is.
+  - Hover a line or the title to light it up, then click to open the world map at that place. A pulsing gold ring shows the spot and goes away when the map closes. An objective line opens its own place, and your waypoint stays as it is. A quest in your log opens in the Map & Quest Log too.
+  - **The quest item button.** When your step's quest has an item to use, a button with that item sits left of the step. Click it to use the item; it shows the item's count and cooldown, and it keeps working in combat.
+  - **"Collect … along the way."** Up to two lines under the step name things other quests in your log need that lie by your way there, such as "Collect Fungal Spores along the way 0/4". Only things picked up from the ground count, never creature drops. The counts are live, and a click shows the spot on the map.
   - Fold it with its collapse button, and drag its header anywhere. Right-click the header for Pause guide, the two modes, Best route from here, Open the book, reset its position or hide it.
   - **Skip or abandon from the section.** Ctrl+Right-click a step (the block, a line or a "Next:" line) for "Skip this step" (the guide stops recommending its quests; undo with `/advisor unignore <id>` or the book's menu), "Abandon <quest>" (our own confirm; abandoning also skips it) and, on a Turn-in route stop, "Skip this turn-in". After an abandon the addon offers to destroy the quest's leftover items, one at a time: only items the quest gave you or quest items, never one a quest still in your log needs, never without your click, never in combat.
   - It finds its spot again after Edit Mode; `/advisor tracker reset` puts it back.

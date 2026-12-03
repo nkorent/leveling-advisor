@@ -744,6 +744,10 @@ function W:SetStatusBarColor(r, g, b, a) self.barColor = { r, g, b, a } end
 -- Scroll and edit.
 function W:SetScrollChild(c) self.scrollChild = c end
 function W:SetVerticalScroll(v) self.verticalScroll = v end
+function W:GetVerticalScroll() return self.verticalScroll or 0 end
+function W:GetVerticalScrollRange() return self.scrollRange or 0 end
+function W:EnableMouseWheel(v) self.mouseWheel = v and true or false end
+function W:IsMouseWheelEnabled() return self.mouseWheel == true end
 function W:SetFocus() self.focused = true end
 function W:ClearFocus() self.focused = false end
 function W:HighlightText() self.highlighted = true end
@@ -1151,6 +1155,12 @@ local function newClient(opts)
     kind = kind or "Frame"
     if not FRAME_TYPES[kind] then error("CreateFrame: Unknown frame type '" .. tostring(kind) .. "'", 2) end
     return newWidget(kind, name, parent, template)
+  end
+
+  -- The child of the scroll area that fills a panel frame: where its controls live.
+  function fake.content(panel)
+    local scroll = fake.find(function(w) return w.kind == "ScrollFrame" and w.parent == panel end)
+    return scroll and scroll.scrollChild
   end
 
   function fake.named(name)

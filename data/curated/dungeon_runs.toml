@@ -1,0 +1,215 @@
+# Typical group runs and full-clear kills per dungeon: Contract D of the 1.1.0 plan (`run` and `mobs` in
+# LevelingAdvisor/Data/Dungeons.lua), read by pipeline/dungeon_mobs.py. Hand-maintained; keys are the
+# dungeon keys of Data/Dungeons.lua. These are estimates, and the addon says so.
+#
+# run    Minutes of a typical leveling-group run: the dungeon at a normal pace with its quests, not a
+#        speed run. Classic dungeons: the common community figures (the range in the note; `run` is
+#        about its middle). Dungeons new in Forever: the game's encounter count (OpenMap's `bosses`, from
+#        the client tables) x 7 min, the median minutes per encounter of the classic dungeons below whose
+#        instance is their own (Scarlet Monastery, Blackrock Spire, Dire Maul and Stratholme left out),
+#        rounded to 5 min.
+# note   One line: where `run` and `trash` come from.
+# areas  The instance's AreaTable IDs (QuestieDB zone ids; the census `areas` names most of them) that
+#        QuestieDB lists the dungeon's creatures under. A dungeon new in Forever has none: QuestieDB has
+#        no creature, or only some, and those without levels.
+# trash  Kills of a full clear besides the bosses, over what a typical run covers (all of most dungeons;
+#        one side of Stratholme; Blackrock Depths' way to the Emperor). QuestieDB lists each creature of an
+#        instance once, at a (-1, -1) placeholder, so it has no spawn count: this is an estimate from the
+#        dungeon's size and layout. The build spreads it evenly over the dungeon's trash creatures; each
+#        boss counts once on top.
+# levels [lo, hi], the creatures' middle level, for wings that share one area (Scarlet Monastery 796,
+#        Blackrock Spire 1583). Without it: the dungeon's level range, from 5 under to 2 over.
+
+[RC]
+run = 25
+areas = [2437]
+trash = 60
+note = "community 20-30 min, a short cave with 4 bosses; ~60 trash: troggs, elementals, Searing Blade"
+
+[WC]
+run = 60
+areas = [718]
+trash = 120
+note = "community 50-70 min, a long maze ending in the Naralex escort; ~120 trash: deviate beasts, Druids of the Fang"
+
+[D]
+run = 50
+areas = [1581]
+trash = 150
+note = "community 45-60 min; ~150 trash: mine, lumber mill, foundry and the ship cove"
+
+[SK]
+run = 50
+areas = [209]
+trash = 100
+note = "community 45-60 min; ~100 trash: courtyard, halls, the wall walk and the tower"
+
+[BFD]
+run = 55
+areas = [719]
+trash = 110
+note = "community 45-60 min; ~110 trash: naga, murlocs, the Twilight's Hammer and Aku'mai's servants"
+
+[SS]
+run = 30
+areas = [717]
+trash = 60
+note = "community 25-35 min, a short prison; ~60 trash: Defias in the cells and corridors"
+
+[G]
+run = 80
+areas = [721]
+trash = 180
+note = "community 75-90 min, one of the longest leveling dungeons; ~180 trash: troggs, leper gnomes, machines, Dark Irons"
+
+[RK]
+run = 55
+areas = [491]
+trash = 130
+note = "community 45-60 min; ~130 trash: quilboar, boars, bats and the Death's Head"
+
+[SMG]
+run = 20
+areas = [796]
+levels = [30, 33]
+trash = 45
+note = "community 15-25 min, the shortest wing; ~45 trash: Scarlet torturers and scryers, the restless dead"
+
+[SML]
+run = 30
+areas = [796]
+levels = [34, 36]
+trash = 70
+note = "community 25-35 min; ~70 trash: the long corridors and the library hall"
+
+[SMA]
+run = 30
+areas = [796]
+levels = [37, 38]
+trash = 60
+note = "community 25-35 min; ~60 trash, with the trainees Herod's death brings"
+
+[SMC]
+run = 35
+areas = [796]
+levels = [39, 42]
+trash = 70
+note = "community 30-40 min; ~70 trash: the courtyard and the cathedral"
+
+[RD]
+run = 55
+areas = [722]
+trash = 110
+note = "community 45-60 min; ~110 trash: quilboar, undead and the gong waves"
+
+[U]
+run = 75
+areas = [1337]
+trash = 150
+note = "community 60-90 min; ~150 trash: troggs, Shadowforge dwarves, earthen and stone keepers"
+
+[Z]
+run = 60
+areas = [1176]
+trash = 160
+note = "community 55-70 min; ~160 trash, the pyramid stairs event included"
+
+[M]
+run = 75
+areas = [2100]
+trash = 140
+note = "community 60-90 min for a full run (both wings and the inner caves); ~140 trash"
+
+[ST2]
+run = 75
+areas = [1477]
+trash = 150
+note = "community 60-90 min; ~150 trash: Atal'ai trolls, oozes and the dragonkin below"
+
+[BD]
+run = 150
+areas = [1584, 1585]
+trash = 300
+note = "community 2-3 h for a run to the Emperor (not every room); ~300 trash on that way"
+
+[LBS]
+run = 75
+areas = [1583]
+levels = [53, 59]
+trash = 180
+note = "community 60-90 min; ~180 trash: the orc, troll and ogre halls up to Wyrmthalak"
+
+[UBS]
+run = 70
+areas = [1583]
+levels = [60, 62]
+trash = 110
+note = "community 60-75 min; ~110 trash, the Rend event waves and the rookery included"
+
+[DME]
+run = 45
+areas = [10026, 10027]
+trash = 90
+note = "community 40-50 min; ~90 trash: satyrs, treants and lashers"
+
+[DMW]
+run = 55
+areas = [10023, 10024, 10025]
+trash = 100
+note = "community 45-60 min; ~100 trash: the Highborne ghosts, arcane aberrations and the gardens"
+
+[DMN]
+run = 35
+areas = [10022]
+trash = 60
+note = "community 30-40 min for a killing run (not the tribute run); ~60 trash: Gordok ogres"
+
+[S]
+run = 90
+areas = [2057]
+trash = 180
+note = "community 75-100 min; ~180 trash: students, the risen and the spectral teachers"
+
+[S2]
+run = 75
+areas = [2017]
+trash = 150
+note = "community 60-90 min for one side (Live or Undead), as groups run them; ~150 trash on that side"
+
+# Dungeons new in Forever: run only (see the header), no creature list.
+
+[AP]
+run = 35
+note = "estimate: 5 encounters (OpenMap) x 7 min; no community figure known; QuestieDB has no creature here"
+
+[BH]
+run = 50
+note = "estimate: 7 encounters (OpenMap) x 7 min; no community figure known; QuestieDB has no creature here"
+
+[COD]
+run = 65
+note = "estimate: 9 encounters (OpenMap) x 7 min; no community figure known; QuestieDB has 4 creatures, no levels"
+
+[ESW]
+run = 30
+note = "estimate: 4 encounters (OpenMap) x 7 min; no community figure known; QuestieDB has 9 creatures, no levels"
+
+[KS]
+run = 35
+note = "estimate: 5 encounters (OpenMap) x 7 min; no community figure known; QuestieDB has no creature here"
+
+[ROL]
+run = 50
+note = "estimate: 7 encounters (OpenMap) x 7 min; no community figure known; QuestieDB has 19 creatures, no levels"
+
+[ST]
+run = 75
+note = "estimate: 11 encounters (OpenMap) x 7 min; no community figure known; QuestieDB has no creature here"
+
+[TDC]
+run = 40
+note = "estimate: 6 encounters (OpenMap) x 7 min; no community figure known; QuestieDB has no creature here"
+
+[THOT]
+run = 30
+note = "estimate: 4 encounters (OpenMap) x 7 min; no community figure known; QuestieDB has 7 creatures, no levels"

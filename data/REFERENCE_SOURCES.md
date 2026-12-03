@@ -16,8 +16,9 @@ The Deeprun Tram and the Rut'theran Village ↔ Darnassus portal come from Blizz
 
 - Project: OpenMap, https://github.com/openmap-world/openmap
 - Commit: `6c2299f6e1f9bdce1bbd92145f84a05b0c6c05a7`, path `OpenMap/Data/Forever/`
-- Local files: `data/vendor/openmap/Places.lua` (read by `poi`), `Levels.lua` (read by `build`: zone
-  level ranges), `FlightData.lua`, `Labels.lua` (downloaded, not read), `LICENSE`
+- Local files: `data/vendor/openmap/Places.lua` (read by `poi`; `build` reads its `bosses`),
+  `Levels.lua` (read by `build`: zone level ranges), `FlightData.lua`, `Labels.lua` (downloaded, not
+  read), `LICENSE`
 - **License:** MIT, covering OpenMap's code and data tables (not its textures made from game art,
   which are not used). The copyright and permission notice is reproduced in the root `NOTICE.md`.
 - What is used, from `ns.MapPlaces`:
@@ -26,7 +27,10 @@ The Deeprun Tram and the Rut'theran Village ↔ Darnassus portal come from Blizz
     levels, and the entrance: in world yards per continent, or a `map =` spot (0..1 on a zone map).
   - `transports`: boat, zeppelin and airship routes, `{ kind, route, continent, x, y, toContinent,
     toX, toY }` in world yards, with an optional `faction =` (none at this commit). One link per row.
-  - Not used: `bosses`, `sailings`.
+  - `bosses`: the encounter names per instance (one list shared by the wings). `build` counts a
+    creature named there once in a dungeon's full-clear list (`pipeline/dungeon_mobs.py`), and the
+    encounter counts set the run estimate of the dungeons new in Forever (`data/curated/dungeon_runs.toml`).
+  - Not used: `sailings`.
 
 ## From world yards to a zone (pipeline/poi.py)
 

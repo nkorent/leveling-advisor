@@ -47,7 +47,8 @@ operations of QuestieDB's ADR 0016 are reimplemented in Python.
 
    The loader then takes each field's type and shape (`types`, `structures`) from the meta file as
    given; it does not check them against the data. Only the fields the merge needs are read (items:
-   `name`, `npcDrops`, `objectDrops`, for the quest objectives of Contract A field 26).
+   `name`, `npcDrops`, `objectDrops`, for the quest objectives of Contract A field 26; NPCs: `name`,
+   `minLevel`, `maxLevel`, `rank`, `spawns`, `zoneID`, `friendlyToFaction`).
 2. **Enums**: every `src/corrections/enum/*.lua` (`constants.lua` first), chosen for Forever as
    QuestieDB's correction compat does: the shared table, else Forever's own (`raceKeys` with
    `SKYBORNE_ALLIANCE`/`SKYBORNE_HORDE`, `npcFlags`), else Classic's (`classKeys`).
@@ -115,6 +116,11 @@ outof.games (1.60.1 game data) stays authoritative; QuestieDB only fills what is
 - giver points for quests whose giver has no coordinates (and that QuestieDB does not disagree on), from
   QuestieDB starters with a tight spawn on a uiMapID whose QuestieDB NPC spawns agree with outof.games
   (`report.json` `questiedb.spawn_check`); page-less NPC givers of kept quests are emitted from QuestieDB.
+- the dungeons' full-clear creature lists (`mobs` in Data/Dungeons.lua, `pipeline/dungeon_mobs.py`): the
+  hostile NPCs listed in an instance's zone ids, with their levels (`minLevel`, `maxLevel`) and `rank`
+  (elite, rare, boss). Inside an instance QuestieDB lists each creature once, at a `(-1, -1)` placeholder
+  spawn (a Forever-made one often only by `zoneID`), so it gives the creatures but not how many: the kill
+  counts are curated in `data/curated/dungeon_runs.toml`.
 - quest XP only when the agreement check passes (`questiedb.xp_check`; at 6c9c712 it does not: 82.6 %
   of the 3097 same-level quests agree, below the 90 % bar, so no XP is filled).
 

@@ -503,18 +503,26 @@ def test_emit_zones_rejects_unknown_link_kind_and_faction(tmp_path):
 def test_emit_dungeons(tmp_path):
     dungeons = {"BFD": {"name": "Blackfathom Deeps", "entrance": [1440, 14.04, 14.0], "min_level": 22,
                         "max_level": 28, "group_size": 5, "faction": "Contested", "live": True,
-                        "quests": [1199, 1275]},
+                        "quests": [1199, 1275], "run": 3300, "mobs": [[24, 10, False], [25, 50, True]]},
                 "Hall of Thanes": {"name": "Hall of Thanes", "entrance": [1437, 1.0, 2.0], "min_level": 30,
                                    "max_level": 35, "group_size": 5, "faction": "Alliance", "live": False,
-                                   "quests": []}}
+                                   "quests": [], "run": 1800, "mobs": None}}
     emit_dungeons(dungeons, tmp_path / "Dungeons.lua")
     data = load_lua(tmp_path / "Dungeons.lua").Data.dungeons
     b = data.BFD
     assert (b.name, b.minLevel, b.maxLevel, b.groupSize, b.faction, b.live) == (
         "Blackfathom Deeps", 22, 28, 5, 3, True)
     assert lua_values(b.entrance) == [1440, 14.0, 14] and lua_values(b.quests) == [1199, 1275]
+    assert b.run == 3300 and [lua_values(m) for m in lua_values(b.mobs)] == [[24, 10, False], [25, 50, True]]
     h = data["Hall of Thanes"]
-    assert (h.faction, h.live) == (1, False)
+    assert (h.faction, h.live, h.run, h.mobs) == (1, False, 1800, None)
+
+
+def test_emit_dungeon_without_estimates_has_no_run_or_mobs(tmp_path):
+    emit_dungeons({"RC": {"name": "Ragefire Chasm", "entrance": [1454, 53.0, 48.9], "min_level": 13, "max_level": 18,
+                          "group_size": 5, "faction": "Horde", "live": True, "quests": []}}, tmp_path / "D.lua")
+    text = (tmp_path / "D.lua").read_text()
+    assert "run =" not in text and "mobs =" not in text
 
 
 def test_emit_meta(tmp_path):

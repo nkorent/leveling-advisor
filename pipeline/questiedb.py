@@ -125,7 +125,7 @@ FIELDS = {
               "nextQuestInChain",
               # the reward factions (merge.faction_ids: Contract A field 16), never gating
               "reputationReward"),
-    "Npc": ("name", "minLevel", "spawns", "friendlyToFaction"),
+    "Npc": ("name", "minLevel", "maxLevel", "rank", "spawns", "zoneID", "friendlyToFaction"),
     "Object": ("name", "spawns"),
     "Item": ("name", "npcDrops", "objectDrops"),     # an item objective's name and sources
 }
@@ -150,9 +150,13 @@ class QuestieDBData:
     plus "new_in_forever": created by a Forever layer (generated, traces, authored), not Era data,
     and "faction_fixes": None, or {"Alliance": {field: value}, "Horde": {field: value}} for the
     gating fields whose Dynamic Corrections differ by faction (output field names).
-    npcs: {id: {"name", "friendly": "A" | "H" | "AH" | None, "level": minLevel, "faction_known"}};
+    npcs: {id: {"name", "friendly": "A" | "H" | "AH" | None, "level": minLevel, "faction_known",
+    "max_level": maxLevel, "rank": 0 normal | 1 elite | 2 rare elite | 3 boss | 4 rare, "areas"}};
     friendly None is "hostile to both" when faction_known (Era data, or a layer set it) and
-    "unknown" otherwise (an NPC a Forever layer created without friendlyToFaction).
+    "unknown" otherwise (an NPC a Forever layer created without friendlyToFaction). areas: {QuestieDB
+    zone id (an AreaTable ID): spawn points there with real coordinates}; a creature inside an
+    instance has one (-1, -1) placeholder there (0 points), and an NPC without spawns is placed by
+    its zoneID (0 points); {} when neither is known.
     objects: {id: {"name"}}. items: {id: {"name", "npc_drops": [npc id, ...], "object_drops": [object
     id, ...]}} (empty lists when none). Each quest also has "objectives": its objective rows in group
     order, [{"group": 1 creature | 2 object | 3 item | 4 reputation | 5 kill credit | 6 spell, "id",
@@ -833,8 +837,11 @@ class _Loader:
             raise ValueError(f"QuestieDB evaluation failed: {e}") from e
         npcs = {nid: {"name": e.get("name") if isinstance(e.get("name"), str) else None,
                       "friendly": friendly(e.get("friendlyToFaction")),
-                      "level": int(e["minLevel"]) if is_number(e.get("minLevel")) else None,
-                      "faction_known": nid in self.faction_stated}
+                      "level": _int_or_none(e.get("minLevel")),
+                      "faction_known": nid in self.faction_stated,
+                      "max_level": _int_or_none(e.get("maxLevel")),
+                      "rank": _int_or_none(e.get("rank")),
+                      "areas": _npc_areas(e)}
                 for nid, e in sorted(self.ents["Npc"].items())}
         objects = {oid: {"name": e.get("name") if isinstance(e.get("name"), str) else None}
                    for oid, e in sorted(self.ents["Object"].items())}
@@ -847,6 +854,20 @@ class _Loader:
         return QuestieDBData(quests=quests, npcs=npcs, objects=objects, items=items, npc_spawns=npc_spawns,
                              object_spawns=object_spawns, xp=xp, stats=self.stats,
                              hidden_ids=frozenset(hidden_ids), quest_problems=problems)
+
+
+def _int_or_none(v) -> int | None:
+    return int(v) if is_number(v) else None
+
+
+def _npc_areas(ent: dict) -> dict[int, int]:
+    """{QuestieDB zone id: spawn points there with real coordinates} from the spawns, else from zoneID."""
+    spawns = ent.get("spawns") or {}
+    if spawns:
+        return {int(zone): sum(1 for row in rows if 0 <= row[0] <= 100 and 0 <= row[1] <= 100)
+                for zone, rows in sorted(spawns.items())}
+    zone = ent.get("zoneID")
+    return {int(zone): 0} if is_number(zone) and zone > 0 else {}
 
 
 def _objective_rows(groups) -> list[dict]:

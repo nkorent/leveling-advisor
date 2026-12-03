@@ -63,6 +63,13 @@ function QuestInfo.objectiveName(o, names)
   return o.name
 end
 
+-- "Water Pouch 7/10 (2 quests)": an item quests of the log share (1.1.0 Task 8; s: its entry of the
+-- quest's `shared`, Adapter.sharedOf) by its name, with the bags' count against what all of them
+-- need. The objective lines, the compass's words, the book's steps and the quest page's map show it.
+function QuestInfo.sharedName(name, s)
+  return Locale.plural(s.quests, "%s %d/%d (%d quests)", name, s.have, s.need, s.quests)
+end
+
 -- Localized class name for a class file ("DRUID"), else Title-case.
 function QuestInfo.className(file)
   if type(file) ~= "string" then return nil end
@@ -540,7 +547,8 @@ end
 
 -- Pure. Returns { mapID, mapName (nil for a zone not in the data), points, others, complete,
 -- turninUnknown, questID, objectiveText, objectives (the quest's field 26 list, for the
--- tooltip's live counts) } or nil when no point of the quest has coordinates. complete: the
+-- tooltip's live counts) } or nil when no point of the quest has coordinates. An objective point of
+-- an item the log's quests share carries `shared` (Adapter.sharedOf, for its tooltip). complete: the
 -- quest is complete in the log; turninUnknown: it is in the log, due for its turn-in (complete,
 -- or in progress with no objective point: Nav.placeFor's rule) and its turn-in place is unknown
 -- (QuestInfo.turnInSpot), so its giver marker is the turn-in (else nil). A giver or turn-in point carries
@@ -601,7 +609,8 @@ function QuestInfo.miniMap(db, q, state)
       if c.kind == "objective" then
         local o = type(p.objective) == "table" and p.objective or nil
         objectivePoints[#objectivePoints + 1] = { kind = "objective", x = p.x, y = p.y,
-          label = QuestInfo.objectiveName(o) or L["Objective"], objective = o, order = #objectivePoints + 1 }
+          label = QuestInfo.objectiveName(o) or L["Objective"], objective = o, order = #objectivePoints + 1,
+          shared = o and ns.Adapter.sharedOf(state, q.id, o.index) or nil }
       end
     else
       local o = otherIdx[p.mapID]
@@ -859,17 +868,21 @@ end
 
 -- Tooltip lines { {text, r, g, b}, ... } of an objective dot. `point` is a mini map
 -- model point, `model` the mini map model (its objectiveText and objectives), `live` the quest's
--- live objectives (QuestInfo.liveObjectives) or nil. Live counts win over the data.
+-- live objectives (QuestInfo.liveObjectives) or nil. Live counts win over the data. An item the
+-- log's quests share (point.shared) is named with the bags' count against all of them (sharedName),
+-- in place of the client's count for this quest alone.
 function QuestInfo.objectiveTooltip(point, model, live)
   local o = type(point.objective) == "table" and point.objective or nil
-  local lines = { { QuestInfo.objectiveName(o) or L["Objective"], 1, 1, 1 } }
+  local shared = type(point.shared) == "table" and point.shared or nil
+  local name = QuestInfo.objectiveName(o)
+  local lines = { { shared and name and QuestInfo.sharedName(name, shared) or name or L["Objective"], 1, 1, 1 } }
   if o then
     local progress = QuestInfo.liveProgress(live, o.name, nil, o, model and model.objectives)
     lines[#lines + 1] = { QuestInfo.objectiveKind(o, (progress and progress.need) or o.count,
       model and model.objectiveText), LIGHT[1], LIGHT[2], LIGHT[3] }
     local sources = QuestInfo.objectiveSources(o)
     if sources then lines[#lines + 1] = { sources, LIGHT[1], LIGHT[2], LIGHT[3] } end
-    if progress then
+    if progress and not shared then
       local c = progress.done and DONE or { 1, 1, 1 }
       lines[#lines + 1] = { Locale.format("Progress: %d/%d", progress.have, progress.need), c[1], c[2], c[3] }
     end

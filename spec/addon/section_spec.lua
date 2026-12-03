@@ -56,6 +56,10 @@ describe("the Leveling Advisor section", function()
   local STEP_TIP = "Click: show on the map."
   local MARK_TIP = "Click: show on the map. Shift+click: mark the NPC."
   local COMBAT_TIP = "Click: show on the map. Shift+click marking is off in combat."
+  -- 1.1.0: a part whose click opens a quest of the log there says so
+  local LOG_TIP = "Click: show on the map and the quest log."
+  local LOG_MARK_TIP = "Click: show on the map and the quest log. Shift+click: mark the NPC."
+  local LOG_COMBAT_TIP = "Click: show on the map and the quest log. Shift+click marking is off in combat."
   -- under it (0.9.1): the step menu
   local CTRL_TIP = "Ctrl+Right-click: skip this step or abandon its quest."
   -- a part under the mouse brightens (0.8.0): halfway to white, or the tracker's highlight colour
@@ -787,10 +791,11 @@ describe("the Leveling Advisor section", function()
     assert.same(GREY, { f.nextLabel:GetTextColor() })
     fake.leave(hit)
     assert.same(GREY, { f.next[1]:GetTextColor() })
-    -- each part says what a click does
-    for _, w in ipairs({ f.block, line, hit }) do
+    -- each part says what a click does: the block and its line open 966 (in the log) there too;
+    -- the "Next:" line has no step, so no quest
+    for w, tip in pairs({ [f.block] = LOG_TIP, [line] = LOG_TIP, [hit] = STEP_TIP }) do
       fake.enter(w)
-      assert.equal(STEP_TIP, fake.tooltip.lines[1][1])
+      assert.equal(tip, fake.tooltip.lines[1][1])
       assert.equal("ANCHOR_LEFT", fake.tooltip.anchor)
       fake.leave(w)
     end
@@ -846,6 +851,105 @@ describe("the Leveling Advisor section", function()
     leftClick(f.block)
     assert.same({ 1439, 37.4, 40.1 }, shown(show)[6])
     assert.same({}, env.errors)
+  end)
+
+  -- 1.1.0: after the map, a click opens the quest in the Map & Quest Log
+  -- (QuestMapFrame_OpenToQuestDetails, Blizzard_UIPanels_Game/Mainline/QuestMapFrame.lua) when it is in the log.
+  describe("a click also opens the quest in the quest log", function()
+    local function details(env)
+      local d = { calls = {} }
+      env.QuestMapFrame_OpenToQuestDetails = function(id) d.calls[#d.calls + 1] = id end
+      return d
+    end
+
+    it("a line of a quest in the log: the quest's details, then the map (it ends on the ringed place)", function()
+      local ns, env, fake, _, Section = load()
+      killWaypoint(ns, fake, 3) -- 966 is in the log
+      local order = {}
+      ui.spy(ns.UI.MapPulse, "show", function() order[#order + 1] = "map" end)
+      env.QuestMapFrame_OpenToQuestDetails = function(id) order[#order + 1] = id end
+      leftClick(Section.frame.lines[1])
+      assert.same({ 966, "map" }, order)
+      leftClick(Section.frame.block) -- the title: the step's quest
+      assert.same({ 966, "map", 966, "map" }, order)
+      assert.same({}, env.errors)
+    end)
+
+    it("a pickup (not in the log) opens only the map", function()
+      local ns, env, fake, _, Section = load()
+      waypoint(ns, { { 4763, "pickup" } }, 37.4, 40.1)
+      fake.flush()
+      local d = details(env)
+      local show = ui.spy(ns.UI.MapPulse, "show", function() end)
+      leftClick(Section.frame.lines[1])
+      leftClick(Section.frame.block)
+      assert.equal(2, show.n)
+      assert.same({}, d.calls)
+      assert.same({}, env.errors)
+    end)
+
+    it("a step-level click opens the first quest of the step that is in the log", function()
+      local ns, env, fake, _, Section = load({ chardb = {} })
+      fake.setLog(966, { complete = false })
+      local d = details(env)
+      Section.setNext({ "Two quests" }, { { mapID = 1440, x = 10, y = 20 } },
+        { { kind = "step", quests = { 4763, 966, 5061 } } })
+      fake.flush()
+      leftClick(Section.frame.nextHits[1])
+      assert.same({ 966 }, d.calls)
+      assert.same({}, env.errors)
+    end)
+
+    it("without the function, or when it errors, the map alone opens", function()
+      local ns, env, fake, _, Section = load()
+      killWaypoint(ns, fake, 3)
+      local show = ui.spy(ns.UI.MapPulse, "show", function() end)
+      env.QuestMapFrame_OpenToQuestDetails = nil
+      leftClick(Section.frame.lines[1])
+      env.QuestMapFrame_OpenToQuestDetails = function() error("boom") end
+      leftClick(Section.frame.lines[1])
+      assert.equal(2, show.n)
+      assert.same({}, env.errors)
+    end)
+
+    it("a \"Next:\" line without a step opens no quest", function()
+      local ns, env, fake, _, Section = load()
+      killWaypoint(ns, fake, 3) -- the block's 966 is in the log
+      local d = details(env)
+      Section.setNext({ "Turn in Panther Mastery" }, { { mapID = 1440, x = 10, y = 20 } })
+      fake.flush()
+      leftClick(Section.frame.nextHits[1])
+      assert.same({}, d.calls)
+      assert.same({}, env.errors)
+    end)
+
+    it("the tooltip says so where a click opens the log, and the map alone where it does not", function()
+      local ns, env, fake, _, Section = load()
+      local function tip(w)
+        fake.enter(w)
+        local t = fake.tooltip.lines[1][1]
+        fake.leave(w)
+        return t
+      end
+      killWaypoint(ns, fake, 3) -- 966 is in the log; its line names a creature to mark
+      assert.equal(LOG_TIP, tip(Section.frame.block))
+      assert.equal(LOG_MARK_TIP, tip(Section.frame.lines[1]))
+      waypoint(ns, { { 4763, "pickup" } }, 37.4, 40.1) -- a pickup: the map alone
+      fake.flush()
+      assert.equal(STEP_TIP, tip(Section.frame.block))
+      assert.equal(MARK_TIP, tip(Section.frame.lines[1]))
+      assert.same({}, env.errors)
+    end)
+
+    it("in combat only the map waits; the details are not opened", function()
+      local ns, env, fake, _, Section = load()
+      killWaypoint(ns, fake, 3)
+      local d = details(env)
+      ns.Events.dispatch("PLAYER_REGEN_DISABLED")
+      fake.combat(true)
+      leftClick(Section.frame.lines[1])
+      assert.same({}, d.calls)
+    end)
   end)
 
   it("a click on a \"Next:\" line shows its step's place; one without a place does nothing", function()
@@ -980,7 +1084,7 @@ describe("the Leveling Advisor section", function()
     -- Shift+click do, left of the section
     fake.enter(line)
     assert.is_nil(Mark.covering(line))
-    assert.same({ { MARK_TIP, GOLD[1], GOLD[2], GOLD[3] }, { CTRL_TIP, GOLD[1], GOLD[2], GOLD[3] } }, tipLines(fake))
+    assert.same({ { LOG_MARK_TIP, GOLD[1], GOLD[2], GOLD[3] }, { CTRL_TIP, GOLD[1], GOLD[2], GOLD[3] } }, tipLines(fake))
     assert.equal(line, fake.tooltip:GetOwner())
     assert.equal("ANCHOR_LEFT", fake.tooltip.anchor)
     fake.leave(line)
@@ -1007,13 +1111,13 @@ describe("the Leveling Advisor section", function()
     fake.leave(cover)
     fake.leave(line)
     assert.is_nil(Mark.covering(line))
-    -- a line without an NPC gets no cover; its tooltip says what a click does
+    -- a line without an NPC gets no cover; its tooltip says what a click does (the step's 966)
     ns.UI.TaskBox.model = function() return { title = "Hunt", lines = { { text = "Explore the cave", done = false } } } end
     Section.refresh()
     fake.flush()
     fake.enter(line)
     assert.is_nil(Mark.covering(line))
-    assert.same({ { STEP_TIP, GOLD[1], GOLD[2], GOLD[3] }, { CTRL_TIP, GOLD[1], GOLD[2], GOLD[3] } }, tipLines(fake))
+    assert.same({ { LOG_TIP, GOLD[1], GOLD[2], GOLD[3] }, { CTRL_TIP, GOLD[1], GOLD[2], GOLD[3] } }, tipLines(fake))
     fake.leave(line)
     assert.is_false(fake.tooltip:IsShown())
     assert.same({}, env.errors)
@@ -1029,7 +1133,7 @@ describe("the Leveling Advisor section", function()
     fake.shift = true
     fake.enter(line)
     assert.is_nil(Mark.covering(line))
-    assert.equal(COMBAT_TIP, fake.tooltip.lines[1][1])
+    assert.equal(LOG_COMBAT_TIP, fake.tooltip.lines[1][1])
     fake.leave(line)
     assert.equal(0, #fake.blocked)
     -- the fight is over: Shift+click marks again
@@ -1038,7 +1142,7 @@ describe("the Leveling Advisor section", function()
     fake.flush()
     fake.shift = false
     fake.enter(line)
-    assert.equal(MARK_TIP, fake.tooltip.lines[1][1])
+    assert.equal(LOG_MARK_TIP, fake.tooltip.lines[1][1])
     fake.leave(line)
     assert.same({}, env.errors)
   end)

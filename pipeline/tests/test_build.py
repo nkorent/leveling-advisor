@@ -314,6 +314,47 @@ def test_census_build_with_fixtures(tmp_path):
     assert report["dungeons"]["quests_not_kept"] == {"BFD": [9999]}
 
 
+def test_census_build_gives_dungeons_their_run_and_mobs(tmp_path):
+    """Contract D: run (seconds) and mobs from dungeon_runs and the QuestieDB creatures of the instance."""
+    def creature(name, level, rank=1, friendly=None):
+        return {"name": name, "friendly": friendly, "level": level, "faction_known": True, "max_level": level,
+                "rank": rank, "areas": {719: 0}}
+
+    npcs = {1: creature("Blackfathom Myrmidon", 23), 2: creature("Aku'mai", 28),
+            3: creature("Argent Guard Thaelrid", 26, friendly="A")}
+    runs = {"BFD": {"run": 55, "note": "n", "areas": frozenset({719}), "trash": 6, "levels": None}}
+    oog = {4763: fixture_quest(4763), 501: oq(501, quest_level=24, tags=["Alliance", "Dungeon"])}
+    report = build(oog, {3649: thundris()}, tmp_path / "Data", tmp_path / "report.json", questie=fixture_questie(),
+                   questie_npcs=npcs, provisional=False, census=census_fixture(), zones=zones_fixture(),
+                   dungeons=dungeons_fixture(), dungeon_runs=runs,
+                   encounters={"blackfathom deeps": frozenset({"Aku'mai"})}, built="2026-11-25")
+    bfd = load_data(tmp_path / "Data").dungeons.BFD
+    assert bfd.run == 3300 and [lua_values(m) for m in lua_values(bfd.mobs)] == [[23, 6, True], [28, 1, True]]
+    assert bfd.minLevel == 22 and lua_values(bfd.quests) == [501, 9999]   # the existing fields are unchanged
+    est = report["dungeons"]["estimates"]["dungeons"]["BFD"]
+    assert (est["run_min"], est["creatures"], est["bosses"], est["mobs_elite"]) == (55, 2, 1, 7)
+    # under --without questie the run stays and the creature list goes
+    build(oog, {3649: thundris()}, tmp_path / "Data2", tmp_path / "r2.json", questie=fixture_questie(),
+          questie_npcs=npcs, provisional=False, census=census_fixture(), zones=zones_fixture(),
+          dungeons=dungeons_fixture(), dungeon_runs=runs, without=frozenset({"questie"}), built="2026-11-25")
+    bfd = load_data(tmp_path / "Data2").dungeons.BFD
+    assert (bfd.run, bfd.mobs) == (3300, None)
+    # without dungeon_runs nothing is added
+    build(oog, {3649: thundris()}, tmp_path / "Data3", tmp_path / "r3.json", questie=fixture_questie(),
+          provisional=False, census=census_fixture(), zones=zones_fixture(), dungeons=dungeons_fixture())
+    bfd = load_data(tmp_path / "Data3").dungeons.BFD
+    assert (bfd.run, bfd.mobs) == (None, None)
+
+
+def test_load_dungeon_runs_missing_and_rejected(tmp_path):
+    notes = []
+    assert build_module.load_dungeon_runs(tmp_path / "dungeon_runs.toml", dungeons_fixture(), notes) is None
+    assert "not found" in notes[0]
+    (tmp_path / "dungeon_runs.toml").write_text('[XX]\nrun = 5\nnote = "x"\n', encoding="utf-8")
+    with pytest.raises(BuildInputError, match="not a dungeon"):
+        build_module.load_dungeon_runs(tmp_path / "dungeon_runs.toml", dungeons_fixture(), notes)
+
+
 def test_census_build_swim_false_covers_the_landmass_and_an_area_is_its_own(tmp_path):
     """Teldrassil's shape on the fixture: Ashenvale curated `swim = false` makes the landmass it shares
     with Darkshore dry (both say so); Darkshore's area (AreaTable 148) is a landmass of its own that

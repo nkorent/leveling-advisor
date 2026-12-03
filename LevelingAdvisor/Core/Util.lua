@@ -240,14 +240,34 @@ function Util.worldPos(mapID, x, y)
   return continent, wx, wy
 end
 
--- The world place of a spot { mapID, x, y } (x and y 0-100 on its map; MapPins' tables): as
--- worldPos. nil for no spot or one without numbers. The compass and the way each hold it once per
--- target.
+-- The world place of a spot { mapID, x, y } (x and y 0-100 on its map; MapPins' tables, the data's
+-- points): as worldPos. nil for no spot or one without numbers. A map's points are a linear map of
+-- its world place, so each map's is read once (its (0, 0), (1, 0) and (0, 1)) and kept; then a
+-- point costs no client call and makes no table. A map the client cannot place is not asked again
+-- for MAP_RETRY_S seconds (the compass, the way and "Collect ... along the way" ask at each refresh).
+local MAP_RETRY_S = 10
+local mapFrames = {} -- uiMap -> { continent, x0, y0, x per map x, y per map x, x per map y, y per map y }
+local mapFailed = {} -- uiMap -> the time the client could not place it
 function Util.placeWorld(p)
   if type(p) ~= "table" then return nil end
-  local x, y = Util.readableNumber(p.x), Util.readableNumber(p.y)
-  if not (x and y) then return nil end
-  return Util.worldPos(p.mapID, x / 100, y / 100)
+  local m, x, y = p.mapID, Util.readableNumber(p.x), Util.readableNumber(p.y)
+  if not (m and x and y) then return nil end
+  local f = mapFrames[m]
+  if not f then
+    local now = type(GetTime) == "function" and Util.readableNumber(GetTime()) or 0
+    local failed = mapFailed[m]
+    if failed and now - failed < MAP_RETRY_S then return nil end
+    local c, ox, oy = Util.worldPos(m, 0, 0)
+    local c1, ax, ay = Util.worldPos(m, 1, 0)
+    local c2, bx, by = Util.worldPos(m, 0, 1)
+    if not (c and c1 == c and c2 == c) then
+      mapFailed[m] = now
+      return nil
+    end
+    f = { c, ox, oy, (ax - ox) / 100, (ay - oy) / 100, (bx - ox) / 100, (by - oy) / 100 }
+    mapFrames[m] = f
+  end
+  return f[1], f[2] + x * f[4] + y * f[6], f[3] + x * f[5] + y * f[7]
 end
 
 -- The player's world place (UnitPosition): x (north), y (west) in yards and the continent (the

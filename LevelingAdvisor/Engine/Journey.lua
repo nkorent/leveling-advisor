@@ -40,13 +40,14 @@ local _, ns = ...
 --   completed quests left to the player, maybe none) or "nowhere" (the player's map is not in
 --   the data, or there is no position).
 --
--- Journey.legs(db, state, from, to, opts) -> steps | nil, reason (0.9.0 Task 3: the zone route
---   goes on into the next zone with them)
+-- Journey.legs(db, state, from, to, opts) -> steps, seconds | nil, reason (0.9.0 Task 3: the zone
+--   route goes on into the next zone with them)
 --   The rides from point `from` to point `to` ({ mapID, x, y }, either form), planned as a
 --   Turn-in journey to one stop at `to` (the same graph, costs and Hearthstone rule; state gives
 --   the faction, opts as Journey.plan's): its travel steps in order ("boat" | "zeppelin" | "tram"
 --   | "portal" | "flight" | "hearth" | "swim", as above), without a turn-in. {} when walking is
---   the way. reason: "nowhere" (from or to is no point of the data, or to is in a zone the player
+--   the way. seconds: the whole trip to `to` (its steps' seconds and the walk after the last;
+--   1.1.0, the cards' estimates). reason: "nowhere" (from or to is no point of the data, or to is in a zone the player
 --   cannot enter) or "unreachable" (no way leads there, neither from `from` nor, with the
 --   Hearthstone, from the bind spot).
 --
@@ -819,10 +820,13 @@ function Journey.legs(db, state, from, to, opts)
   -- the one stop: its cost from point k is C[k]
   local C, prev = g.C, g.PLAYER
   if not (C[prev] < BIG or (g.BIND and C[g.BIND] < BIG)) then return nil, "unreachable" end
-  local steps, order = {}, { 1 }
-  if g.BIND and placeHearth(g, order, order, 1) then prev = addHearth(g, steps, prev) end
-  addTravel(g, steps, prev, 1)
-  return steps
+  local steps, order, seconds = {}, { 1 }, 0
+  if g.BIND and placeHearth(g, order, order, 1) then
+    prev = addHearth(g, steps, prev)
+    seconds = steps[1].seconds
+  end
+  local rides, walk = addTravel(g, steps, prev, 1)
+  return steps, seconds + rides + walk
 end
 
 local spot = {} -- the player's spot for a distance, reused

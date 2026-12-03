@@ -79,7 +79,7 @@ describe("size sliders on the Options page", function()
   end
 
   local function sliders(fake, frame)
-    return fake.findAll(function(w) return w.kind == "Slider" and w.parent == frame end)
+    return fake.findAll(function(w) return w.kind == "Slider" and w.parent == fake.content(frame) end)
   end
 
   local function y(w) return select(5, w:GetPoint(1)) end
@@ -102,7 +102,7 @@ describe("size sliders on the Options page", function()
     local list = sliders(fake, frame)
     assert.equal(5, #list) -- the four sizes, then "Steps shown" (below)
     local markerY = select(5, fake.find(function(w)
-      return w.kind == "Button" and w.parent == frame and w.normal ~= nil
+      return w.kind == "Button" and w.parent == fake.content(frame) and w.normal ~= nil
     end):GetPoint(1))
     local lastY = markerY
     for i, s in ipairs(list) do
@@ -110,7 +110,7 @@ describe("size sliders on the Options page", function()
       local r = ns.Settings.RANGES[KEYS[i]]
       assert.equal("UISliderTemplateWithLabels", s.template)
       assert.equal(LABELS[i], s.laLabel:GetText())
-      assert.equal(frame, s.laLabel:GetParent())
+      assert.equal(fake.content(frame), s.laLabel:GetParent())
       assert.same({ r.min, r.max }, { s:GetMinMaxValues() })
       assert.equal(r.step, s:GetValueStep())
       assert.equal(1, s:GetValue())
@@ -132,7 +132,7 @@ describe("size sliders on the Options page", function()
     assert.is_true(y(steps.laLabel) < lastY - 20)
     lastY = y(steps)
     local about = fake.find(function(w)
-      return w.kind == "FontString" and w.parent == frame and w.text == ns.Settings.aboutLine()
+      return w.kind == "FontString" and w.parent == fake.content(frame) and w.text == ns.Settings.aboutLine()
     end)
     assert.is_true(y(about) < lastY - 17 - 12) -- below the last slider and its range labels
     assert.same({}, env.errors)
@@ -217,10 +217,10 @@ describe("size sliders on the Options page", function()
     assert.same({}, sliders(fake, frame))
     for _, label in ipairs(LABELS) do assert.is_nil(fake.text(label)) end
     local about = fake.find(function(w)
-      return w.kind == "FontString" and w.parent == frame and w.text == ns.Settings.aboutLine()
+      return w.kind == "FontString" and w.parent == fake.content(frame) and w.text == ns.Settings.aboutLine()
     end)
     local markerY = select(5, fake.find(function(w)
-      return w.kind == "Button" and w.parent == frame and w.normal ~= nil
+      return w.kind == "Button" and w.parent == fake.content(frame) and w.normal ~= nil
     end):GetPoint(1))
     assert.is_true(y(about) < markerY - 20)
     ns.Settings.set("fontScale", 1.1)

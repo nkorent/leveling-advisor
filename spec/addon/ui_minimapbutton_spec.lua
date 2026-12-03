@@ -251,7 +251,8 @@ describe("minimap button", function()
       local label = fake.text("Show minimap button")
       assert.is_truthy(label)
       local cb = label.parent
-      cb.parent.scripts.OnShow(cb.parent)
+      local panel = cb.parent.parent.parent -- the scroll child, the scroll area, the panel
+      panel.scripts.OnShow(panel)
       fake.click(cb)
       assert.is_false(btn:IsShown())
       fake.click(cb)

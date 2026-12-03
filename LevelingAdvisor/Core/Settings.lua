@@ -313,9 +313,33 @@ end
 
 local ABOUT_INSET = 16 -- the about line's gap to the panel's left and right edges
 
+local SCROLL_BAR_W = 28 -- room kept at the panel's right for the scroll bar
+local WHEEL_STEP = 40
+local BOTTOM_PAD = 16
+
+-- The scroll area that fills the panel; returns it and its child, which holds every
+-- control and is as wide as the area. Fail-soft: without one the controls sit on the panel.
+local function addScroll(panel)
+  local scroll = CreateFrame("ScrollFrame", nil, panel, "UIPanelScrollFrameTemplate")
+  scroll:SetPoint("TOPLEFT", panel, "TOPLEFT", 0, 0)
+  scroll:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", -SCROLL_BAR_W, 0)
+  local child = CreateFrame("Frame", nil, scroll)
+  child:SetSize(1, 1)
+  scroll:SetScrollChild(child)
+  scroll:EnableMouseWheel(true)
+  scroll:SetScript("OnMouseWheel", function(self, delta)
+    local range = self:GetVerticalScrollRange() or 0
+    local y = (self:GetVerticalScroll() or 0) - delta * WHEEL_STEP
+    self:SetVerticalScroll(math.max(0, math.min(range, y)))
+  end)
+  return scroll, child
+end
+
 local function buildPanel()
-  local frame = CreateFrame("Frame", nil, nil)
-  frame.name = PANEL_NAME
+  local panel = CreateFrame("Frame", nil, nil)
+  panel.name = PANEL_NAME
+  local okScroll, scroll, frame = pcall(addScroll, panel)
+  if not okScroll then scroll, frame = nil, panel end
   local boxes = {}
   for i, opt in ipairs(OPTIONS) do boxes[i] = addCheckbox(frame, i, opt) end
   local top = -16 - #OPTIONS * 30 - 8
@@ -326,7 +350,7 @@ local function buildPanel()
   local sliders, sliderH = ns.Util.safe(addSliders, frame, top - 4)
   sliders, sliderH = sliders or {}, sliderH or 0
   if sliderH > 0 then top = top - 4 - sliderH end
-  -- Below the last control, as wide as the panel less 16 px on each side: the long
+  -- Below the last control, as wide as the child less 16 px on each side: the long
   -- line wraps at the panel's edge. Both top corners at the same y, so the line's height
   -- is its text's.
   local about = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -335,13 +359,30 @@ local function buildPanel()
   about:SetJustifyH("LEFT")
   about:SetWordWrap(true)
   about:SetText(Settings_.aboutLine())
-  frame:SetScript("OnShow", function()
+  -- The child follows the area's width and covers the controls down to the about line.
+  local function fit()
+    if not scroll then return end
+    local w = scroll:GetWidth()
+    if w and w > 1 then frame:SetWidth(w) end
+    frame:SetHeight(4 - top + (about:GetStringHeight() or 0) + BOTTOM_PAD)
+  end
+  if scroll then
+    scroll:SetScript("OnSizeChanged", fit)
+    -- the bar shows only when there is something to scroll
+    local function bar(self, _, yrange)
+      if self.ScrollBar then self.ScrollBar:SetShown((yrange or self:GetVerticalScrollRange() or 0) > 0) end
+    end
+    scroll:HookScript("OnScrollRangeChanged", bar)
+  end
+  fit()
+  panel:SetScript("OnShow", function()
     for i, opt in ipairs(OPTIONS) do boxes[i]:SetChecked(Settings_.get(opt.key)) end
     if markers then markers:refresh() end
     for _, s in pairs(sliders) do s:laRefresh() end
     about:SetText(Settings_.aboutLine())
+    fit()
   end)
-  return frame
+  return panel
 end
 
 -- Returns the registered category (or legacy frame), or nil when no API exists. The panel

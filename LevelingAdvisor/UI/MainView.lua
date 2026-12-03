@@ -15,6 +15,9 @@ local ZONE_CARDS = 3
 -- What a click does (Style.tooltip): a card, a heading of the quest list, its "+M more steps".
 local ZONE_TIP = L["Opens this zone's page with your route and its quests."]
 local DUNGEON_TIP = L["Opens this dungeon's page."]
+-- Under a card's click hint when it has an estimate line (1.1.0): what the line assumes.
+local ZONE_ESTIMATE_TIP = L["The time is your route here at your running speed, about 30 s for each quest action, and the trip to the zone. Real times vary."]
+local DUNGEON_ESTIMATE_TIP = L["The time is a typical run with a group of 5, not a full clear. The XP is your quests here plus your share of most of the creatures. Real times vary with the group and how fast you kill."]
 local HEADER_TIP = L["Shows or hides the quests under this heading."]
 local MORE_TIP = L["Opens the zone's page with the whole route."]
 
@@ -66,13 +69,15 @@ function MainView.card(parent, kind)
   card.levelsText:SetPoint("LEFT", card.nameText, "RIGHT", 8, 0)
   card.statsText = Style.text(over, "GameFontHighlightSmall")
   card.statsText:SetPoint("TOPLEFT", over, "TOPLEFT", 10, -34)
+  card.estimateText = Style.text(over, "GameFontHighlightSmall")
+  card.estimateText:SetPoint("TOPLEFT", card.statsText, "BOTTOMLEFT", 0, -2)
   card.reasonText = Style.text(over, "GameFontHighlightSmall", Style.REASON)
   card.reasonText:SetPoint("BOTTOMLEFT", over, "BOTTOMLEFT", 10, 9)
   card.reasonText:SetWidth(W - 20)
   card.reasonText:SetWordWrap(false)
   card.nameText:SetWordWrap(false)
   -- text over bright art stays legible with a shadow
-  for _, fs in ipairs({ card.nameText, card.levelsText, card.statsText, card.reasonText }) do
+  for _, fs in ipairs({ card.nameText, card.levelsText, card.statsText, card.estimateText, card.reasonText }) do
     method(fs, "SetShadowColor", 0, 0, 0, 1)
     method(fs, "SetShadowOffset", 1, -1)
   end
@@ -86,6 +91,9 @@ function MainView.card(parent, kind)
     local room = W - 20 - 8 - (self.levelsText:GetStringWidth() or 0)
     self.nameText:SetWidth(math.max(40, math.min(self.nameText:GetStringWidth() or 0, room)))
     self.statsText:SetText(m.stats or "")
+    self.estimateText:SetText(m.estimate or "")
+    local more = m.estimate and (kind == "dungeon" and DUNGEON_ESTIMATE_TIP or ZONE_ESTIMATE_TIP) or nil
+    Style.tooltip(btn, nil, kind == "dungeon" and DUNGEON_TIP or ZONE_TIP, nil, more)
     self.reasonText:SetText(m.reason or "")
     self.here = m.isHere and true or false
     setBorder(self, self.here and BORDER_HERE or BORDER)

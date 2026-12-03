@@ -6,7 +6,7 @@
   python -m pipeline import-recorder <file-or-> [--out DIR]
   python -m pipeline build [--provisional] [--without SOURCE ...] [--recorder DIR] [--oog DIR] [--questiedb DIR]
                            [--questie-blacklist FILE] [--curated DIR] [--census FILE] [--levels FILE]
-                           [--out DIR] [--report FILE]
+                           [--places FILE] [--out DIR] [--report FILE]
   python -m pipeline poi [--openmap PATH] [--census FILE] [--curated DIR] [--problems FILE]
   python -m pipeline walk [--fetch] [--spf DIR] [--maps MAP ...] [--workers N] [--data DIR] [--census FILE]
                           [--out DIR] [--report FILE]
@@ -211,6 +211,8 @@ def main(argv=None) -> int:
     b.add_argument("--census", default="data/census/maps.json")
     b.add_argument("--levels", default="data/vendor/openmap/Levels.lua",
                    help="OpenMap Levels.lua (zone level ranges; zones.toml levels win, quest percentiles fill the rest)")
+    b.add_argument("--places", default="data/vendor/openmap/Places.lua",
+                   help="OpenMap Places.lua (the dungeons' encounter names: their bosses count once)")
     b.add_argument("--out", default="LevelingAdvisor/Data")
     b.add_argument("--report", default="data/build/report.json")
     b.set_defaults(func=cmd_build)

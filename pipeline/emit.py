@@ -282,6 +282,8 @@ def encode_dungeon(d: dict) -> dict:
         "faction": _zone_faction(d.get("faction")),
         "live": bool(d.get("live")),
         "quests": list(d.get("quests") or []),
+        "run": d.get("run"),                                  # seconds of a typical group run (Contract D)
+        "mobs": [list(m) for m in d["mobs"]] if d.get("mobs") else None,   # {{level, count, elite}, ...}
     }
 
 

@@ -25,7 +25,8 @@ local FILES = {
   "Engine/Geo.lua", "Engine/Eligibility.lua", "Engine/Unlock.lua", "Engine/Hubs.lua",
   "Engine/Travel.lua", "Engine/Journey.lua", "Engine/JourneyOrder.lua", "Engine/Candidates.lua",
   "Engine/ZoneScore.lua", "Engine/Sections.lua", "Engine/Dungeons.lua", "Engine/Route.lua",
-  "Engine/RouteImprove.lua", "Engine/WalkGraph.lua", "Engine/WalkRoute.lua", "Engine/Engine.lua",
+  "Engine/RouteImprove.lua", "Engine/WalkGraph.lua", "Engine/WalkRoute.lua", "Engine/Estimate.lua",
+  "Engine/Along.lua", "Engine/Engine.lua",
 }
 
 local function exists(path)

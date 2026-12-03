@@ -1,5 +1,38 @@
 # Changelog
 
+## 1.1.0 — 3 December 2026 · Release
+*How long a zone takes and the level you reach there, on its card; your quest item beside the step; things to pick up on the way.*
+
+### New
+- **Estimates on the zone cards.** Each recommended zone's card has a new line under its XP: about how long the zone takes and the level you reach when you finish it. A level 21 Horde warrior at the Crossroads sees, for example, "~2 h 11 min · level 22 (75%) at the end" on The Barrens, "~40 min · level 21 (43%) at the end" on Stonetalon Mountains and "~29 min · level 21 (14%) at the end" on Ashenvale.
+  - The time is the zone's route at your running speed (mounted once you ride), about 30 seconds for each quest step, plus the trip there when you are elsewhere, by the same roads, boats, flights and Hearthstone the guide would take.
+  - The zone your guide is in counts the steps left on your current route. The other zones show a first figure at once and a closer one a moment later, once their fastest order is worked out.
+  - The level counts each turn-in at the level you will have by then.
+  - Hover the card: its tooltip says what the line assumes.
+- **Estimates on the dungeon card.** The recommended dungeon's card gets the same line, for example "~1 h 0 min · level 21 (86%) at the end" for Wailing Caverns: a typical run, the XP of your quests there, and your share of the creatures' XP.
+- **The quest item button.** When the quest of your current step has an item to use (the one Blizzard's quest tracker shows beside it), a button with that item appears left of the step in the Leveling Advisor section. Click it to use the item. It shows the item's count and cooldown, and its tooltip is the item's. A button already shown keeps working in combat; a new one waits for the end of the fight.
+- **"Collect … along the way."** Under the current step, up to two lines name things other quests in your log need that lie by your way there, for example "Collect Fungal Spores along the way 0/4" on the way from the Crossroads to the zhevras. They follow the dots on the map when there are dots, else the straight line to the step.
+  - Only things you pick up from the ground count, never drops from creatures, and never your current step's own objectives.
+  - The count is live, a line goes once you have them all, and the next one takes its place. Lines you have walked past go.
+  - Click a line to see its spot on the map.
+- **A click opens the quest log too.** Clicking a quest in the Leveling Advisor section opens it in the Map & Quest Log as well as on the map, so you don't have to look for it in the log. The tooltip says "Click: show on the map and the quest log." where that is so. A quest you have not picked up yet opens the map only, and in combat the quest log stays closed.
+
+### Fixed
+- **Two quests that need the same item.** Before: with 7 Water Pouches both quests needing 5 showed complete, so the guide sent you to hand in both. Now: the addon shares your real bag count between them in turn-in order; the second shows 2/5, and the guide hands in the first before sending you to collect 3 more for the second; the objective line reads e.g. "Water Pouch 7/10 (2 quests)". A quest that still needs items also keeps its quest item button.
+- **The settings fit their window.** Before: with many settings the list ran past the window and could not scroll. Now: the settings scroll inside the window.
+
+### Good to know
+- **Updating:** Restart the game after updating from 1.0.0; a /reload is not enough (new files: Engine/Estimate.lua, Engine/Along.lua, UI/QuestItem.lua). Until you restart there are no estimate lines, no item button and no "along the way" lines; everything else works.
+- **Estimates are estimates.** They assume you go straight from step to step and spend about 30 seconds at each. How fast you kill, a busy zone, deaths and the way the ground lies all change real times. Use them to compare one card with another.
+- **Dungeon numbers** assume a group of 5 and not a full clear. In a group of 5 each player gets about 28% of a creature's XP (the game's group bonus), and a typical run kills about 90% of the creatures. The run times are typical leveling groups' runs, not speed runs. The creature lists come from QuestieDB, but how many of each a dungeon holds is our estimate. Dungeons new in WoW: Forever have no creature data yet: their line counts your quests only, and their run time is a rough estimate from their number of bosses.
+
+### Under the hood
+- The owner's requests (3 December 2026): the time and the level at the end on the zone and dungeon cards ("koji lvl ce lik bit kad zavrsi zonu? to da se vidi na slicicama zone? ili dungeona"), with dungeon creature XP cut by 10% because groups never clear everything; the quest item left of the active step; "collect XYZ along the way"; and a section click that also opens the quest in the quest log.
+- New Engine/Estimate.lua replays a route in the route optimizer's own cost model, with the classic XP-to-level table (now in Engine/Tuning.lua) and the classic kill XP formula. A card's first figure is its greedy route; the optimizer then runs in slices of at most 8 ms, one per frame, and the line changes once, usually under half a second later. Measured on interpreted Lua (`luajit -joff` and Lua 5.5), a card takes at most about 3 ms (Riverglades' 81 steps) before its optimizer slices, and the dungeon line well under 0.1 ms.
+- The data pipeline gives every dungeon a typical run time and the 25 classic ones their creature lists (levels and elites from QuestieDB Forever, counts curated).
+- New Engine/Along.lua finds the things to pick up along the way without making a table per call (about 0.3 ms with 25 quests in the log). New UI/QuestItem.lua is our own secure item button on UIParent; nothing touches Blizzard's quest tracker or its item buttons.
+- New specs cover the estimates (the guide's plan, the optimizer's order, the trip, combat, a newer recommendation, a /reload-only update), the quest item button in and out of combat, the along lines and the quest-log click.
+
 ## 1.0.0 — 3 December 2026 · Release
 *Leveling Advisor leaves beta: the guide now keeps your route while you move about a zone, and plans a fresh one from where you stand when you ask.*
 

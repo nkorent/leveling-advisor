@@ -88,18 +88,15 @@ local function placeModel(db, q, qname, entries, kind, names)
   return { title = title, lines = lines, words = words }
 end
 
--- `live` is the quest's live objective list, or nil when it has none (not in the log).
--- Live entries are matched by the data or client name, else by position among the
--- quest's objectives `objs` (QuestInfo.liveProgress). The line names its quest and objective
--- (questID, objectiveIndex): a click on it in the section shows that objective's place.
-local function objectiveLine(q, o, live, names, objs)
-  local QI = ns.UI.QuestInfo
-  if not nonEmpty(o.name) then return nil end
-  local name = nonEmpty(QI.objectiveName(o, names)) or o.name
-  local progress, entry = QI.liveProgress(live, o.name, nil, o, objs)
-  if progress and progress.done then return nil end
-  -- the live count; the data's only without a live list (one the line is not
-  -- found in shows no count); never a count of nothing
+-- Objective o's count: `live` is the quest's live objective list, or nil when it has none (not in
+-- the log). Live entries are matched by the data or client name, else by position among the
+-- quest's objectives `objs` (QuestInfo.liveProgress). Returns true when the live list has it done;
+-- else false, "have/need" (the live count; the data's only without a live list, one the objective
+-- is not found in shows no count; never a count of nothing; nil for kind 4, whose text counts
+-- itself) and the live entry.
+local function liveCount(o, live, objs)
+  local progress, entry = ns.UI.QuestInfo.liveProgress(live, o.name, nil, o, objs)
+  if progress and progress.done then return true end
   local need
   if progress then
     need = progress.need
@@ -107,7 +104,35 @@ local function objectiveLine(q, o, live, names, objs)
     need = tonumber(o.count)
   end
   if need and need <= 0 then need = nil end
-  local line = { done = false, questID = q.id, objectiveIndex = o.index }
+  local count = need and o.kind ~= 4 and ((progress and progress.have or 0) .. "/" .. need) or nil
+  return false, count, entry
+end
+
+-- An item the quests of the log share (1.1.0 Task 8: Adapter.sharedOf in the player state): whether
+-- the quest's share of it is all there, and its name with the bags' count against what all of them
+-- need ("Water Pouch 7/10 (2 quests)", QuestInfo.sharedName), in place of the client's count for
+-- this quest alone. nil for any other objective.
+local function sharedCount(state, questID, o, name)
+  local s = ns.Adapter.sharedOf(state, questID, o.index)
+  if not s then return nil end
+  return s.share >= s.own, ns.UI.QuestInfo.sharedName(name, s)
+end
+
+-- The line names its quest and objective (questID, objectiveIndex): a click on it in the section
+-- shows that objective's place.
+local function objectiveLine(q, o, live, names, objs, state)
+  local QI = ns.UI.QuestInfo
+  if not nonEmpty(o.name) then return nil end
+  local name = nonEmpty(QI.objectiveName(o, names)) or o.name
+  local done, count, entry
+  local served, sharedName = sharedCount(state, q.id, o, name)
+  if served ~= nil then
+    done, name = served, sharedName
+  else
+    done, count, entry = liveCount(o, live, objs)
+  end
+  if done then return nil end
+  local line = { done = false, questID = q.id, objectiveIndex = o.index, progress = count }
   if o.kind == 1 then
     line.text = QI.isTalkTo(o, q.objectiveText) and Locale.format("Talk to %s", name) or Locale.format("Kill %s", name)
   elseif o.kind == 3 then
@@ -120,15 +145,12 @@ local function objectiveLine(q, o, live, names, objs)
     -- (with its count), else the name
     line.text = type(entry) == "table" and nonEmpty(entry.text) or name
   end
-  if need and o.kind ~= 4 then
-    line.progress = (progress and progress.have or 0) .. "/" .. need
-  end
   local mark, id = QI.markName(nil, { kind = "objective", objective = o }, names)
   if mark then setMark(line, mark, id) end
   return line
 end
 
-local function objectivesModel(q, qname, task, liveFor, names)
+local function objectivesModel(q, qname, task, liveFor, names, state)
   local objs = type(q.objectives) == "table" and q.objectives or nil
   if not objs or #objs == 0 then return waypointModel(qname) end
   local live = type(liveFor) == "function" and liveFor(q.id) or nil
@@ -144,7 +166,7 @@ local function objectivesModel(q, qname, task, liveFor, names)
   end
   local lines = {}
   for _, o in ipairs(ordered) do
-    lines[#lines + 1] = objectiveLine(q, o, live, names, objs)
+    lines[#lines + 1] = objectiveLine(q, o, live, names, objs, state)
   end
   if #lines == 0 then return waypointModel(qname) end
   return { title = qname, lines = lines }
@@ -220,7 +242,9 @@ end
 -- every action is done (fallback: true for the single "Go to the waypoint" line of a quest with
 -- no usable data). markID is the marked NPC's ID, set with mark (nil for a drop source of data
 -- without fromIds), with or without `names`. questID and objectiveIndex: an objective's line
--- names its quest and the objective's index (data field 26), else both are nil.
+-- names its quest and the objective's index (data field 26), else both are nil. `state` (the player
+-- state) decides which actions are done, and counts an item the log's quests share (sharedCount:
+-- "Collect Water Pouch 7/10 (2 quests)", no `progress`).
 function TaskBox.model(task, db, state, liveFor, names)
   names = type(names) == "function" and names or dataName
   if type(task) == "table" and type(task.travel) == "table" then return travelModel(task.travel, db, names) end
@@ -237,7 +261,7 @@ function TaskBox.model(task, db, state, liveFor, names)
   local q = method(db, "quest", first[1])
   if type(q) ~= "table" then return waypointModel(L["Quest"]) end
   local qname = nonEmpty(q.name) and (nonEmpty(names("quest", q.id, q.name)) or q.name) or L["Quest"]
-  if kind == "objective" then return objectivesModel(q, qname, task, liveFor, names) end
+  if kind == "objective" then return objectivesModel(q, qname, task, liveFor, names, state) end
 
   -- All open pickups (turn-ins) of the step: one box, one line per place.
   local field = kind == "pickup" and "giver" or "turnIn"
@@ -252,4 +276,42 @@ function TaskBox.model(task, db, state, liveFor, names)
     end
   end
   return placeModel(db, q, qname, entries, kind, names)
+end
+
+-- "Collect Glowcap along the way" (1.1.0): adds to model.lines, under the step's own, at most
+-- Tuning.ALONG_LINES of the first n entries of `found` (Engine/Along.lua's list: objectives gathered
+-- from objects by the way ahead). The owner: a step done at the same time, so each is counted live
+-- as the step's objective lines are (liveCount, through `liveFor` and `names` as in TaskBox.model;
+-- an item the log's quests share by the player state `state`, as theirs: sharedCount), and one the
+-- live list has done is left out, as theirs are. An object to use (kind 2) is "Look
+-- for … along the way". The line's `place` is the point by the way, which a click in the section
+-- shows.
+function TaskBox.addAlong(model, found, n, db, liveFor, names, state)
+  names = type(names) == "function" and names or dataName
+  local lines, shown = model.lines, 0
+  for i = 1, n do
+    if shown >= ns.Tuning.ALONG_LINES then return end
+    local f = found[i]
+    local o, q = f.objective, method(db, "quest", f.questID)
+    local name = nonEmpty(ns.UI.QuestInfo.objectiveName(o, names)) or nonEmpty(o.name)
+    local done, count, served, sharedName
+    if name then served, sharedName = sharedCount(state, f.questID, o, name) end
+    if served ~= nil then
+      done, name = served, sharedName
+    else
+      done, count = liveCount(o, type(liveFor) == "function" and liveFor(f.questID) or nil,
+        type(q) == "table" and q.objectives or nil)
+    end
+    if not done and name then
+      local text
+      if o.kind == 2 then
+        text = Locale.format("Look for %s along the way", name)
+      else
+        text = Locale.format("Collect %s along the way", name)
+      end
+      lines[#lines + 1] = { text = text, progress = count, done = false, questID = f.questID,
+        objectiveIndex = f.objectiveIndex, place = f.point }
+      shown = shown + 1
+    end
+  end
 end

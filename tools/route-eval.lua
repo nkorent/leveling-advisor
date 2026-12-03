@@ -59,20 +59,6 @@ RouteEval.DEFAULTS = {
   levels = { 10, 58, 4 }, zones = "a", startXp = 0,
 }
 
--- The XP to go from a level to the next: XP_TO_LEVEL[L] takes level L to L + 1, and 60, one
--- past the table, is the cap. The Classic (patch 1.x) 1-60 table, from warcraft.wiki.gg
--- "Experience to level" (its Vanilla / Classic table), read 2026-11-30. WoW Forever's own table
--- is not checked in game (UnitXPMax at each level would). The data has no such table. Only this
--- tool's simulation uses it; the addon does not.
-RouteEval.XP_TO_LEVEL = {
-  400, 900, 1400, 2100, 2800, 3600, 4500, 5400, 6500, 7600,                           -- 1-10
-  8800, 10100, 11400, 12900, 14400, 16000, 17700, 19400, 21300, 23200,                -- 11-20
-  25200, 27300, 29400, 31700, 34000, 36400, 38900, 41400, 44300, 47400,               -- 21-30
-  50800, 54500, 58600, 62800, 67100, 71600, 76100, 80800, 85700, 90700,               -- 31-40
-  95800, 101000, 106300, 111800, 117500, 123200, 129100, 135100, 141200, 147500,      -- 41-50
-  153900, 160400, 167100, 173900, 180800, 187900, 195000, 202300, 209800,             -- 51-59
-}
-
 -- The grid's characters: where each starts (its capital) and who it is.
 RouteEval.CHARACTERS = {
   { faction = "Alliance", raceMask = 1, classFile = "WARRIOR", classMask = 1, home = { 1453, 50, 50 } },
@@ -130,6 +116,8 @@ end
 
 local ns = RouteEval.load(ROOT, false)
 RouteEval.ns = ns
+-- the XP-to-level table is the engine's (Tuning.XP_TO_LEVEL)
+RouteEval.XP_TO_LEVEL = ns.Tuning.XP_TO_LEVEL
 -- the engine's cost model: its run speed and its seconds per action
 RouteEval.DEFAULTS.speed = ns.Tuning.JOURNEY.WALK_YDS
 RouteEval.DEFAULTS.actionS = ns.Tuning.ROUTE_ACTION_S

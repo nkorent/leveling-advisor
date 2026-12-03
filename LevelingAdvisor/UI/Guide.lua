@@ -592,10 +592,18 @@ local function liveDone(t)
   return ns.Advisor.liveActionDone(t.questID, t.kind, t.objectiveIndex)
 end
 
+-- The items the quests of the last result's log share (1.1.0 Task 8: Adapter.sharedItems), or nil.
+local function sharedItems()
+  local A = ns.Advisor
+  return ns.Adapter.sharedItems(A.last and A.last.state)
+end
+
 -- A light snapshot of the quest log: each quest's ID, whether it is complete and its
 -- objective counts, as one string in quest ID order (the log listing its quests in another
 -- order is no progress); nil without C_QuestLog. Without GetQuestObjectives it still sees
--- quests come, go and complete. Its two work tables are kept from one read to the next.
+-- quests come, go and complete. The bags' count of each item the log's quests share follows:
+-- one more of it is progress though the quests' own counts stay full (each counts the bags for
+-- itself). Its two work tables are kept from one read to the next.
 local ids, parts = {}, {}
 
 local function logSnapshot()
@@ -626,6 +634,10 @@ local function logSnapshot()
   end
   table.sort(ids)
   for i, id in ipairs(ids) do ids[i] = parts[id] end
+  local shared = sharedItems()
+  for i = 1, shared and #shared or 0 do
+    ids[#ids + 1] = shared[i] .. "x" .. tostring(ns.Adapter.itemCount(shared[i]))
+  end
   return table.concat(ids, ";")
 end
 
@@ -793,6 +805,11 @@ for event, seconds in pairs(Guide.AUTO_TRACK_S) do
   ns.Events.on(event, function() autoTracking(seconds) end)
 end
 ns.Events.on("QUEST_LOG_UPDATE", onQuestLog)
+-- a bag update reads the log too while the log's quests share an item: its count moves the
+-- shares though the quests' own counts may stay as they were
+ns.Events.on("BAG_UPDATE_DELAYED", function()
+  if sharedItems() then onQuestLog() end
+end)
 for _, event in ipairs({ "QUEST_ACCEPTED", "QUEST_TURNED_IN", "QUEST_REMOVED", "ZONE_CHANGED_NEW_AREA" }) do
   ns.Events.on(event, onProgress)
 end

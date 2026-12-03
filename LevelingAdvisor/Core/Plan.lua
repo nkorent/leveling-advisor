@@ -20,7 +20,7 @@ local EMPTY = {}
 local planKey, scan, targetOf, logMove = Rules.planKey, Rules.scan, Rules.targetOf, Rules.logMove
 local inZone, dungeonOf, sameQuests, pricing = Rules.inZone, Rules.dungeonOf, Rules.sameQuests, Rules.pricing
 local xpOf, without, agrees, untouched = Rules.xpOf, Rules.without, Rules.agrees, Rules.untouched
-local lostActions = Rules.lostActions
+local lostActions, waitsLate = Rules.lostActions, Rules.waitsLate
 local setLegs, followLegs, offPath = Legs.set, Legs.follow, Legs.offPath
 
 local plans = {}
@@ -87,6 +87,8 @@ end
 -- (`stale`, on its next read; checkPlan, once per advisor result) only when
 --   * a planned quest is ruled out, or nothing is left to do (the route may hold more now);
 --   * a quest the plan has leaves the log without being turned in (abandoned);
+--   * the bags come to hold a short quest's own need of a shared item, and the plan collects it
+--     before the turn-in that quest now waits for (PlanRules waitsLate, 1.1.0 Task 8);
 --   * the player is in another zone on Tuning.ROUTE_OFF_RESULTS results in a row (made again once
 --     they are back: there is no start for it while away; a cave's or a building's map under the
 --     zone is the zone, Adapter.spot). Where they walk inside the zone never makes it again (1.0.0,
@@ -190,6 +192,9 @@ local function checkPlan(plan, last)
   plan.missing = missing
   -- the step the player was on (before the abandon), on an action that can still be done
   if move == "abandoned" then return replan(plan, before, state) end
+  -- the bags came to hold a short quest's own need of a shared item: its collect step waits for
+  -- the turn-in the plan makes later (waitsLate)
+  if waitsLate(plan, state) then return replan(plan, state) end
   local dungeon = dungeonOf(last)
   if move or state.level ~= plan.level or dungeon ~= plan.dungeon then
     plan.level, plan.dungeon, plan.compare = state.level, dungeon, true
@@ -394,3 +399,39 @@ end
 
 function Plan.planOf(mapID) return plans[mapID] end
 Plan.replan, Plan.tellLater = replan, tellLater
+
+-- Who an item the log's quests share goes to first (1.1.0 Task 8, Adapter.shareItems): the plan the
+-- route goes on in (Plan.route.zone), then the one of the zone it finishes, as they are (none is
+-- made): { [questID] = { at = the place of its turn-in among their actions (nil: none), collects =
+-- { [objective index] = true } of its objective actions ([0]: one without an index) } }, or nil
+-- without a plan. A quest the plan hands in without collecting goes first: it was served when the
+-- plan was made, so the plan and the next snapshot agree.
+function Plan.shareOrder()
+  local out, n = nil, 0
+  local function add(plan)
+    for _, step in ipairs(plan and plan.steps or EMPTY) do
+      for _, a in ipairs(step.actions or EMPTY) do
+        n = n + 1
+        local kind = a[2]
+        if kind == "turnin" or kind == "objective" then
+          out = out or {}
+          local o = out[a[1]]
+          if not o then
+            o = {}
+            out[a[1]] = o
+          end
+          if kind == "turnin" then
+            o.at = o.at or n
+          else
+            o.collects = o.collects or {}
+            o.collects[a[3] or 0] = true
+          end
+        end
+      end
+    end
+  end
+  add(route.zone ~= nil and plans[route.zone] or nil)
+  if route.finish ~= route.zone then add(route.finish ~= nil and plans[route.finish] or nil) end
+  return out
+end
+ns.Adapter.useShareOrder(Plan.shareOrder)

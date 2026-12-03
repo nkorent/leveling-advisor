@@ -52,6 +52,9 @@ local function candidatesFor(db, state, rec)
   return ns.Candidates.build(db, state)
 end
 
+-- The candidates the estimates route on (Estimate.zone): candidatesFor, public.
+Engine.candidates = candidatesFor
+
 -- clock: optional function returning milliseconds; keep: optional current target to keep as
 -- the first stop ({ questID, kind, objectiveIndex }, Route.forZone's opts.keep); sliced: return
 -- the greedy route and the job that optimizes it in slices (RouteImprove.job), not the optimized

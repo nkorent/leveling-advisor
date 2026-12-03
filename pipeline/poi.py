@@ -137,15 +137,17 @@ def load_openmap_places(path: Path) -> dict:
 
     {"instances": [{continent, x, y, map, members: [{id, name, raid, min_level, max_level}]}],
      "unplaced": [{id, name, raid, min_level, max_level}],
-     "transports": [{kind, route, continent, x, y, to_continent, to_x, to_y[, faction]}]}
+     "transports": [{kind, route, continent, x, y, to_continent, to_x, to_y[, faction]}],
+     "bosses": {instance mapID: [encounter name, ...]}}
     An instance is either in world yards (continent, x, y; map None) or a spot on the zone map
     ``map`` (continent None, x and y 0..1). A transport's optional ``faction`` (Alliance or Horde)
-    marks one faction's only transport.
+    marks one faction's only transport. bosses are the game's encounter names in the game's order
+    (one list per instance, shared by its wings); the build uses them to count a dungeon's bosses once.
     """
     places = _run(_OPENMAP_LUA, path)
     if lupa.lua_type(places) != "table":
         raise ValueError(f"{path} does not set ns.MapPlaces")
-    out = {"instances": [], "unplaced": [], "transports": []}
+    out = {"instances": [], "unplaced": [], "transports": [], "bosses": {}}
     for i, g in enumerate(_array(places["instances"], f"{path}: instances", optional=True), 1):
         what = f"{path}: instances[{i}]"
         if lupa.lua_type(g) != "table":
@@ -173,6 +175,18 @@ def load_openmap_places(path: Path) -> dict:
         if faction is not None:
             row["faction"] = faction
         out["transports"].append(row)
+    bosses = places["bosses"]
+    if bosses is not None and lupa.lua_type(bosses) != "table":
+        raise ValueError(f"{path}: bosses is not a table")
+    for k in (bosses.keys() if bosses is not None else ()):
+        what = f"{path}: bosses[{k}]"
+        try:
+            names = [_py(n) for n in _array(bosses[k], what)]
+        except ValueError as e:
+            raise ValueError(f"{what}: {e}") from None
+        if type(_whole(k)) is not int or not all(isinstance(n, str) for n in names):
+            raise ValueError(f"{what} is not {{name, ...}} under an instance mapID")
+        out["bosses"][_whole(k)] = names
     return out
 
 

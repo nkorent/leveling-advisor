@@ -21,9 +21,11 @@ describe("main page, left side", function()
       { name = "Elarin", race = "Night Elf", className = "Druid", rested = 0 })
     assert.equal("Elarin · Night Elf Druid · Darkshore", m.char.left)
     assert.equal("Level 18 · 62%", m.char.right)
+    -- 1.1.0: the estimate line (Engine/Estimate.lua on the fixture's Darkshore route)
     assert.same({ mapID = 1439, name = "Darkshore", levels = "10–20",
       stats = "6 quests for you · ~7,030 XP · 1 chain",
-      reason = "You are here — finish before you leave", isHere = true }, m.zones[1])
+      reason = "You are here — finish before you leave", isHere = true,
+      estimate = "~17 min · level 19 (25%) at the end" }, m.zones[1])
     assert.equal("1 quest for you · ~900 XP", m.zones[3].stats)
     assert.equal("Catch up — 1 quest you skipped at your level", m.zones[3].reason)
     -- 0.6.1 owner's rule: the dungeon whose range holds level 18 (WC 15–24), one quest to do

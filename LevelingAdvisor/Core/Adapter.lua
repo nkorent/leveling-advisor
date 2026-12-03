@@ -138,6 +138,211 @@ local function logOf(api, questDB)
   return log
 end
 
+---------------------------------------------------------------------------
+-- Items quests share (1.1.0 Task 8, the owner's report of 2026-12-03: two quests needing 5 Water
+-- Pouches each both showed complete with 7 in the bags, and the guide sent the player to hand in
+-- both). The client counts the bags for each quest on its own: the first turn-in leaves 2. One pass
+-- over the snapshot's log hands the bags' count out to the quests that share an item, and the route,
+-- the Turn-in route and every view read the log it leaves.
+---------------------------------------------------------------------------
+local EMPTY = {}
+
+-- The bags' count of an item (C_Item.GetItemCount, else GetItemCount), or nil: no API, an error, a
+-- secret value.
+function Adapter.itemCount(itemID)
+  local fn = type(C_Item) == "table" and C_Item.GetItemCount or GetItemCount
+  return ns.Util.readableNumber(call(fn, itemID))
+end
+
+-- fn() -> the plan's order (Plan.shareOrder), or nil: who a shared item goes to first. Core/Plan.lua
+-- gives it, so the snapshot reads no plan itself.
+local shareOrder
+
+function Adapter.useShareOrder(fn)
+  shareOrder = fn
+end
+
+-- Quest q's objective of item itemID in the data (kind 3), or nil.
+local function itemObjective(q, itemID)
+  local list = type(q.objectives) == "table" and q.objectives or EMPTY
+  for i = 1, #list do
+    local o = list[i]
+    if type(o) == "table" and o.kind == 3 and o.id == itemID then return o end
+  end
+  return nil
+end
+
+-- The quests of the log that need each item (the data's required items, field 15): { [itemID] = {
+-- { questID, index, need }, ... } }, or nil when none needs one. index: the item's objective (nil
+-- when the data has none); need: the data's count, else the client's (the entry's per-objective
+-- progress), nil when neither says.
+local function itemUsers(log, questDB)
+  local users
+  for id, entry in pairs(log) do
+    local q = type(entry) == "table" and ns.Util.method(questDB, "quest", id) or nil
+    local items = type(q) == "table" and type(q.items) == "table" and q.items.required or nil
+    for _, req in ipairs(type(items) == "table" and items or EMPTY) do
+      local itemID = type(req) == "table" and req[1] or nil
+      if itemID ~= nil then
+        local o = itemObjective(q, itemID)
+        local live = o and type(entry.objectives) == "table" and entry.objectives[o.index] or nil
+        local need = tonumber(req[2]) or (o and tonumber(o.count)) or (type(live) == "table" and tonumber(live.need))
+        users = users or {}
+        local list = users[itemID]
+        if not list then
+          list = {}
+          users[itemID] = list
+        end
+        if list[#list] == nil or list[#list].questID ~= id then
+          list[#list + 1] = { questID = id, index = o and o.index or nil, need = need and need > 0 and need or nil }
+        end
+      end
+    end
+  end
+  return users
+end
+
+-- Who an item goes to first: the quests the plan hands in without collecting more of it, then those
+-- it collects it for, each in the order it hands them in (order: Plan.shareOrder); the quests it does
+-- not hold after them. -> group, place.
+local function rank(u, order)
+  local o = type(order) == "table" and order[u.questID] or nil
+  if type(o) ~= "table" then return 3, 0 end
+  local c = type(o.collects) == "table" and o.collects or EMPTY
+  local collects = c[0] or (u.index ~= nil and c[u.index])
+  return collects and 2 or 1, tonumber(o.at) or math.huge
+end
+
+local function first(a, b)
+  if a.group ~= b.group then return a.group < b.group end
+  if a.at ~= b.at then return a.at < b.at end
+  return a.questID < b.questID
+end
+
+-- Quest entry is short of a shared item (u, with `share` of it): not complete, that item's objective
+-- open with its share. One the client shows complete has every other objective done: those the
+-- client's list gave no progress for count as finished.
+local function short(entry, q, u, share)
+  if entry.complete then
+    entry.objectives = entry.objectives or {}
+    for _, o in ipairs(type(q) == "table" and type(q.objectives) == "table" and q.objectives or EMPTY) do
+      if type(o) == "table" and o.index ~= nil and entry.objectives[o.index] == nil then
+        entry.objectives[o.index] = { finished = true }
+      end
+    end
+    entry.complete = false
+  end
+  if u.index ~= nil then
+    entry.objectives = entry.objectives or {}
+    entry.objectives[u.index] = { have = share, need = u.need, finished = false }
+  end
+end
+
+-- The pass: for each item two or more quests of `log` need (each need known, the bags' count
+-- readable: count(itemID), else the item is left as the client has it), the count is handed out in
+-- turn (rank; by quest ID on a tie). A quest not fully served is short: not complete, its item
+-- objective open with its share. Each quest that shares an item gets `shared`, one entry per item:
+-- { itemID, index (its objective), have (the bags' count), need (all the quests' need), quests (how
+-- many), own (its need), before (the need of the quests ahead of it), share, after }. after: on a
+-- short quest whose own need the bags hold (the server counts it complete, so a quest-only item no
+-- longer drops for it), the quests served ahead of it, whose turn-ins its item objective waits for
+-- (Route: an objective after those turn-ins); nil otherwise. A changed entry is a
+-- copy (the client's stay as they were). questDB: the quest DB; order: Plan.shareOrder's, or the
+-- function that gives it (called once, and only when an item is shared), or nil. Returns log.
+function Adapter.shareItems(log, questDB, count, order)
+  local users = type(log) == "table" and type(count) == "function" and itemUsers(log, questDB) or nil
+  local copied
+  for itemID, list in pairs(users or EMPTY) do
+    local known = #list >= 2
+    for i = 1, #list do known = known and list[i].need ~= nil end
+    local have = known and ns.Util.readableNumber(call(count, itemID)) or nil
+    if have then
+      if type(order) == "function" then order = call(order) end
+      copied = copied or {}
+      local total = 0
+      for _, u in ipairs(list) do
+        u.group, u.at = rank(u, order)
+        total = total + u.need
+      end
+      table.sort(list, first)
+      local ahead, served = 0, nil
+      for _, u in ipairs(list) do
+        local share = math.max(0, math.min(u.need, have - ahead))
+        local entry = copied[u.questID]
+        if not entry then
+          entry = copySet(log[u.questID])
+          entry.objectives = type(entry.objectives) == "table" and copySet(entry.objectives) or nil
+          entry.shared = {}
+          copied[u.questID], log[u.questID] = entry, entry
+        end
+        -- the quests after a short one are all short: `served` no longer grows once it is shared
+        local after = share < u.need and have >= u.need and served or nil
+        entry.shared[#entry.shared + 1] = { itemID = itemID, index = u.index, have = have, need = total,
+          quests = #list, own = u.need, before = ahead, share = share, after = after }
+        if share < u.need then
+          short(entry, ns.Util.method(questDB, "quest", u.questID), u, share)
+        else
+          served = served or {}
+          served[#served + 1] = u.questID
+        end
+        ahead = ahead + u.need
+      end
+    end
+  end
+  return log
+end
+
+-- The shared items of quest questID in `state`'s log (Adapter.shareItems), or nil.
+local function sharedList(state, questID)
+  local log = type(state) == "table" and state.log
+  local entry = type(log) == "table" and log[questID]
+  local list = type(entry) == "table" and entry.shared
+  return type(list) == "table" and list or nil
+end
+
+-- The shared item of objective `index` of quest questID in `state`'s log (an entry of its `shared`),
+-- or nil.
+function Adapter.sharedOf(state, questID, index)
+  if index == nil then return nil end
+  for _, s in ipairs(sharedList(state, questID) or EMPTY) do
+    if s.index == index then return s end
+  end
+  return nil
+end
+
+-- Whether the bags hold a quest's share of a shared item now (s: Adapter.sharedOf's): the count now
+-- (Adapter.itemCount; the snapshot's when it is unreadable) covers its need and the need of the
+-- quests ahead of it. The live log moves before the next snapshot.
+function Adapter.coveredNow(s)
+  return (Adapter.itemCount(s.itemID) or s.have) >= s.before + s.own
+end
+
+-- Whether quest questID of `state`'s log is short of an item it shares now (coveredNow).
+function Adapter.shortNow(state, questID)
+  for _, s in ipairs(sharedList(state, questID) or EMPTY) do
+    if not Adapter.coveredNow(s) then return true end
+  end
+  return false
+end
+
+-- The items the quests of `state`'s log share, each once, by item ID; nil when they share none.
+function Adapter.sharedItems(state)
+  local log = type(state) == "table" and state.log
+  local out, seen
+  for _, entry in pairs(type(log) == "table" and log or EMPTY) do
+    for _, s in ipairs(type(entry) == "table" and type(entry.shared) == "table" and entry.shared or EMPTY) do
+      seen = seen or {}
+      if not seen[s.itemID] then
+        seen[s.itemID] = true
+        out = out or {}
+        out[#out + 1] = s.itemID
+      end
+    end
+  end
+  if out then table.sort(out) end
+  return out
+end
+
 local MAX_PARENTS = 4 -- map levels walked up from a map the data does not know
 
 -- The player's position on mapID (0-100, to 0.1) -> x, y, or nil when it is not readable.
@@ -175,7 +380,8 @@ end
 -- Returns a NEW PlayerState table on every call (Engine.route reuses
 -- candidates only for the same state table plus fingerprint). saved: the account's saved
 -- variables (LevelingAdvisorDB), chardb the character's; questDB (optional): the quest DB, for
--- the per-objective progress of the log and for the map a sub-map counts as (Adapter.spot).
+-- the per-objective progress of the log, the items its quests share (Adapter.shareItems: the bags'
+-- count from api.itemCount) and for the map a sub-map counts as (Adapter.spot).
 function Adapter.snapshot(api, saved, chardb, questDB)
   local faction = api.faction()
   if faction ~= "Alliance" and faction ~= "Horde" then faction = nil end
@@ -204,7 +410,7 @@ function Adapter.snapshot(api, saved, chardb, questDB)
     y = y,
     greyAtOrBelow = api.greyAtOrBelow(),
     completed = completed,
-    log = logOf(api, questDB),
+    log = Adapter.shareItems(logOf(api, questDB), questDB, api.itemCount, shareOrder),
     ignored = copySet(chardb and chardb.ignored),
     recordedXP = saved and saved.recorder and saved.recorder.xp,
     settings = ns.Settings.forEngine(),
@@ -407,6 +613,8 @@ function Adapter.realApi()
 
   -- The client's objective list of a quest in the log, or nil (Adapter.liveObjectives).
   api.objectives = Adapter.liveObjectives
+  -- The bags' count of an item, or nil (Adapter.itemCount).
+  api.itemCount = Adapter.itemCount
 
   -- Quest level at or below which a quest is grey: the client's trivial range,
   -- corrected by IsQuestTrivial for the quests in the log (as checked in game).

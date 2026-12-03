@@ -1047,13 +1047,20 @@ describe("Journey.legs", function()
       assert.equals("turnin", stop.kind, "case " .. i)
       local rides = {}
       for k = 1, #plan.steps - 1 do rides[k] = plan.steps[k] end
-      assert.same(rides, ns.Journey.legs(db, s, s, stop, opts), "case " .. i)
+      local legs, seconds = ns.Journey.legs(db, s, s, stop, opts)
+      assert.same(rides, legs, "case " .. i)
+      -- the whole trip's seconds (1.1.0, the cards' estimates): the plan's to its one turn-in
+      assert.near(plan.seconds, seconds, 1e-6, "case " .. i)
     end
   end)
 
   it("is {} when walking is the way, across zones of one continent too", function()
-    assert.same({}, ns.Journey.legs(db, player("Alliance", 101, 50, 50), { 101, 50, 50 }, { 101, 60, 40 }))
-    assert.same({}, ns.Journey.legs(db, player("Alliance", 101, 50, 50), { 101, 50, 50 }, { 102, 52, 50 }))
+    assert.same({}, (ns.Journey.legs(db, player("Alliance", 101, 50, 50), { 101, 50, 50 }, { 101, 60, 40 })))
+    local legs, seconds = ns.Journey.legs(db, player("Alliance", 101, 50, 50), { 101, 50, 50 }, { 102, 52, 50 })
+    assert.same({}, legs)
+    -- the walk's seconds are the trip's
+    local walk = ns.Geo.distance(db, { mapID = 101, x = 50, y = 50 }, { mapID = 102, x = 52, y = 50 }) / T.WALK_YDS
+    assert.near(walk, seconds, 1e-6)
   end)
 
   it("uses the Hearthstone where the player stands when it saves enough, and lands at the bind spot", function()

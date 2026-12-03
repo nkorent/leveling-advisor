@@ -130,10 +130,10 @@ describe("Settings", function()
 
   it("aboutLine with and without data meta", function()
     local ns = setup()
-    assert.equals("Leveling Advisor 1.0.0 — GPL-3.0 — " .. SOURCES .. " Game data not built.",
+    assert.equals("Leveling Advisor 1.1.0 — GPL-3.0 — " .. SOURCES .. " Game data not built.",
       ns.Settings.aboutLine())
     ns.Data = { meta = { gameData = "1.60.1" } }
-    assert.equals("Leveling Advisor 1.0.0 — GPL-3.0 — " .. SOURCES .. " Game data 1.60.1.",
+    assert.equals("Leveling Advisor 1.1.0 — GPL-3.0 — " .. SOURCES .. " Game data 1.60.1.",
       ns.Settings.aboutLine())
   end)
 
@@ -323,8 +323,8 @@ describe("Settings marker row", function()
   end
 
   local function row(fake, frame)
-    local buttons = fake.findAll(function(w) return w.kind == "Button" and w.parent == frame end)
-    local highlight = fake.find(function(w) return w.kind == "Texture" and w.parent == frame and w.color ~= nil end)
+    local buttons = fake.findAll(function(w) return w.kind == "Button" and w.parent == fake.content(frame) end)
+    local highlight = fake.find(function(w) return w.kind == "Texture" and w.parent == fake.content(frame) and w.color ~= nil end)
     return buttons, highlight
   end
 
@@ -337,7 +337,7 @@ describe("Settings marker row", function()
     local Mark = ns.UI.Mark
     local label = fake.find(function(w) return w.text == "Marker for Shift+click" end)
     assert.is_truthy(label)
-    assert.equal(frame, label:GetParent())
+    assert.equal(fake.content(frame), label:GetParent())
     local buttons, highlight = row(fake, frame)
     assert.equal(8, #buttons)
     for i, b in ipairs(buttons) do
@@ -365,7 +365,7 @@ describe("Settings marker row", function()
     frame:GetScript("OnShow")(frame)
     assert.equal(buttons[3], on(highlight))
     local about = fake.find(function(w)
-      return w.kind == "FontString" and w.parent == frame and tostring(w.text):find("^Leveling Advisor ") ~= nil
+      return w.kind == "FontString" and w.parent == fake.content(frame) and tostring(w.text):find("^Leveling Advisor ") ~= nil
     end)
     local _, _, _, _, aboutY = about:GetPoint(1)
     local _, _, _, _, buttonY = buttons[1]:GetPoint(1)
@@ -384,7 +384,7 @@ describe("Settings marker row", function()
   it("the about line wraps: anchored to both top corners of the panel, 16 px in, left-justified", function()
     local ns, env, fake, frame = panel()
     local about = fake.find(function(w)
-      return w.kind == "FontString" and w.parent == frame and w.text == ns.Settings.aboutLine()
+      return w.kind == "FontString" and w.parent == fake.content(frame) and w.text == ns.Settings.aboutLine()
     end)
     assert.is_truthy(about)
     assert.is_true(about.wordWrap)
@@ -393,11 +393,80 @@ describe("Settings marker row", function()
     -- the top edge and both side edges, from the same y: its height is its text's (a RIGHT
     -- anchor would fix its vertical centre to the panel's too)
     local p1, rel1, relP1, x1, y1 = about:GetPoint(1)
-    assert.same({ "TOPLEFT", frame, "TOPLEFT", 16 }, { p1, rel1, relP1, x1 })
-    assert.same({ "TOPRIGHT", frame, "TOPRIGHT", -16, y1 }, { about:GetPoint(2) })
+    local content = fake.content(frame)
+    assert.same({ "TOPLEFT", content, "TOPLEFT", 16 }, { p1, rel1, relP1, x1 })
+    assert.same({ "TOPRIGHT", content, "TOPRIGHT", -16, y1 }, { about:GetPoint(2) })
     -- OnShow sets the text again (a data build may have changed it): still wrapped
     frame:GetScript("OnShow")(frame)
     assert.is_true(about.wordWrap)
     assert.same({}, env.errors)
+  end)
+end)
+
+-- 1.1.0 (owner): with many settings the list ran past the window and could not scroll.
+describe("Settings scroll area", function()
+  local ui = require("spec.helpers.ui")
+
+  local function panel()
+    local registered = {}
+    local ns, env, fake = ui.load({ state = "S18", globals = { Settings = {
+      RegisterCanvasLayoutCategory = function(frame) registered.frame = frame; return { GetID = function() return 1 end } end,
+      RegisterAddOnCategory = function() end,
+    } } })
+    return ns, env, fake, assert(registered.frame)
+  end
+
+  it("a scroll frame fills the panel, its child holds every control and covers the last one", function()
+    local ns, env, fake, frame = panel()
+    local scroll = fake.find(function(w) return w.kind == "ScrollFrame" and w.parent == frame end)
+    assert.is_truthy(scroll)
+    assert.equal("UIPanelScrollFrameTemplate", scroll.template)
+    assert.equal("TOPLEFT", scroll:GetPoint(1))
+    assert.equal(frame, select(2, scroll:GetPoint(1)))
+    assert.equal(frame, select(2, scroll:GetPoint(2)))
+    local content = scroll.scrollChild
+    assert.is_truthy(content)
+    local boxes = fake.findAll(function(w) return w.template == "UICheckButtonTemplate" end)
+    assert.is_true(#boxes > 0)
+    for _, b in ipairs(boxes) do assert.equal(content, b.parent) end
+    local about = fake.find(function(w) return w.kind == "FontString" and w.text == ns.Settings.aboutLine() end)
+    assert.equal(content, about.parent)
+    -- the child's height reaches below the about line's top
+    local aboutY = select(5, about:GetPoint(1))
+    assert.is_true(content:GetHeight() > -aboutY)
+    assert.same({}, env.errors)
+  end)
+
+  it("the child follows the scroll area's width", function()
+    local _, _, fake, frame = panel()
+    local scroll = fake.find(function(w) return w.kind == "ScrollFrame" and w.parent == frame end)
+    scroll:SetWidth(500)
+    scroll.scripts.OnSizeChanged(scroll, 500, 400)
+    assert.equal(500, scroll.scrollChild:GetWidth())
+  end)
+
+  it("the mouse wheel scrolls it, within its range", function()
+    local _, _, fake, frame = panel()
+    local scroll = fake.find(function(w) return w.kind == "ScrollFrame" and w.parent == frame end)
+    assert.is_true(scroll:IsMouseWheelEnabled())
+    scroll.scrollRange = 100
+    scroll.scripts.OnMouseWheel(scroll, -1)
+    assert.equal(40, scroll:GetVerticalScroll())
+    for _ = 1, 5 do scroll.scripts.OnMouseWheel(scroll, -1) end
+    assert.equal(100, scroll:GetVerticalScroll())
+    scroll.scripts.OnMouseWheel(scroll, 1)
+    scroll.scripts.OnMouseWheel(scroll, 5)
+    assert.equal(0, scroll:GetVerticalScroll())
+  end)
+
+  it("the scroll bar shows only when there is something to scroll", function()
+    local _, _, fake, frame = panel()
+    local scroll = fake.find(function(w) return w.kind == "ScrollFrame" and w.parent == frame end)
+    local hook = scroll.scripts.OnScrollRangeChanged
+    assert.is_truthy(hook)
+    hook(scroll, 0, 0)
+    assert.is_false(scroll.ScrollBar:IsShown())
+    hook(scroll, 0, 80)
+    assert.is_true(scroll.ScrollBar:IsShown())
   end)
 end)

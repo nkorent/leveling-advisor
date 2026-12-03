@@ -19,6 +19,9 @@ outof.games lacks. Its NPC spawns are first checked against the outof.games NPC 
 (``merge.spawn_check``); only trusted maps feed the giver fill and the NPC records emitted for kept-quest
 givers that have no outof.games page. ``--without questie`` removes all of it (data, blacklist, XP).
 
+In a census build each dungeon listed in data/curated/dungeon_runs.toml gets ``run`` and, from the
+QuestieDB creatures of its instance, ``mobs`` (``pipeline.dungeon_mobs``; Contract D of the 1.1.0 plan).
+
 Zone minLevel/maxLevel are the rounded 10th and 90th percentiles (linear interpolation) of the
 quest level (the estimate when no game level) over the kept quests whose giver is in the zone.
 
@@ -47,8 +50,9 @@ from pipeline.common import write_json_atomic
 from pipeline.census import read_census_json
 from pipeline.curated import (GENERATED_SOURCES, load_dungeons_with_problems, load_generated_links,
                               load_zones_with_problems)
+from pipeline.dungeon_mobs import RUNS_FILE, encounters_by_name, estimate_dungeons, load_runs
 from pipeline.emit import emit_dungeons, emit_meta, emit_npcs, emit_quests, emit_zones
-from pipeline.poi import OPENMAP_COMMIT, load_openmap_levels
+from pipeline.poi import OPENMAP_COMMIT, load_openmap_levels, load_openmap_places
 from pipeline.merge import QUESTIE_FRIENDLY, giver_factions, merge, spawn_check
 from pipeline.questiedb import load_questiedb
 from pipeline import recorder_import, walk
@@ -347,7 +351,8 @@ def build(oog_quests: dict[int, dict], oog_npcs: dict[int, dict], out_dir: Path,
           census: dict | None = None, zones: dict | None = None, dungeons: dict | None = None,
           without=frozenset(), recorder: dict | None = None, questie_tag: str | None = None,
           built: str | None = None, notes=(), curated_dir: Path | None = None, questiedb=None,
-          map_levels: dict | None = None) -> dict:
+          map_levels: dict | None = None, dungeon_runs: dict | None = None,
+          encounters: dict | None = None) -> dict:
     """Merge, emit the five Data files into out_dir, write report_path; return the report.
 
     oog_quests / oog_npcs: outof.games parse_quest / parse_npc dicts by id.
@@ -361,6 +366,10 @@ def build(oog_quests: dict[int, dict], oog_npcs: dict[int, dict], out_dir: Path,
     without); a census build ignores it. map_levels: {uiMapID: (min, max)} from OpenMap
     Levels.lua; levels are zones.toml's, then OpenMap's, then the quest percentiles
     (resolve_levels). The caller leaves it out under ``--without openmap``.
+    dungeon_runs: dungeon_mobs.load_runs output; a census build then gives each dungeon listed
+    there its `run` and, from the QuestieDB NPCs (none under ``--without questie``), its `mobs`
+    (report: dungeons.estimates). encounters: {name_key(instance name): encounter names}
+    (dungeon_mobs.encounters_by_name), the bosses that count once.
     """
     if not provisional:
         missing = [label for label, value in (("census", census), ("curated zones", zones),
@@ -468,6 +477,9 @@ def build(oog_quests: dict[int, dict], oog_npcs: dict[int, dict], out_dir: Path,
             if q["dungeon_key"] in keys:
                 q["dungeon_quest"] = True      # listed by the dungeon: flag bit 32
         dungeon_report["dungeon_multi_listed"] = {"count": len(multi), "examples": multi[:10]}
+        if dungeon_runs is not None:
+            out_dungeons, dungeon_report["estimates"] = estimate_dungeons(
+                dungeons, dungeon_runs, {} if "questie" in without else questie_npcs, encounters or {})
         coords = coord_check(census.get("here") or [], oog_npcs)
         gaps = adjacency_gaps(census, out_zones)
     dungeon_report["count"] = len(out_dungeons)
@@ -623,6 +635,17 @@ def load_curated(curated_dir: Path, census: dict, notes: list | None = None,
     return zones, dungeons
 
 
+def load_dungeon_runs(path: Path, dungeons: dict, notes: list) -> dict | None:
+    """dungeon_runs.toml (pipeline.dungeon_mobs.load_runs); None, with a note, when it does not exist."""
+    if not Path(path).is_file():
+        notes.append(f"dungeons: {path} not found; no dungeon gets a run or mobs")
+        return None
+    try:
+        return load_runs(Path(path), dungeons)
+    except ValueError as e:
+        raise BuildInputError(f"curated data rejected: {e}") from e
+
+
 def _census_inputs_missing(args) -> list[str]:
     problems = []
     if not Path(args.census).is_file():
@@ -677,15 +700,22 @@ def run(args, log=print) -> int:
             else:
                 recorder, recorder_notes = _load_recorder(Path(args.recorder))
                 notes.extend(recorder_notes)
-        census = zones = dungeons = None
+        census = zones = dungeons = runs = encounters = None
         if not args.provisional:
             census = read_census(Path(args.census))
             zones, dungeons = load_curated(Path(args.curated), census, notes, without)
+            runs = load_dungeon_runs(Path(args.curated) / RUNS_FILE, dungeons, notes)
+            if "openmap" not in without:
+                try:
+                    encounters = encounters_by_name(load_openmap_places(Path(args.places)))
+                except (OSError, ValueError) as e:
+                    notes.append(f"openmap: encounter names not read ({e}); a dungeon's bosses are its rare "
+                                 "and boss ranks only")
         report = build(oog_quests, oog_npcs, Path(args.out), Path(args.report),
                        provisional=args.provisional, census=census, zones=zones, dungeons=dungeons,
                        without=without, recorder=recorder, questie_tag=tag, notes=notes,
                        curated_dir=Path(args.curated) if args.provisional else None, questiedb=questiedb,
-                       map_levels=map_levels)
+                       map_levels=map_levels, dungeon_runs=runs, encounters=encounters)
     except BuildInputError as e:
         print(f"build: {e}", file=sys.stderr)
         return 2

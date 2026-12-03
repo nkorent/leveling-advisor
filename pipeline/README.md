@@ -32,6 +32,14 @@ is QuestieDB's Forever flavor (`--questiedb data/vendor/QuestieDB`) plus Questie
 (`--questie-blacklist`); see `data/QUESTIE_SOURCE.md`. `--without questie` or `--without recorder`
 rebuilds without that source; `--recorder DIR` adds recorder exports.
 
+Each dungeon gets `run` (a typical group run, in seconds) and `mobs` (its full-clear creatures,
+`{{level, count, elite}, ...}`) from the hand-maintained `data/curated/dungeon_runs.toml` (minutes, kill
+counts and a note per dungeon, see its header), the QuestieDB creatures of the instance and OpenMap's
+encounter names (`--places data/vendor/openmap/Places.lua`); see `pipeline/dungeon_mobs.py`. Without the
+file the dungeons get neither (a report note); `--without questie` keeps `run` and drops `mobs`.
+`report.json` `dungeons.estimates` gives per dungeon the run, creatures, bosses, kills and a rough
+full-clear kill XP.
+
 `poi` reads `data/vendor/openmap/Places.lua`, `data/census/maps.json`, `data/curated/zones.toml` and
 `data/curated/openmap_zone_hints.toml` (see `data/REFERENCE_SOURCES.md`) and writes
 `data/curated/links.generated.toml` (boat and zeppelin links) and `data/curated/dungeons.generated.toml`

@@ -102,7 +102,10 @@ end
 -- moves before the next compute: a quest flagged completed is done; a pickup is
 -- done once the quest is in the log, an objective once its objective is finished
 -- (with the index; the client's list read as the snapshot reads it) or the quest is
--- complete, a turn-in only once flagged. Fail-soft: without the API nothing is done.
+-- complete, a turn-in only once flagged. An item the log's quests share (1.1.0 Task 8, the last
+-- snapshot's allocation) is not the client's to judge: its objective is done once the bags hold the
+-- quest's share now (Adapter.coveredNow), and the client's complete flag counts only while the quest
+-- is short of none (Adapter.shortNow). Fail-soft: without the API nothing is done.
 function Advisor.liveActionDone(questID, kind, objectiveIndex)
   local Q = C_QuestLog
   if type(Q) ~= "table" or questID == nil then return false end
@@ -113,7 +116,10 @@ function Advisor.liveActionDone(questID, kind, objectiveIndex)
     return type(i) == "number" and i > 0
   end
   if kind ~= "objective" then return false end
-  if call(Q.IsComplete, questID) == true then return true end
+  local state, A = Advisor.last and Advisor.last.state, ns.Adapter
+  local shared = A.sharedOf(state, questID, objectiveIndex)
+  if shared then return A.coveredNow(shared) end
+  if call(Q.IsComplete, questID) == true and not A.shortNow(state, questID) then return true end
   if objectiveIndex == nil then return false end
   local q = ns.Util.method(Advisor.db, "quest", questID)
   local progress = type(q) == "table"

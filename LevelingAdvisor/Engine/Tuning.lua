@@ -32,6 +32,13 @@ ns.Tuning = {
   ROUTE_NEAR_YD = 150,
   -- The book's main page shows a zone route's first this many steps ("Your route").
   ROUTE_SHOWN_STEPS = 8,
+  -- "Collect … along the way" (1.1.0, the owner): an objective of the log gathered from objects
+  -- whose point lies within ALONG_YD of the way ahead (Engine/Along.lua); the section shows at most
+  -- ALONG_LINES of them under the step's lines, and makes them again once the player has walked
+  -- ALONG_AGAIN_YD on the way (the ones passed go).
+  ALONG_YD = 60,
+  ALONG_LINES = 2,
+  ALONG_AGAIN_YD = 30,
   -- The guide follows the plan in order (0.9.0 Task 2c): progress never re-plans, and neither does
   -- where the player walks inside the plan's zone (1.0.0, the owner: the route stays "unless you
   -- move away significantly, like another zone"; "Best route from here" plans from where they
@@ -52,6 +59,28 @@ ns.Tuning = {
   -- the cost model tools/route-eval.lua replays. A re-plan's kept step 1 (the step the player is
   -- doing, 0.9.0 Task 2f) stays; without one step 1 is free too.
   ROUTE_ACTION_S = 30,
+  -- The XP to go from a level to the next: XP_TO_LEVEL[L] takes level L to L + 1, and 60, one
+  -- past the table, is the cap. The Classic (patch 1.x) 1-60 table, from warcraft.wiki.gg
+  -- "Experience to level" (its Vanilla / Classic table), read 2026-11-30. WoW Forever's own table
+  -- is not checked in game (UnitXPMax at each level would). The data has no such table. Estimate and
+  -- tools/route-eval.lua use it.
+  XP_TO_LEVEL = {
+    400, 900, 1400, 2100, 2800, 3600, 4500, 5400, 6500, 7600,                           -- 1-10
+    8800, 10100, 11400, 12900, 14400, 16000, 17700, 19400, 21300, 23200,                -- 11-20
+    25200, 27300, 29400, 31700, 34000, 36400, 38900, 41400, 44300, 47400,               -- 21-30
+    50800, 54500, 58600, 62800, 67100, 71600, 76100, 80800, 85700, 90700,               -- 31-40
+    95800, 101000, 106300, 111800, 117500, 123200, 129100, 135100, 141200, 147500,      -- 41-50
+    153900, 160400, 167100, 173900, 180800, 187900, 195000, 202300, 209800,             -- 51-59
+  },
+  -- A dungeon run's kill XP (Engine/Estimate.lua, 1.1.0 ruling): a member of a group of 5 gets
+  -- this share of each kill's solo XP. Classic splits a kill's XP among the group with a group
+  -- bonus: 5 members of one level share 1.4 x the solo XP, 1.4 / 5 = 0.28 each (warcraft.wiki.gg
+  -- "Mob experience", its group bonus). Summing solo XP would overstate it about 3.6 times.
+  -- Forever's own split is not checked in game.
+  DUNGEON_PARTY_SHARE = 0.28,
+  -- A dungeon run kills this share of a full clear (groups never clear everything): the owner's
+  -- rule in the 1.1.0 spec (Engine/Estimate.lua).
+  DUNGEON_KILL_SHARE = 0.9,
   -- A route with step 1 free (a fresh plan, or one made again off the route) starts at the ready
   -- step nearest to the player unless the optimizer's order is at least this many seconds faster
   -- than the best order that starts there (0.9.0 Task 2f ruling). The owner: "I hadn't even

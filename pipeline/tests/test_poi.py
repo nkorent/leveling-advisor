@@ -364,6 +364,21 @@ def test_openmap_places_parsed():
     assert boat == {"kind": "boat", "route": "Saltmere - Mossvale", "continent": 0, "x": -3905.2, "y": -585.8,
                     "to_continent": 1, "to_x": -4016.4, "to_y": -4740.6}
     assert back["faction"] == "Alliance" and back["continent"] == 1
+    assert places["bosses"] == {48: ["Cave Boss"]}
+
+
+@pytest.mark.parametrize("bosses", ['{ [48] = { "A", 7 } }', '{ x = { "A" } }', '"none"'])
+def test_openmap_bosses_validated(tmp_path, bosses):
+    p = tmp_path / "places.lua"
+    p.write_text(f"local _, ns = ...\nns.MapPlaces = {{ bosses = {bosses} }}\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="bosses"):
+        load_openmap_places(p)
+
+
+def test_openmap_without_bosses(tmp_path):
+    p = tmp_path / "places.lua"
+    p.write_text("local _, ns = ...\nns.MapPlaces = { instances = {} }\n", encoding="utf-8")
+    assert load_openmap_places(p)["bosses"] == {}
 
 
 def test_openmap_transport_faction_validated(tmp_path):
