@@ -18,7 +18,7 @@ local _, ns = ...
 --   Engine/JourneyOrder.lua (a /reload after the update, before a client restart) the plan is
 --   today's order, with no job.
 --   plan = { steps = { step, ... }, seconds = n, skipped = { questID, ... } }. A step is
---   { kind, mapID, x, y, label, to, quests, npcID, seconds, arrive, departure }:
+--   { kind, mapID, x, y, label, to, quests, npcID, seconds, arrive, departure, via }:
 --     "turnin": at the NPC or object; quests (ascending) are the completed quests handed in
 --       there, label is its data name (the turn-in's, else its NPC's) and npcID its NPC ID
 --       (nil for an object);
@@ -32,7 +32,10 @@ local _, ns = ...
 --     "swim": where the swim starts; to is the far zone and label its name.
 --   A travel step's arrive = { mapID, x, y } is where it lands. A step's seconds are the walk
 --   from the step before plus its own ride (a turn-in has the walk only), so the steps add up
---   to plan.seconds. skipped (ascending) are the completed quests left to the player: a
+--   to plan.seconds. A step's via (1.3.0) = { c1, c2, ... } are the crossings of that walk
+--   through the passes (P's indexes, in walking order: from the step before's point, from where
+--   the ride before lands, or from the player), nil when it crosses none; a hearth's is nil.
+--   skipped (ascending) are the completed quests left to the player: a
 --   turn-in with no point, one in a zone the player cannot enter (the other faction's capital,
 --   a zone not live or not in the data), or one no way leads to, neither from the player nor,
 --   with the Hearthstone, from the bind spot.
@@ -49,7 +52,17 @@ local _, ns = ...
 --   the way. seconds: the whole trip to `to` (its steps' seconds and the walk after the last;
 --   1.1.0, the cards' estimates). reason: "nowhere" (from or to is no point of the data, or to is in a zone the player
 --   cannot enter) or "unreachable" (no way leads there, neither from `from` nor, with the
---   Hearthstone, from the bind spot).
+--   Hearthstone, from the bind spot). The steps carry via as the plan's; the walk after the last
+--   one is Journey.walkVia's.
+--
+-- Journey.walkVia(db, from, to) -> yards, via | nil (1.3.0, Contract J; its callers' fourth
+--   argument, opts, is not needed: yards depend on no speed)
+--   The leg on foot from point `from` to point `to` ({ mapID, x, y }, either form) as the planner
+--   prices it (the cost model below): its yards and via, the crossings of its chain through the
+--   passes in walking order (nil: none; a swim's yards are the straight line's, with no via). nil
+--   when no leg on foot joins them (another continent, a landmass that takes no swim) or either
+--   is no point of the data. The Turn-in journey's map (UI/JourneyMap.lua) draws the walk after a
+--   last ride by it.
 --
 -- Journey.landed(db, step, mapID, x, y, taxi, inTo) -> whether the player at mapID (x, y) has
 --   landed from travel step `step` (a turn-in never lands): in its `to` zone when the ride leaves
@@ -64,29 +77,43 @@ local _, ns = ...
 -- The cost model (seconds, Tuning.JOURNEY). Nodes: the player, the stops (one per turn-in
 -- NPC or object), the zone links' departure and arrival points (merged where they coincide)
 -- and the known flight points. Edges:
---   * a straight leg between two nodes on one continent (the yards are Geo.distance's, from
+--   * a leg on foot between two nodes on one continent (straight, the yards Geo.distance's from
 --     positions worked out once per node). A node's landmass is its zone area's when one of
 --     the zone's `areas` holds it (Rut'theran Village's shore below Teldrassil's tree top), else
 --     its zone's `landmass`:
 --     - a walk, yards / speed, within one landmass, or where either node has none in the data
---       (one continent then counts as one landmass);
+--       (one continent then counts as one landmass). Between two zones that both have passes
+--       (1.3.0: ns.Passes, Contract P) the walk goes through them: straight from the start to a
+--       crossing out of its zone (on its map), the passes' walks from crossing to crossing, then
+--       straight from the last crossing (its x, y on its `from` map) to the end; the least such
+--       chain, however much longer than the straight line (no walk crosses the mountains between
+--       Arathi and The Hinterlands). One continent of the data is one instance map, and walks
+--       in one zone stay straight. With no chain between the two zones, or without the passes,
+--       the walk is the straight line, as before: a gap in the data drops no stop. A walk can
+--       differ from its way back (a one-way ledge);
 --     - a swim, yards / swim * SWIM_EFFORT, between two landmasses: the whole leg is priced as
 --       swum, and the effort makes a swim win only when it is clearly faster (the owner's rule);
 --       the swim step's seconds (and plan.seconds) are its own time, yards / swim.
---     A landmass with `swim = false` (Teldrassil's tree top) has no straight leg in or out,
+--     A landmass with `swim = false` (Teldrassil's tree top) has no leg on foot in or out,
 --     neither a swim nor a walk from a node with no landmass: only its links and the Hearthstone
---     reach it. A zone with no continent (Zephras Isle, Riverglades) has no straight leg to
+--     reach it. A zone with no continent (Zephras Isle, Riverglades) has no leg on foot to
 --     another zone either;
 --   * a link (boat, zeppelin, tram, portal): departure -> arrival, LINK_S[kind], when the
 --     player's faction may take it and both zones are enterable (Travel.enterable);
---   * a flight between two known flight points on one continent:
---     yards * FLIGHT_DETOUR / FLIGHT_YDS + FLIGHT_OVERHEAD_S.
+--   * a flight between two known flight points on one continent (flights fly straight, passes
+--     or not): yards * FLIGHT_DETOUR / FLIGHT_YDS + FLIGHT_OVERHEAD_S.
 -- A straight walk is never longer than a walk through a third point, so the player and the
--- stops are never worth passing through: each Dijkstra (one per source: the player, the bind
--- spot, each stop) runs over the transit nodes (link points and flight points) only, and a
--- stop costs the cheaper of going there straight or from a transit node. A swim starts at a
--- node, so a shorter swim from another stop's shore is found by the order (that stop first),
--- not inside a leg; from a link or flight point it is found inside the leg.
+-- stops were never worth passing through. Through the passes a walk by a third point can come
+-- out shorter than the chain (its straight ends cut corners the zone's real walk goes round),
+-- but that is the straight lines' error, not a way: the planner still passes through no stop.
+-- Each Dijkstra (one per source: the player, the bind spot, each stop) runs over the transit
+-- nodes (link points and flight points) only, and a stop costs the cheaper of walking there
+-- (its own chain) or from a transit node. A swim starts at a node, so a shorter swim from
+-- another stop's shore is found by the order (that stop first), not inside a leg; from a link
+-- or flight point it is found inside the leg.
+-- The passes are searched once from each node a walk starts from: each transit node when the
+-- transit part is built, each point and each transit node (its walks to the stops) per plan, and
+-- each walk across zones once more when its steps are made (its via).
 -- Today's order (0.7.0; the fastest one starts from it): the nearest neighbour from the player,
 -- then 2-opt over the open path (the start is fixed, the end is free). Costs are asymmetric
 -- (one-way links), so a reversed run is priced backwards. The Hearthstone is tried as the first
@@ -97,8 +124,8 @@ local _, ns = ...
 -- leg is BIG: the stone becomes the first leg, or the stops before it are dropped as
 -- unreachable, which again makes it the first step.
 -- The transit part (the link and flight nodes and the costs between them) is kept from one call
--- to the next with the same data, faction, speeds and flight points (addTransit): only the
--- points and their costs are worked out again.
+-- to the next with the same data, faction, speeds, flight points and passes (addTransit): only
+-- the points and their costs are worked out again.
 local Journey = {}
 ns.Journey = Journey
 
@@ -108,7 +135,7 @@ local INF = math.huge
 -- numbers, and far above any real journey.
 local BIG = 1e9
 local EPS = ns.Tuning.JOURNEY.EPS_S -- seconds a 2-opt move or a Hearthstone choice must win by
-local FLIGHT = -1 -- a flight in the transit edge kinds (0: a straight leg; a link: its index)
+local FLIGHT = -1 -- a flight in the transit edge kinds (0: a leg on foot; a link: its index)
 
 ---------------------------------------------------------------------------
 -- Nodes. A plan's graph g keeps per-node arrays: the points 1..g.P (the stops 1..g.S, then
@@ -131,19 +158,24 @@ end
 -- Node i at mapID (x, y): its zone's yards per 1 %, its continent position in yards when its
 -- zone has a rect on a continent with yards (Geo.distance's two cases), and its landmass
 -- (landAt).
+-- Point mapID (x, y) on its continent -> the continent and its position there in yards, or nil
+-- when its zone has no rect on a continent with yards.
+local function continentYards(db, mapID, x, y)
+  local cont, cx, cy = ns.Geo.continentPoint(db, mapID, x, y)
+  local c = cont and db:continent(cont)
+  local yards = c and c.yards
+  if yards and yards[1] and yards[2] then return cont, cx * yards[1], cy * yards[2] end
+  return nil
+end
+
 local function setNode(g, i, mapID, x, y)
   local db = g.db
   local w, h = ns.Geo.zoneYards(db, mapID)
   g.map[i], g.x[i], g.y[i], g.zw[i], g.zh[i] = mapID, x, y, w / 100, h / 100
   g.land[i], g.swims[i] = landAt(db:zone(mapID), x, y)
-  local cont, cx, cy = ns.Geo.continentPoint(db, mapID, x, y)
-  local c = cont and db:continent(cont)
-  local yards = c and c.yards
-  if yards and yards[1] and yards[2] then
-    g.cont[i], g.px[i], g.py[i] = cont, cx * yards[1], cy * yards[2]
-  else
-    g.cont[i], g.px[i], g.py[i] = false, 0, 0
-  end
+  local cont, px, py = continentYards(db, mapID, x, y)
+  g.cont[i], g.px[i], g.py[i] = cont or false, px or 0, py or 0
+  g.inP[i] = g.pass ~= nil and g.pass:has(mapID)
 end
 
 -- Geo.distance between nodes i and j -> yards, or nil when no walk joins them.
@@ -161,22 +193,153 @@ local function walkYards(g, i, j)
   return nil
 end
 
--- The straight leg from node i to node j -> its yards and whether it is a swim, or nil when none
+---------------------------------------------------------------------------
+-- The passes (1.3.0, Contract P: ns.Passes, Engine/Passes.lua over Data/Passes.lua): P, the
+-- crossings between zones, or nil without them (a /reload-only update lacks the files, or no
+-- data). P:search runs from a node over P's own arrays; its seed and tail below read the
+-- upvalues set just before (no closure per search).
+---------------------------------------------------------------------------
+
+local function passesNow()
+  local Passes = ns.Passes
+  return Passes and Passes.get() or nil
+end
+
+-- The crossings, for the data and the passes they were worked out for (one entry): cx[c], cy[c]
+-- their continent yards (from x, y on the `from` map; false where that map has none), cont[c]
+-- that continent (false: none), slot[c] the crossing's place among its continent's crossings (a
+-- transit node's row, below), and into[zone] the crossings into each zone that end a walk there
+-- (P.tails, as P:finish reads them).
+local placed = {}
+
+local function crossingsOn(db, P)
+  if placed.db == db and placed.P == P then return placed end
+  local cx, cy, cont, slot, into, count = {}, {}, {}, {}, {}, {}
+  for c = 1, P.n do
+    local k, px, py = continentYards(db, P.from[c], P.x[c], P.y[c])
+    cx[c], cy[c], cont[c] = px or false, py or false, k or false
+    if k then
+      count[k] = (count[k] or 0) + 1
+      slot[c] = count[k]
+    end
+    -- a crossing that ends no walk (P.tails, its landing never leads to the zone's ground) is none
+    if not P.tails or P.tails[c] then
+      local list = into[P.to[c]]
+      if not list then
+        list = {}
+        into[P.to[c]] = list
+      end
+      list[#list + 1] = c
+    end
+  end
+  placed = { db = db, P = P, cx = cx, cy = cy, cont = cont, slot = slot, into = into }
+  return placed
+end
+
+-- seed: the search's start node (its x, y and its zone's yards per 1 %) and P's x, y.
+-- tail: the walk's end node (its continent yards) and the crossings' continent yards.
+local fromX, fromY, fromW, fromH, PX, PY
+local toX, toY, CX, CY
+
+-- The walk from the start to crossing c, out of the start's zone: on the start's own map.
+local function seed(c)
+  local dx, dy = (PX[c] - fromX) * fromW, (PY[c] - fromY) * fromH
+  return sqrt(dx * dx + dy * dy)
+end
+
+-- The walk from crossing c to the end, in continent yards (INF when c's map has none).
+local function tail(c)
+  local x = CX[c]
+  if not x then return INF end
+  local dx, dy = toX - x, toY - CY[c]
+  return sqrt(dx * dx + dy * dy)
+end
+
+-- g.d: the yards to stand at each crossing having crossed it, from node i (P:search). One search
+-- serves each walk from i until a search from another node (g.src). g.d is P's own array, so
+-- emit, which a sliced plan's job runs frames later (after other code's searches), clears g.src.
+local function searchFrom(g, i)
+  if g.src == i then return end
+  local P = g.pass
+  fromX, fromY, fromW, fromH, PX, PY = g.x[i], g.y[i], g.zw[i], g.zh[i], P.x, P.y
+  g.d, g.src = P:search(g.map[i], seed), i
+end
+
+-- Whether the walk from node i to node j may go through the passes: their maps are two zones
+-- that both have passes. The caller has the rest of Contract J's rule: one continent (which is
+-- one instance map) and one landmass.
+local function passable(g, i, j)
+  return g.inP[i] and g.inP[j] and g.map[i] ~= g.map[j]
+end
+
+-- The least chain through the passes from node i to node j (passable) -> its yards and its last
+-- crossing, or nil when no chain joins them.
+local function passChain(g, i, j)
+  searchFrom(g, i)
+  toX, toY, CX, CY = g.px[j], g.py[j], g.cross.cx, g.cross.cy
+  local yd, c = g.pass:finish(g.d, g.map[j], tail)
+  if c and yd < INF then return yd, c end
+  return nil
+end
+
+-- Transit node u's row (the transit part keeps it): row[slot[c]] = g.d[c] for each crossing c of
+-- its continent, from one search; nil when its zone has no passes or no continent. The walks
+-- from u to the stops are read from it (rowChain), with no search per plan.
+local function transitRow(g, u)
+  local i = g.P + u
+  local k = g.cont[i]
+  if not (g.inP[i] and k) then return nil end
+  searchFrom(g, i)
+  local d, cont, slot, row = g.d, g.cross.cont, g.cross.slot, {}
+  for c = 1, g.pass.n do
+    if cont[c] == k then row[slot[c]] = d[c] end
+  end
+  return row
+end
+
+-- passChain's yards (P:finish's least sum) from node i's transit row instead of a search, or nil.
+local function rowChain(g, row, i, j)
+  local cross, k = g.cross, g.cont[i]
+  local into, cont, slot = cross.into[g.map[j]], cross.cont, cross.slot
+  if not into then return nil end
+  toX, toY, CX, CY = g.px[j], g.py[j], cross.cx, cross.cy
+  local best = INF
+  for n = 1, #into do
+    local c = into[n]
+    if cont[c] == k then
+      local v = row[slot[c]] + tail(c)
+      if v < best then best = v end
+    end
+  end
+  if best < INF then return best end
+  return nil
+end
+
+-- The leg on foot from node i to node j -> its yards, whether it is a swim, and the last crossing
+-- of its chain through the passes (nil: none crossed, or read from `row`), or nil when no leg
 -- joins them (see the cost model above). Between two landmasses, or a landmass and a node with
--- none in the data, there is a leg only when both sides take swims.
-local function straight(g, i, j)
+-- none in the data, there is a leg only when both sides take swims. row (optional): i's transit
+-- row, read for the chain instead of a search.
+local function onFoot(g, i, j, row)
   local yd = walkYards(g, i, j)
   if not yd then return nil end
   local li, lj = g.land[i], g.land[j]
-  if li == lj then return yd, false end
-  if not (g.swims[i] and g.swims[j]) then return nil end
-  if not (li and lj) then return yd, false end -- none in the data: one continent, one landmass
-  return yd, true
+  if li ~= lj then
+    if not (g.swims[i] and g.swims[j]) then return nil end
+    if li and lj then return yd, true end
+    -- none in the data: one continent, one landmass
+  end
+  if passable(g, i, j) then
+    local through, c
+    if row then through = rowChain(g, row, i, j) else through, c = passChain(g, i, j) end
+    if through then return through, false, c end
+  end
+  return yd, false
 end
 
--- The straight leg from node i to node j -> seconds, INF when none joins them.
-local function legCost(g, i, j)
-  local yd, swim = straight(g, i, j)
+-- The leg on foot from node i to node j -> seconds, INF when none joins them (row: onFoot's).
+local function legCost(g, i, j, row)
+  local yd, swim = onFoot(g, i, j, row)
   if not yd then return INF end
   if swim then return yd * g.swimRate end
   return yd / g.speed
@@ -284,15 +447,18 @@ end
 
 ---------------------------------------------------------------------------
 -- Costs. Flat matrices, row-major: E/EK transit x transit (the cheapest edge and its kind),
--- Pw points x transit (walks), Q points x stops (walks), C points x stops (the costs), pred
--- points x transit and last points x stops (the paths).
+-- Pw points x transit (walks from the point), Tw stops x transit (walks from the transit node:
+-- a one-way crossing makes a walk differ from its way back), Q points x stops (walks), C points
+-- x stops (the costs), pred points x transit and last points x stops (the paths).
 ---------------------------------------------------------------------------
 
+-- E and EK, and each transit node's row (transitRow: its one search serves its walks in E too).
 local function buildTransit(g)
   local T, P = g.T, g.P
   local J = ns.Tuning.JOURNEY
-  local E, EK, cont, flight = {}, {}, g.cont, g.flight
+  local E, EK, rows, cont, flight = {}, {}, {}, g.cont, g.flight
   for u = 1, T do
+    rows[u] = transitRow(g, u) or false
     local base = (u - 1) * T
     for v = 1, T do
       E[base + v] = u ~= v and legCost(g, P + u, P + v) or INF
@@ -315,17 +481,17 @@ local function buildTransit(g)
       end
     end
   end
-  g.E, g.EK = E, EK
+  g.E, g.EK, g.rows = E, EK, rows
 end
 
 -- The per-node arrays (setNode's), copied for the transit nodes.
-local NODE_FIELDS = { "map", "x", "y", "zw", "zh", "cont", "px", "py", "land", "swims" }
+local NODE_FIELDS = { "map", "x", "y", "zw", "zh", "cont", "px", "py", "land", "swims", "inP" }
 
 -- The graph's static part, kept from the last build (0.9.0 Task 3: Journey.legs runs inside a
 -- zone plan): the transit nodes (their per-node values, indexed 1..T), the links, the flight
--- points and their costs E and EK, for the data, the faction, the speeds and the flight points
--- (the list itself: TravelMemory.flights gives the same list until one is added) it was built
--- for. One entry: a build with any other of those builds it again. It is read only.
+-- points, their costs E and EK and their rows, for the data, the faction, the speeds, the flight points
+-- (the list itself: TravelMemory.flights gives the same list until one is added) and the passes
+-- it was built for. One entry: a build with any other of those builds it again. It is read only.
 local static = {}
 
 -- g's transit nodes, links, flights and costs E and EK (g.P and g.speed, g.swimRate set): the
@@ -333,19 +499,19 @@ local static = {}
 local function addTransit(g, factionID, flights)
   local s, P = static, g.P
   if s.db == g.db and s.factionID == factionID and s.speed == g.speed and s.swimRate == g.swimRate
-      and s.flights == flights then
+      and s.flights == flights and s.pass == g.pass then
     for _, f in ipairs(NODE_FIELDS) do
       local from, to = s[f], g[f]
       for t = 1, s.T do to[P + t] = from[t] end
     end
-    g.T, g.links, g.flight, g.E, g.EK = s.T, s.links, s.flight, s.E, s.EK
+    g.T, g.links, g.flight, g.E, g.EK, g.rows = s.T, s.links, s.flight, s.E, s.EK, s.rows
     return
   end
   addLinks(g, factionID)
   addFlights(g, flights, factionID)
   buildTransit(g)
   s = { db = g.db, factionID = factionID, speed = g.speed, swimRate = g.swimRate, flights = flights,
-    T = g.T, links = g.links, flight = g.flight, E = g.E, EK = g.EK }
+    pass = g.pass, T = g.T, links = g.links, flight = g.flight, E = g.E, EK = g.EK, rows = g.rows }
   for _, f in ipairs(NODE_FIELDS) do
     local from, to = g[f], {}
     for t = 1, g.T do to[t] = from[P + t] end
@@ -354,9 +520,11 @@ local function addTransit(g, factionID, flights)
   static = s
 end
 
+-- Pw, Q and Tw: the walks from each point (one search of the passes each), then to each stop
+-- from each transit node (read from its row: no search).
 local function buildPoints(g)
   local T, P, S = g.T, g.P, g.S
-  local Pw, Q = {}, {}
+  local Pw, Q, Tw = {}, {}, {}
   for k = 1, P do
     local tb = (k - 1) * T
     for t = 1, T do
@@ -367,7 +535,12 @@ local function buildPoints(g)
       Q[sb + j] = k == j and 0 or legCost(g, k, j)
     end
   end
-  g.Pw, g.Q = Pw, Q
+  for t = 1, T do
+    for j = 1, S do
+      Tw[(j - 1) * T + t] = legCost(g, P + t, j, g.rows[t] or nil)
+    end
+  end
+  g.Pw, g.Q, g.Tw = Pw, Q, Tw
 end
 
 -- Dijkstra from point k over the transit nodes (dense: an array scan per step), then each
@@ -375,7 +548,7 @@ end
 -- from, 0: walked straight from k). pred holds the transit path (0: walked from k).
 local function costsFrom(g, k)
   local T, S = g.T, g.S
-  local E, Pw, Q, C, pred, last, dist, done = g.E, g.Pw, g.Q, g.C, g.pred, g.last, g.dist, g.done
+  local E, Pw, Tw, Q, C, pred, last, dist, done = g.E, g.Pw, g.Tw, g.Q, g.C, g.pred, g.last, g.dist, g.done
   local kb = (k - 1) * T
   for t = 1, T do
     dist[t], done[t], pred[kb + t] = Pw[kb + t], false, 0
@@ -400,7 +573,7 @@ local function costsFrom(g, k)
     local best, via = Q[sb + j], 0
     local jb = (j - 1) * T
     for t = 1, T do
-      local d = dist[t] + Pw[jb + t]
+      local d = dist[t] + Tw[jb + t]
       if d < best then best, via = d, t end
     end
     C[sb + j] = best < BIG and best or BIG
@@ -564,10 +737,27 @@ local function pointOf(g, i)
   return { mapID = g.map[i], x = g.x[i], y = g.y[i] }
 end
 
+-- Adds the crossings of the last search's chain to crossing c to the walk since the last step
+-- (g.via, in walking order).
+local function addVia(g, c)
+  local out = g.pass:chain(c, g.chainOut)
+  local via = g.via or {}
+  for k = 1, out.n do via[#via + 1] = out[k] end
+  g.via = via
+end
+
+-- The crossings of the walk since the last step, for the step made now (nil: none), and a new walk.
+local function takeVia(g)
+  local via = g.via
+  g.via = nil
+  return via
+end
+
 -- The ride from transit node u to v (a link or a flight), after `seconds` of walking to u.
 local function rideStep(g, u, v, kind, seconds)
   local from, to = g.P + u, g.P + v
-  local step = { mapID = g.map[from], x = g.x[from], y = g.y[from], seconds = seconds, arrive = pointOf(g, to) }
+  local step = { mapID = g.map[from], x = g.x[from], y = g.y[from], seconds = seconds, arrive = pointOf(g, to),
+    via = takeVia(g) }
   if kind == FLIGHT then
     step.kind, step.to = "flight", g.map[to]
     step.label = g.flight[v].name or zoneName(g.db, g.map[to])
@@ -579,20 +769,24 @@ local function rideStep(g, u, v, kind, seconds)
   return step
 end
 
--- The straight leg from node i to node j costing `cost`, after `walked` seconds on foot: a
--- walk adds to the walk, a swim is a step of its own, at its own time (the effort only steers).
--- -> the walk since the last step, and the seconds the step took (0 without one).
+-- The leg on foot from node i to node j costing `cost`, after `walked` seconds on foot: a walk
+-- adds to the walk (and its crossings to g.via), a swim is a step of its own, at its own time (the
+-- effort only steers). -> the walk since the last step, and the seconds the step took (0 without one).
 local function footLeg(g, steps, i, j, cost, walked)
-  local yd, swim = straight(g, i, j)
-  if not swim then return walked + cost, 0 end
+  local yd, swim, c = onFoot(g, i, j)
+  if not swim then
+    if c then addVia(g, c) end
+    return walked + cost, 0
+  end
   local seconds = walked + yd / g.swim
   steps[#steps + 1] = { kind = "swim", mapID = g.map[i], x = g.x[i], y = g.y[i], to = g.map[j],
-    label = zoneName(g.db, g.map[j]), seconds = seconds, arrive = pointOf(g, j) }
+    label = zoneName(g.db, g.map[j]), seconds = seconds, arrive = pointOf(g, j), via = takeVia(g) }
   return 0, seconds
 end
 
 -- Appends the way from point k to stop j: a step per ride and per swim on it. -> the seconds of
--- the steps appended (C's cost, a swim at its own time), and the walk after the last of them.
+-- the steps appended (C's cost, a swim at its own time), and the walk after the last of them (its
+-- crossings left in g.via).
 local function addTravel(g, steps, k, j)
   local T, S, P = g.T, g.S, g.P
   local E, EK, Pw, pred, chain = g.E, g.EK, g.Pw, g.pred, g.chain
@@ -625,7 +819,7 @@ local function addTravel(g, steps, k, j)
   if prev == 0 then
     walked, took = footLeg(g, steps, k, j, g.Q[(k - 1) * S + j], walked)
   else
-    walked, took = footLeg(g, steps, P + prev, j, Pw[(j - 1) * T + prev], walked)
+    walked, took = footLeg(g, steps, P + prev, j, g.Tw[(j - 1) * T + prev], walked)
   end
   return total + took, walked
 end
@@ -636,7 +830,7 @@ local function addLeg(g, steps, k, j)
   local total, walked = addTravel(g, steps, k, j)
   local stop = g.stops[j]
   steps[#steps + 1] = { kind = "turnin", mapID = stop.mapID, x = stop.x, y = stop.y, label = stop.label,
-    quests = stop.quests, npcID = stop.npcID, seconds = walked }
+    quests = stop.quests, npcID = stop.npcID, seconds = walked, via = takeVia(g) }
   return total + walked
 end
 
@@ -659,10 +853,14 @@ local function nothing(skipped)
   return nil, "nothing", skipped
 end
 
+-- A plan's graph g, with the passes now (g.pass, nil without them; g.cross their crossings'
+-- places).
 local function newGraph(db)
+  local pass = passesNow()
   return {
     db = db, map = {}, x = {}, y = {}, zw = {}, zh = {}, cont = {}, px = {}, py = {}, land = {}, swims = {},
-    stops = {}, links = {}, flight = {}, T = 0,
+    inP = {}, stops = {}, links = {}, flight = {}, T = 0,
+    pass = pass, cross = pass and crossingsOn(db, pass), chainOut = {},
   }
 end
 
@@ -742,6 +940,8 @@ local function emit(g, order, n, at, skipped)
   local J, C, S = ns.Tuning.JOURNEY, g.C, g.S
   local left = {}
   for i = 1, #skipped do left[i] = skipped[i] end
+  -- a sliced plan's job emits frames later, after other code may have searched the passes
+  g.src, g.via = nil, nil
   local steps, total, prev, turnins = {}, 0, g.PLAYER, 0
   for k = 1, n do
     local j = order[k]
@@ -827,6 +1027,18 @@ function Journey.legs(db, state, from, to, opts)
   end
   local rides, walk = addTravel(g, steps, prev, 1)
   return steps, seconds + rides + walk
+end
+
+function Journey.walkVia(db, from, to)
+  local fm, fx, fy = ns.Geo.unpackPoint(from)
+  local tm, tx, ty = ns.Geo.unpackPoint(to)
+  if not (known(db, fm, fx, fy) and known(db, tm, tx, ty)) then return nil end
+  local g = newGraph(db)
+  setNode(g, 1, fm, fx, fy)
+  setNode(g, 2, tm, tx, ty)
+  local yd, _, c = onFoot(g, 1, 2)
+  if c then addVia(g, c) end
+  return yd, g.via
 end
 
 local spot = {} -- the player's spot for a distance, reused

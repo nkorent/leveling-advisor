@@ -53,7 +53,7 @@ import lupa
 
 from pipeline import spf
 from pipeline.common import write_json_atomic, write_text_atomic
-from pipeline.poi import CONTINENT_BOUNDS, check_bounds
+from pipeline.poi import CONTINENT_BOUNDS, check_bounds, world_to_continent
 
 FORMAT = 1
 WALK_SOURCE = "spf"        # build --without spf
@@ -941,6 +941,22 @@ def zone_to_world(census: dict):
         mx = rect[0] + x / 100 * (rect[1] - rect[0])
         my = rect[2] + y / 100 * (rect[3] - rect[2])
         return map_of[continent], top - my * (top - bottom), left - mx * (left - right)
+    return convert
+
+
+def world_to_zone(census: dict):
+    """zone_to_world's inverse: a function (uiMap, instance map, world x, world y) -> (x, y) on the zone's
+    map (0-100, not clamped), or None for a zone without a census rect on that map's continent."""
+    check_bounds(census)
+    maps = census["maps"]
+
+    def convert(zone, inst, wx, wy):
+        z = maps.get(zone) or {}
+        rect, continent = z.get("rect"), z.get("continent")
+        if not rect or rect[1] == rect[0] or rect[3] == rect[2] or CONTINENT_OF_MAP.get(inst) != continent:
+            return None
+        mx, my = world_to_continent(continent, wx, wy)
+        return (mx - rect[0]) / (rect[1] - rect[0]) * 100, (my - rect[2]) / (rect[3] - rect[2]) * 100
     return convert
 
 

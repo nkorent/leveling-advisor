@@ -438,17 +438,17 @@ describe("the Turn-in journey", function()
       end
     end)
 
-    it("without a position a flight lands only in its end's zone off the taxi", function()
+    it("without a position a flight is taken on the taxi, and lands only in its end's zone off it", function()
       load()
       planned({ FLIGHT, STATUETTE })
       Journey.start()
       env.C_Map.GetPlayerMapPosition = function() return nil end
-      -- on the taxi over its end's zone: the distance to the end point is unknown
+      -- on the taxi over its end's zone: the flight is taken (1.3.0), whatever the distance
       env.C_Map.GetBestMapForUnit = function() return 1440 end
       env.UnitOnTaxi = function() return true end
       ns.Events.dispatch("ZONE_CHANGED_NEW_AREA")
       ns.Events.dispatch("ZONE_CHANGED")
-      assert.equal("flight", current().kind)
+      assert.equal("turnin", current().kind)
       -- a flight within one zone never lands without its end point's distance
       load()
       planned({ { kind = "flight", mapID = 1439, x = 40, y = 40, to = 1439, label = "Auberdine", seconds = 60,
@@ -472,20 +472,36 @@ describe("the Turn-in journey", function()
       assert.same({}, env.errors)
     end)
 
-    it("a flight moves on within 150 yd of its end, taxi or not", function()
+    it("a flight within the zone one stands in moves on off the taxi only near its end", function()
+      load()
+      planned({ { kind = "flight", mapID = 1439, x = 40, y = 40, to = 1439, label = "Auberdine", seconds = 60,
+        arrive = { mapID = 1439, x = 32, y = 44 } }, STATUETTE })
+      Journey.start()
+      -- off the taxi, far from its end: not flown yet
+      stand(1439, 50, 50, false)
+      ns.Events.dispatch("ZONE_CHANGED")
+      assert.equal("flight", current().kind)
+      -- off the taxi at its end
+      stand(1439, 32.2, 44, false)
+      ns.Events.dispatch("ZONE_CHANGED")
+      assert.equal("turnin", current().kind)
+      assert.same({}, env.errors)
+    end)
+
+    it("on the taxi the flight is taken at once: the waypoint goes to the next stop (the owner, 2026-12-05)", function()
       load()
       planned({ FLIGHT, STATUETTE })
       Journey.start()
       lastWaypoint(1439, 40, 40)
-      -- on the taxi over Ashenvale, 232 yd short: still flying
-      stand(1440, 54, 50, true)
-      ns.Events.dispatch("ZONE_CHANGED_NEW_AREA")
-      assert.equal("flight", current().kind)
-      -- 87 yd short, still on the taxi
-      stand(1440, 51.5, 50, true)
-      ns.Events.dispatch("ZONE_CHANGED")
+      assert.same({ 1, 2 }, { Journey.progress() })
+      -- boarding at the flight master: the control is lost, the taxi starts
+      stand(1439, 40, 40, true)
+      ns.Events.dispatch("PLAYER_CONTROL_LOST")
       assert.equal("turnin", current().kind)
+      assert.same({ 2, 2 }, { Journey.progress() })
       lastWaypoint(1440, 34, 48)
+      -- the steps the map draws start at the next stop: the flight's town is behind
+      assert.same({ "turnin" }, { Journey.steps(1, 1)[1].kind })
       assert.same({}, env.errors)
     end)
 
@@ -494,15 +510,15 @@ describe("the Turn-in journey", function()
       planned({ FLIGHT, STATUETTE })
       Journey.start()
       local plans = ui.spy(ns.Journey, "plan")
-      -- flying over Durotar: no landing, and no plan from the air
+      -- flying over Durotar: the flight is taken (1.3.0), and no plan from the air
       stand(1411, 20, 50, true)
       ns.Events.dispatch("ZONE_CHANGED_NEW_AREA")
-      assert.equal("flight", current().kind)
-      -- in Ashenvale far from the flight point, on the taxi: still flying
+      assert.equal("turnin", current().kind)
+      -- in Ashenvale far from the flight point, on the taxi: the next stop stays current
       stand(1440, 80, 80, true)
       ns.Events.dispatch("ZONE_CHANGED_NEW_AREA")
-      assert.equal("flight", current().kind)
-      -- off the taxi there: landed
+      assert.equal("turnin", current().kind)
+      -- off the taxi there: landed where the flight goes, on the path
       stand(1440, 80, 80, false)
       ns.Events.dispatch("PLAYER_CONTROL_GAINED")
       assert.equal("turnin", current().kind)
@@ -641,7 +657,7 @@ describe("the Turn-in journey", function()
       env.C_Map.GetBestMapForUnit = function() return 1439 end
       ns.Events.dispatch("ZONE_CHANGED_NEW_AREA")
       assert.same({ "turnin", { 965 } }, { current().kind, current().quests })
-      -- flown: on the taxi it waits for the end point or the ground
+      -- flown: on the taxi it is taken (1.3.0), wherever the player is
       load()
       planned({ BACK, THUNDRIS })
       Journey.start()
@@ -650,9 +666,10 @@ describe("the Turn-in journey", function()
       assert.equal("flight", current().kind)
       stand(1440, 50, 50)
       ns.Events.dispatch("ZONE_CHANGED_NEW_AREA")
-      stand(1439, 45, 40, true)
-      ns.Events.dispatch("ZONE_CHANGED_NEW_AREA")
       assert.equal("flight", current().kind)
+      stand(1440, 50, 50, true)
+      ns.Events.dispatch("PLAYER_CONTROL_LOST")
+      assert.equal("turnin", current().kind)
       stand(1439, 37, 44.5, true)
       ns.Events.dispatch("ZONE_CHANGED")
       assert.equal("turnin", current().kind)

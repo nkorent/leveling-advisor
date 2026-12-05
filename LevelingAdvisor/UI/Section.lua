@@ -879,10 +879,14 @@ local function trackerRect()
   return rect
 end
 
--- The default spot (Style.mover's): from the quest tracker's corners.
+-- The default spot (Style.mover's): from the quest tracker's corners. settled: it was worked out
+-- from a tracker that showed.
+local settled = false
 local function defaultPlace()
-  local point, relPoint, x, y = Section.defaultSpot(trackerRect(), coord(method(UIParent, "GetWidth")), WIDTH)
+  local r = trackerRect()
+  local point, relPoint, x, y = Section.defaultSpot(r, coord(method(UIParent, "GetWidth")), WIDTH)
   spot = point == "TOP" and "under" or (relPoint == "BOTTOMLEFT" and "left" or "fallback")
+  settled = r ~= nil and rectShown and spot ~= "fallback"
   return point, relPoint, x, y
 end
 
@@ -999,7 +1003,13 @@ local function update()
   end
   frame:Show()
   placeCovers()
-  follow() -- the tracker grows with its quests: a spot under it moves along
+  -- The top stays put and the lines fill downwards (the owner, 2026-12-05). The default spot is
+  -- worked out again at login, after Edit Mode, a scale or screen change and when the tracker
+  -- loads; a refresh places it only until a shown tracker gave it (at login the tracker may not be
+  -- there yet), so the tracker growing and shrinking with its quests never moves the section. A
+  -- spot saved by its middle (before 1.3.0) is saved by its top from now on.
+  if not settled then follow() end
+  if mover then mover.keepTop() end
   followItem(not collapsed() and frame.block or nil, task)
 end
 

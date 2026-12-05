@@ -221,6 +221,13 @@ describe("The route goes on past the zone (0.9.0 Task 3)", function()
       assert.equal("Fly to Thelsamar, Loch Modan", ns.UI.Section.frame.lines[1].text:GetText())
       -- at the flight master: the same step
       assert.same(t, result(cleared(36, 45)))
+      -- on the taxi (1.3.0, the owner): the flight is taken; the guide points at the next point from
+      -- the air, not at the town flown from
+      env.UnitOnTaxi = function() return true end
+      t = result(cleared(36, 45))
+      assert.same({ 1081, "pickup" }, { t.questID, t.kind })
+      assert.equal(2, plan.leg)
+      env.UnitOnTaxi = nil
       -- landed at Thelsamar: the zone's route from there
       t = result(cleared(34, 50, LOCH_MODAN))
       assert.same({ 1081, "pickup" }, { t.questID, t.kind })

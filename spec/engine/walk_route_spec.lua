@@ -690,4 +690,215 @@ describe("WalkRoute", function()
       assert.is_true((find(chain({ { 0, 0 }, { 0, 100 } }), 0, 0, 0, 100)).found)
     end)
   end)
+
+  -----------------------------------------------------------------------------
+  -- 1.3.0 (Contract C): the way through the passes between zones, piece by piece.
+  -----------------------------------------------------------------------------
+  describe("chained searches: WalkRoute.chainJob(g, mapID, xs, ys, n, opts, sliced)", function()
+    -- The only way leaves the straight line by 700 yd, past SCOPE_YD; its bends are the passes.
+    local DETOUR = { { 0, 0 }, { 0, 700 }, { 3000, 700 }, { 3000, 0 } }
+    local function detour() return chain(DETOUR) end
+
+    -- A chain job through the points pts ({ {x, y}, ... }).
+    local function chainOf(g, pts, o, isSliced)
+      local xs, ys = {}, {}
+      for i, p in ipairs(pts) do xs[i], ys[i] = p[1], p[2] end
+      return WR.chainJob(g, 0, xs, ys, #pts, o, isSliced)
+    end
+
+    -- The whole chain at once: job, out.
+    local function through(g, pts, o)
+      o = o or {}
+      o.out = o.out or newOut()
+      local job = chainOf(g, pts, o, false)
+      assert.is_true(job.run())
+      return job, o.out
+    end
+
+    -- Runs a sliced job to its end: the number of runs.
+    local function runAll(job)
+      local runs = 0
+      repeat runs = runs + 1 until job.run() or runs > 10000
+      return runs
+    end
+
+    local function old() return { n = 2, x = { 1, 2 }, y = { 3, 4 } } end
+
+    it("runs one search per pair, in order, and joins them with each shared point once", function()
+      assert.equals("noway", (find(detour(), 0, 0, 3000, 0)).reason) -- past SCOPE_YD in one search
+      local calls, real = {}, WR.job
+      WR.job = function(...)
+        calls[#calls + 1] = { select(2, ...) }
+        return real(...)
+      end
+      local ok, job, out = pcall(through, detour(), DETOUR)
+      WR.job = real
+      assert(ok, job)
+      assert.is_true(job.found)
+      assert.is_false(job.partial)
+      assert.is_nil(job.reason)
+      assert.same(DETOUR, points(out))
+      assert.equals(1, out.first)
+      assert.equals(3, #calls)
+      for i = 1, 3 do
+        assert.same({ 0, DETOUR[i][1], DETOUR[i][2], DETOUR[i + 1][1], DETOUR[i + 1][2] },
+          { calls[i][1], calls[i][2], calls[i][3], calls[i][4], calls[i][5] })
+      end
+      -- the pieces' stats add up
+      assert.near(4400, job.stats.length, 1e-6)
+      assert.equals(4, job.stats.points)
+      assert.equals(3, job.stats.slices)
+      assert.equals(3, job.stats.pieces)
+      assert.is_true(job.stats.expanded >= 3 and job.stats.touched >= 6)
+    end)
+
+    it("with two points it is WalkRoute.job's search", function()
+      local g = grid(20, 20, 32, { seed = 3, open = 0.5 })
+      local _, plain = find(g, 5, 5, 600, 590)
+      local job, out = through(g, { { 5, 5 }, { 600, 590 } })
+      assert.is_true(job.found)
+      assert.same(points(plain), points(out))
+    end)
+
+    it("a later piece with no way: found and partial, the way up to the last piece found, its reason", function()
+      -- nothing within SNAP_YD of the target
+      local job, out = through(detour(), { { 0, 0 }, { 0, 700 }, { 3000, 700 }, { 3000, -900 } })
+      assert.is_true(job.found)
+      assert.is_true(job.partial)
+      assert.equals("nosnap", job.reason)
+      assert.same({ { 0, 0 }, { 0, 700 }, { 3000, 700 } }, points(out))
+      assert.equals(1, out.first)
+      assert.equals(2, job.stats.pieces)
+    end)
+
+    it("the first piece with no way: no way, as WalkRoute.job", function()
+      local out = old()
+      local job = through(detour(), { { 0, -900 }, { 0, 700 }, { 3000, 0 } }, { out = out })
+      assert.is_false(job.found)
+      assert.is_false(job.partial)
+      assert.equals("nosnap", job.reason)
+      assert.equals(0, out.n)
+      -- past MAX_WAY_YD, too
+      job, out = through(detour(), { { 0, 0 }, { 0, 6000 }, { 3000, 0 } })
+      assert.is_false(job.found)
+      assert.equals("far", job.reason)
+      assert.equals(0, out.n)
+    end)
+
+    it("sliced: one slice of one piece a run, the same way; each piece starts on a run of its own", function()
+      local g = grid(30, 30, 32, { open = 0.5, seed = 11 })
+      local pts = { { 5, 5 }, { 480, 480 }, { 920, 900 } }
+      local whole, wout = through(g, pts, { faction = 1, level = 10 })
+      assert.is_true(whole.found)
+      local out = newOut()
+      local job = chainOf(g, pts, { faction = 1, level = 10, out = out, sliceMoves = 7 }, true)
+      local runs = runAll(job)
+      assert.is_true(job.done and job.found)
+      assert.same(points(wout), points(out))
+      assert.equals(whole.stats.expanded, job.stats.expanded)
+      assert.equals(runs, job.stats.slices)
+      assert.is_true(job.stats.largestSlice <= 7)
+      -- without a slice limit each piece takes one run
+      job = chainOf(g, pts, { out = newOut() }, true)
+      assert.equals(2, runAll(job))
+    end)
+
+    it("leaves out as it was while it runs: a way drawn from it stays whole until the chain ends", function()
+      local out = old()
+      local job = chainOf(detour(), DETOUR, { out = out }, true)
+      assert.is_false(job.run()) -- the first piece found
+      assert.same(old(), out)
+      runAll(job)
+      assert.same(DETOUR, points(out))
+    end)
+
+    it("a pass point joins the layer the piece before ended on: no jump between a bridge and the ground", function()
+      -- 1 (0,0) ground, up onto a bridge 2 (100,0) at the pass and on over 4 (200,0) to 5 (300,0);
+      -- 3 (100,10) is the ground under the bridge, a cheaper way to 5 that 1 does not reach
+      local edges = {}
+      both(edges, 1, 2, 1.0)
+      both(edges, 2, 4, 1.6)
+      both(edges, 4, 5, 1.6)
+      both(edges, 3, 5, 1.0)
+      local g = graph({ { 0, 0, 0 }, { 100, 0, 1 }, { 100, 10, 0 }, { 200, 0, 1 }, { 300, 0, 0 } }, edges)
+      local job, out = through(g, { { 0, 0 }, { 100, 0 }, { 300, 0 } })
+      assert.is_true(job.found)
+      assert.same({ { 0, 0 }, { 100, 0 }, { 200, 0 }, { 300, 0 } }, points(out))
+      assert.is_false(passes(out, 100, 10))
+    end)
+
+    it("cancel: no way, out as it was, the search's arrays free", function()
+      local g = grid(20, 20, 32, { seed = 3 })
+      local out = old()
+      local job = chainOf(g, { { 0, 0 }, { 320, 320 }, { 608, 608 } }, { out = out, sliceMoves = 5 }, true)
+      assert.is_false(WR.busy())
+      assert.is_false(job.run())
+      assert.is_true(WR.busy())
+      job.cancel()
+      assert.is_false(WR.busy())
+      assert.is_true(job.run())
+      assert.is_false(job.found)
+      assert.equals("cancelled", job.reason)
+      assert.same(old(), out)
+      assert.is_true((find(g, 0, 0, 608, 608)).found)
+    end)
+
+    it("a piece whose arrays another job took: superseded, out as it was", function()
+      local g = grid(20, 20, 32, { seed = 3 })
+      local out = old()
+      local job = chainOf(g, { { 0, 0 }, { 320, 320 }, { 608, 608 } }, { out = out, sliceMoves = 5 }, true)
+      assert.is_false(job.run())
+      assert.is_true((find(chain({ { 0, 0 }, { 0, 100 } }), 0, 0, 0, 100)).found)
+      assert.is_true(job.run())
+      assert.is_false(job.found)
+      assert.equals("superseded", job.reason)
+      assert.same(old(), out)
+    end)
+
+    it("a later piece never takes the arrays from another job: the chain ends superseded, the other runs on", function()
+      local out = old()
+      local job = chainOf(detour(), DETOUR, { out = out }, true)
+      assert.is_false(job.run()) -- the first piece found; the arrays free
+      assert.is_false(WR.busy())
+      local other = WR.job(grid(20, 20, 32, { seed = 3 }), 0, 0, 0, 608, 608, { out = newOut(), sliceMoves = 5 }, true)
+      assert.is_false(other.run())
+      assert.is_true(WR.busy())
+      assert.is_true(job.run())
+      assert.is_false(job.found)
+      assert.equals("superseded", job.reason)
+      assert.same(old(), out)
+      runAll(other)
+      assert.is_true(other.found)
+      assert.is_false(WR.busy())
+    end)
+
+    it("an error in a piece ends the chain once with its error and no way", function()
+      local g = detour()
+      local out = old()
+      local job = chainOf(g, DETOUR, { out = out }, true)
+      assert.is_false(job.run())
+      g.edges = function() error("broken tile") end
+      local ok, err = pcall(job.run)
+      assert.is_false(ok)
+      assert.matches("broken tile", err)
+      assert.is_true(job.done)
+      assert.is_false(job.found)
+      assert.equals("error", job.reason)
+      assert.equals(0, out.n)
+      assert.is_true(job.run())
+      assert.is_false(WR.busy())
+    end)
+
+    it("busy(): whether a job holds the search's arrays", function()
+      assert.is_false(WR.busy())
+      local job = WR.job(grid(20, 20, 32, { seed = 3 }), 0, 0, 0, 608, 608, { out = newOut(), sliceMoves = 5 }, true)
+      assert.is_false(WR.busy()) -- made, not yet run
+      assert.is_false(job.run())
+      assert.is_true(WR.busy())
+      runAll(job)
+      assert.is_false(WR.busy())
+      find(detour(), 0, 0, 0, 700)
+      assert.is_false(WR.busy())
+    end)
+  end)
 end)

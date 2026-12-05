@@ -1,5 +1,47 @@
 # Changelog
 
+## 1.3.0 — 5 December 2026 · Release
+*The way through the passes between zones: the Turn-in route and the dots on the map now follow the roads and passes from zone to zone, not a straight line over the mountains. Also: the section's top stays put, and a flight moves the waypoint on as soon as you take off.*
+
+### New
+- **The whole Turn-in route on the map follows the ground.** Every walk of the route is drawn as gold dots along the roads and through the passes between zones, not only the walk to the next stop. The walks are found in the background, one after the other, after the way to your next stop. Until a walk is found, or where none is found, its gold line runs through the passes it takes, never straight across a zone's border. Flights, boats, zeppelins, the tram, portals, the Hearthstone and swims keep their straight gold line.
+- **The way to your next point goes through the passes.** When your next point is in another zone, the dots are found piece by piece: to the pass, from pass to pass, then to the point. A road that bends far from the straight line is now found. If one piece is not found, the dots stop at the end of the last piece found.
+- **The compass points along the way.** While the dots show and you are on them, the compass arrow points about 40 yards ahead along them, not straight at the target over a cliff. The yards it shows are still the distance to the target.
+
+### Changed
+- **Walks from one zone into another go through the passes.**
+  - *Before:* the guide priced every walk as a straight line, mountains or not. A Horde character with quests to hand in at Gilveradin Sunchaser in The Hinterlands was sent to Hammerfall, which is nearer in a straight line, and from there over the mountains into The Hinterlands.
+  - *Now:* a walk into another zone goes to a pass out of your zone, through the passes, then on to the point. The guide knows 349 such passes, every place a character can walk from one zone into the next, taken from the game's terrain. In that case the route flies to Tarren Mill and takes the road from Hillsbrad into The Hinterlands. This applies to the Turn-in route, to the way into your route's next zone, and to the time estimates.
+- **The Leveling Advisor section's top stays where it is.**
+  - *Before:* next to the quest tracker the section followed the tracker on every update, so its top moved up and down as the tracker grew and shrank with your quests. Dragged into the middle of the screen, it was anchored by its middle and grew both up and down.
+  - *Now:* once the section is placed, its top stays where it is and its lines fill downwards. A drag is saved by the top edge. A spot saved by an earlier version is kept by its top from the first update.
+
+### Fixed
+- **Flying, the waypoint stayed on the town you flew from.** Before: during a flight, the pin and the map's line still pointed at the flight master you had left. Now: as soon as you are on the taxi, the flight counts as taken, and the waypoint and the line move to the next point of the route, both on the Turn-in route and on the way into your route's next zone.
+
+### Good to know
+- **Updating:** Restart the game after updating; a /reload is not enough (new files: Data/Passes.lua, Engine/Passes.lua, Core/JourneyWalks.lua). Until you restart, the guide prices walks in a straight line and draws the route as before. Everything else works.
+- **Walks within one zone are still straight** when the guide orders your steps. Mountains inside a zone come later.
+- **Some passes are one way.** A ledge you can drop down but not climb is a pass in one direction only. A pass that starts on a ledge your zone's ground never leads to is not used to leave the zone. The pass between Arathi Highlands and The Hinterlands is such a ledge.
+- **Placed under the quest tracker**, the section no longer moves down when the tracker grows, so a long tracker can now reach over it. Drag the section by its header to where you want it.
+- **The Steamwheedle Port boat to Riverglades** is confirmed in game for both factions.
+
+### Under the hood
+- The owner's report (5 December 2026): "trebao sam ic u tarren mill i onda kroz put koji vodi u hinterlands … moras UVIJEK gledati gdje su prelazi izmedu zona i prema tome racunati put i tako ga i iscrtati na mapi". Also: "vrh bi uvijek trebao biti anchor", and "kad letim na flying pathu … maknuti pin sa mape na iduci point".
+- **The passes.** `python -m pipeline passes` derives them from the shipped walk graph (Data/Walk*.lua) and Shortest Path Forever's zone map. It writes Data/Passes.lua, 57 KB: 349 crossings (194 in the Eastern Kingdoms, 155 in Kalimdor) and 2,460 walks between a zone's passes inside it.
+  - Crossings closer than 100 yd merge into one pass. A pass longer than 400 yd along its border is split.
+  - A crossing is flagged when a walk from a point cannot start there (its start is a ledge the zone's ground never reaches) or cannot end there (its landing never leads to the zone's ground). A zone's ground is its strongly connected parts of 500 nodes or more, plus its largest part.
+  - Engine/Passes.lua searches them with Dijkstra, and makes no table per search.
+- **The Turn-in route's planner** (Engine/Journey.lua) prices a walk across zones as the shortest chain through the passes. It falls back to the straight line when no chain joins the two zones, so a gap in the data drops no quest. Each step carries `via`, the passes of the walk before it.
+  - The route's own evaluation (`tools/journey-eval.lua`, 546 cases) now totals 729 h instead of 597 h, because the walks are priced as the ground allows. The fastest order still matches the brute-force optimum on all 240 small cases.
+  - A plan takes up to about 15 ms longer: at most 121 ms, without the JIT.
+  - The zone route's own order (`tools/route-eval.lua`) is unchanged.
+- **The way** (Core/Way.lua) searches its pieces with the new `WalkRoute.chainJob`. The background walks of the Turn-in route (new Core/JourneyWalks.lua) search only while the way does not. They keep at most 12 walks, and never search in combat.
+- **Golden cases on the shipped data:**
+  - the owner's Horde case flies to Tarren Mill, and the same plan without the passes flies to Hammerfall;
+  - Tarren Mill's flight master to Gilveradin Sunchaser walks 1,790 yd through the Hillsbrad pass;
+  - from Hammerfall it is 3,233 yd, through Hillsbrad.
+
 ## 1.2.0 — 3 December 2026 · Release
 *A welcome window and a guided tour, a guide that asks before it changes zone, "Recalculate route", and quests that share an item collected together.*
 

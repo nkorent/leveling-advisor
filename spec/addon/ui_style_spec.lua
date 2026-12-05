@@ -1,10 +1,9 @@
 local ui = require("spec.helpers.ui")
 
 describe("UI.Style", function()
-  local ns, S, fake
+  local ns, S, fake, env
   before_each(function()
-    local _
-    ns, _, fake = ui.load({ noData = true })
+    ns, env, fake = ui.load({ noData = true })
     S = ns.UI.Style
   end)
 
@@ -26,6 +25,39 @@ describe("UI.Style", function()
         bare.UI.Style.contextMenu(owner, "T", function() called = true end)
       end)
       assert.is_false(called)
+    end)
+  end)
+
+  describe("mover", function()
+    it("a scaled frame dropped mid-screen is saved by its top, in on-screen px (the compass)", function()
+      local UIParent = env.UIParent
+      local f = fake.newFrame("Frame", nil, UIParent)
+      f.GetScale = function() return 2 end
+      f.GetEffectiveScale = function() return 2 end
+      f.GetTop = function() return 300 end -- 600 px on screen
+      UIParent.GetTop = function() return 1080 end
+      UIParent.GetEffectiveScale = function() return 1 end
+      local mover = S.mover(f, "compassPos", function() return "TOP", "TOP", 0, 0 end, true)
+      mover.startDrag()
+      f:ClearAllPoints()
+      f:SetPoint("LEFT", UIParent, "LEFT", 50, 10)
+      mover.stopDrag()
+      -- the top 480 px under the screen's top; x 50 frame units = 100 px
+      assert.same({ point = "TOPLEFT", relPoint = "TOPLEFT", x = 100, y = -480 }, ns.Settings.get("compassPos"))
+      assert.same({ "TOPLEFT", UIParent, "TOPLEFT", 50, -240 }, { f:GetPoint(1) })
+    end)
+
+    it("keeps the client's anchor when the top cannot be read", function()
+      local UIParent = env.UIParent
+      local f = fake.newFrame("Frame", nil, UIParent)
+      local mover = S.mover(f, "compassPos", function() return "TOP", "TOP", 0, 0 end)
+      mover.startDrag()
+      f:ClearAllPoints()
+      f:SetPoint("CENTER", UIParent, "CENTER", 5, 6)
+      mover.stopDrag()
+      assert.same({ point = "CENTER", relPoint = "CENTER", x = 5, y = 6 }, ns.Settings.get("compassPos"))
+      mover.keepTop() -- still unreadable: nothing
+      assert.same({ point = "CENTER", relPoint = "CENTER", x = 5, y = 6 }, ns.Settings.get("compassPos"))
     end)
   end)
 

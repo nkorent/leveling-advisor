@@ -11,6 +11,7 @@
   python -m pipeline walk [--fetch] [--spf DIR] [--maps MAP ...] [--workers N] [--data DIR] [--census FILE]
                           [--out DIR] [--report FILE]
   python -m pipeline walk --sample-fixture FILE   # the Lua specs' sample tiles (spec/fixtures/walk_sample.lua)
+  python -m pipeline passes [--spf DIR] [--data DIR] [--census FILE] [--out DIR] [--report FILE]
 """
 from __future__ import annotations
 
@@ -141,6 +142,11 @@ def cmd_walk(args) -> int:
     return walk.run(args, log=lambda m: print(m, flush=True))
 
 
+def cmd_passes(args) -> int:
+    from pipeline import passes
+    return passes.run(args, log=lambda m: print(m, flush=True))
+
+
 def cmd_census(args) -> int:
     src = Path(args.input)
     if not src.is_file():
@@ -243,6 +249,15 @@ def main(argv=None) -> int:
     w.add_argument("--sample-fixture", default=None, metavar="FILE",
                    help="write the Lua specs' sample tiles and their expected decoding to FILE, and stop")
     w.set_defaults(func=cmd_walk)
+
+    s = sub.add_parser("passes", help="the passes between zones (LevelingAdvisor/Data/Passes.lua) from the shipped "
+                                      "walk graph and SPF's zone map (see data/REFERENCE_SOURCES.md)")
+    s.add_argument("--spf", default="data/vendor/spf", help="SPF checkout (git-ignored): Data/ZoneCells.lua, Data/Taxi.lua")
+    s.add_argument("--data", default="LevelingAdvisor/Data", help="our Data files (Walk0.lua, Walk1.lua, Zones.lua)")
+    s.add_argument("--census", default="data/census/maps.json")
+    s.add_argument("--out", default="LevelingAdvisor/Data")
+    s.add_argument("--report", default="data/build/passes-report.json")
+    s.set_defaults(func=cmd_passes)
     args = ap.parse_args(argv)
     return args.func(args)
 

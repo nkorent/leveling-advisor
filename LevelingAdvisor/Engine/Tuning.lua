@@ -196,6 +196,14 @@ ns.Tuning = {
     -- segments; within DONE_YD of the target the way ends (the game's waypoint goes at ~40 yd).
     AHEAD = 16,
     DONE_YD = 10,
+    -- The compass (1.3.0, UI/Compass.lua): while a way is drawn and the player is within OFF_YD
+    -- of its start, the arrow aims at the way's point COMPASS_AHEAD_YD along it from there, not
+    -- straight at the target. 40: a turn of the way shows some 5 s ahead on foot (7 yd/s) and 3 s
+    -- mounted; it is well past the walk graph's node spacing (8-24 yd) and the start's lag between
+    -- progress steps (PROGRESS_S: some 3.5 yd mounted), so the arrow keeps steady over the way's
+    -- small bends, and short enough to follow a switchback's legs rather than cut across them.
+    -- Within 40 yd of the target the compass hides anyway (MapPins.ARRIVAL_YARDS).
+    COMPASS_AHEAD_YD = 40,
     -- When the way is looked for (Core/Way.lua): the guide's target and the player's place are
     -- checked every CHECK_S, the progress every PROGRESS_S. A new target, a new continent,
     -- leaving an instance or a jump of more than JUMP_YD between two checks (the Hearthstone, a
@@ -218,5 +226,11 @@ ns.Tuning = {
     MAP_MAX_DOTS = 200,
     MINIMAP_DOT_PX = 10,
     MINIMAP_MAX_DOTS = 48,
+    -- The Turn-in journey's walking legs on the world map (1.3.0, Core/JourneyWalks.lua): at most
+    -- LEG_MAX legs searched are kept, a walk of at most LEG_POINTS points each (a longer one is
+    -- thinned evenly). A found way has a point every 30 yd or so (tools/way-eval.lua: 135 points
+    -- for 4,200 yd), so 256 hold some 7,500 yd; all of them take at most about 100 KB.
+    LEG_MAX = 12,
+    LEG_POINTS = 256,
   },
 }

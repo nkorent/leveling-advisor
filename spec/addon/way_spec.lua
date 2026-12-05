@@ -11,10 +11,14 @@
 local ui = require("spec.helpers.ui")
 local chunk = require("spec.helpers.chunk")
 local fakeGraph = require("spec.helpers.walk_graph_fake")
+local fakePasses = require("spec.helpers.passes_fake")
 
 local MAPS = {
   [1439] = { continent = 1, top = 1000, left = 1000, size = 1000 },
   [1432] = { continent = 0, top = 5000, left = 5000, size = 1000 },
+  -- 1.3.0: Ashenvale (1440) south of Darkshore, world x -1000..0; 9999 a cave's map in it
+  [1440] = { continent = 1, top = 0, left = 1000, size = 1000 },
+  [9999] = { continent = 1, top = 0, left = 1000, size = 1000 },
 }
 local CODE = { "Core/Way.lua", "Engine/WalkGraph.lua", "Engine/WalkRoute.lua", "UI/WayMap.lua", "UI/WayMinimap.lua" }
 
@@ -22,22 +26,23 @@ local CODE = { "Core/Way.lua", "Engine/WalkGraph.lua", "Engine/WalkRoute.lua", "
 local function spot(wx, wy) return { mapID = 1439, x = (1000 - wy) / 10, y = (1000 - wx) / 10 } end
 
 -- A grid of nodes 50 yd apart over world x and y 0..1000 on continent 1, joined to their 8
--- neighbours both ways (all on the road). opts.hole = { x1, x2, y1, y2 }: no nodes in it.
+-- neighbours both ways (all on the road). opts.hole = { x1, x2, y1, y2 }: no nodes in it;
+-- opts.south: from world x -500 (Ashenvale's north); opts.wall(x, y): true drops the node there.
 local function grid(opts)
   opts = opts or {}
   local nodes, edges, at = {}, {}, {}
   local function key(i, j) return i * 100 + j end
-  for i = 0, 20 do
+  for i = opts.south and -10 or 0, 20 do
     for j = 0, 20 do
       local x, y = i * 50, j * 50
       local h = opts.hole
-      if not (h and x >= h[1] and x <= h[2] and y >= h[3] and y <= h[4]) then
+      if not (h and x >= h[1] and x <= h[2] and y >= h[3] and y <= h[4]) and not (opts.wall and opts.wall(x, y)) then
         nodes[#nodes + 1] = { x, y, 0, 0, 0, false }
         at[key(i, j)] = #nodes
       end
     end
   end
-  for i = 0, 20 do
+  for i = opts.south and -10 or 0, 20 do
     for j = 0, 20 do
       local a = at[key(i, j)]
       if a then
@@ -100,7 +105,10 @@ describe("Core/Way", function()
     searches = {}
     local job = ns.WalkRoute.job
     ns.WalkRoute.job = function(...)
-      searches[#searches + 1] = { select(2, ...) }
+      local s = { select(2, ...) }
+      -- the ends' layers as they were asked (a chain's pieces share one opts table)
+      s.fromLayer, s.toLayer = s[6].fromLayer, s[6].toLayer
+      searches[#searches + 1] = s
       return job(...)
     end
     told, progressed = 0, 0
@@ -594,6 +602,240 @@ describe("Core/Way", function()
     assert.equal(1, started)
     assert.is_true(Way.current().version ~= v0)
     noErrors()
+  end)
+
+  -----------------------------------------------------------------------------
+  -- 1.3.0 (Contract C): the way through the passes between zones.
+  -----------------------------------------------------------------------------
+  describe("through the passes", function()
+    -- Ashenvale's spot (0-100) at world (wx, wy).
+    local function south(wx, wy) return { mapID = 1440, x = (1000 - wy) / 10, y = -wx / 10 } end
+    -- A wall along world x = 0 between Darkshore and Ashenvale, with one gap at (0, 900): the pass.
+    local function walled(hole)
+      return grid({ south = true, hole = hole, wall = function(x, y) return x == 0 and y ~= 900 end })
+    end
+    -- The pass both ways, and a crossing on the other continent (Contract P's rows).
+    local function passes(crossings)
+      return fakePasses({ crossings = crossings or {
+        { 1439, 1440, 10, 100, 1, 0, 900 },
+        { 1440, 1439, 10, 0, 1, 0, 900 },
+        { 1439, 1440, 50, 50, 0, 500, 500 },
+      } })
+    end
+
+    -- The addon with the wall and P (o.P; false: Passes.get() gives nil), the player at
+    -- (300, 100) in Darkshore (C_Map.GetBestMapForUnit by the side of the wall; 9999 a cave map
+    -- under Ashenvale), then the target o.target (default Ashenvale's (-300, 100)). o.hole: as
+    -- grid's; o.load: ui.load options.
+    local P
+    local function across(o)
+      o = o or {}
+      load({ graph = walled(o.hole), load = o.load })
+      env.C_Map.GetBestMapForUnit = function() return world.x >= 0 and 1439 or 1440 end
+      local info = env.C_Map.GetMapInfo
+      env.C_Map.GetMapInfo = function(mapID)
+        if mapID == 9999 then return { mapID = 9999, mapType = 4, parentMapID = 1440 } end
+        return info(mapID)
+      end
+      P = o.P == nil and passes() or o.P or nil
+      ns.Passes = { get = function() return P end }
+      walk(300, 100)
+      target = o.target or south(-300, 100)
+      Way.refresh()
+      fake.flush()
+    end
+
+    -- Whether the way passes world (x, y).
+    local function passesBy(w, x, y)
+      for i = 1, w.n do
+        if math.abs(w.x[i] - x) < 0.01 and math.abs(w.y[i] - y) < 0.01 then return true end
+      end
+      return false
+    end
+
+    -- Walks the player along the way's points, at most 50 yd a check.
+    local function follow(w)
+      local px, py = {}, {}
+      for i = w.first, w.n do px[#px + 1], py[#py + 1] = w.x[i], w.y[i] end
+      for i = 2, #px do
+        local d = math.sqrt((px[i] - world.x) ^ 2 + (py[i] - world.y) ^ 2)
+        local steps = math.max(1, math.ceil(d / 50))
+        local x0, y0 = world.x, world.y
+        for s = 1, steps do
+          walk(x0 + (px[i] - x0) * s / steps, y0 + (py[i] - y0) * s / steps)
+          step(1)
+        end
+      end
+    end
+
+    it("a target in another zone: the way goes through the pass, a search per piece", function()
+      across({ P = false })
+      assert.is_nil(Way.current()) -- the gap lies past SCOPE_YD of the straight line
+      assert.equal(1, #searches)
+      across()
+      local w = Way.current()
+      assert.is_table(w)
+      assert.is_false(w.partial)
+      assert.same({ 300, 100 }, { w.x[1], w.y[1] })
+      assert.same({ -300, 100 }, { w.x[w.n], w.y[w.n] })
+      assert.same({ -300, 100 }, { w.tx, w.ty })
+      assert.is_true(passesBy(w, 0, 900))
+      assert.equal(1, told)
+      -- one search per piece, in order, with the player's faction and level and the ends' layers
+      assert.equal(2, #searches)
+      assert.same({ 1, 300, 100, 0, 900 }, { unpack(searches[1], 1, 5) })
+      assert.same({ 1, 0, 900, -300, 100 }, { unpack(searches[2], 1, 5) })
+      assert.equal(1, searches[1][6].faction)
+      assert.equal(20, searches[2][6].level)
+      assert.is_false(searches[1].fromLayer) -- the player's: not known
+      assert.equal(0, searches[2].toLayer) -- the target's: the ground
+      -- seeded with the straight yards from the player to each crossing out of their zone, on
+      -- their continent
+      assert.near(math.sqrt(300 ^ 2 + 800 ^ 2), P.seeds[1], 1e-9)
+      assert.is_nil(P.seeds[2]) -- out of Ashenvale
+      assert.is_false(P.seeds[3]) -- on the other continent
+      local line = Way.debugLine()
+      assert.truthy(line:find("way: found", 1, true), line)
+      assert.truthy(line:find("passes 1", 1, true), line)
+      noErrors()
+    end)
+
+    it("a target in the player's zone: one search as today, the passes not searched", function()
+      across({ target = spot(300, 700) })
+      local w = Way.current()
+      assert.is_table(w)
+      assert.is_false(w.partial)
+      assert.equal(1, #searches)
+      assert.equal(w, searches[1][6].out)
+      assert.is_nil(P.calls.search)
+      noErrors()
+    end)
+
+    it("no chain of passes joins the zones, a zone the passes lack, or no passes: one search as today", function()
+      across({ P = passes({ { 1440, 1439, 10, 0, 1, 0, 900 } }) }) -- only into Darkshore
+      assert.equal(1, P.calls.search)
+      assert.equal(1, #searches)
+      assert.equal(300, searches[1][2])
+      assert.equal(-300, searches[1][4])
+      assert.is_nil(Way.current())
+      across({ P = passes({ { 1439, 1411, 10, 100, 1, 0, 900 }, { 1411, 1439, 10, 100, 1, 0, 900 } }) })
+      assert.is_nil(P.calls.search)
+      assert.equal(1, #searches)
+      across({ P = false })
+      assert.equal(1, #searches)
+      -- a Passes module that fails: as today, reported
+      across({ P = passes() })
+      assert.equal(2, #searches) -- the chain's two pieces
+      P.search = function() error("broken passes") end
+      target = south(-300, 150)
+      Way.refresh()
+      fake.flush()
+      assert.equal(3, #searches)
+      assert.same({ 300, 100, -300, 150 }, { unpack(searches[3], 2, 5) })
+      assert.equal(Way.current() or false, false) -- one search as before: the wall in the way
+      assert.equal(1, #env.errors)
+      assert.truthy(tostring(env.errors[1]):find("broken passes", 1, true))
+    end)
+
+    it("a cave's or building's map counts as its zone, as Adapter.spot does", function()
+      -- the data (the fixture) knows Darkshore and Ashenvale, not the cave
+      across({ load = { noData = false }, target = { mapID = 9999, x = 90, y = 30 } })
+      assert.equal(2, #searches)
+      assert.same({ 1, 0, 900, -300, 100 }, { unpack(searches[2], 1, 5) })
+      assert.equal(1, searches[2].toLayer) -- the cave's floor
+      assert.is_table(Way.current())
+      -- without the data the cave's map is its own, which no pass leads into
+      across({ target = { mapID = 9999, x = 90, y = 30 } })
+      assert.equal(1, #searches)
+      noErrors()
+    end)
+
+    it("a later piece with no way: the way drawn up to the pass and no further; at its end it is done", function()
+      across({ hole = { -350, -250, 50, 150 } }) -- no node near the target
+      local w = Way.current()
+      assert.is_table(w)
+      assert.is_true(w.partial)
+      assert.same({ 300, 100 }, { w.x[1], w.y[1] })
+      assert.same({ 0, 900 }, { w.x[w.n], w.y[w.n] })
+      assert.same({ -300, 100 }, { w.tx, w.ty })
+      local line = Way.debugLine()
+      assert.truthy(line:find("way: partial (nosnap)", 1, true), line)
+      -- walked to its end: no way, and no search again while the player stays there
+      follow(w)
+      assert.is_nil(Way.current())
+      assert.equal(2, #searches)
+      step(3)
+      assert.equal(2, #searches)
+      -- going on RETRY_YD into Ashenvale looks again from there
+      walk(-50, 850)
+      step(1)
+      walk(-100, 800)
+      step(1)
+      assert.equal(3, #searches)
+      assert.equal(-100, searches[3][2])
+      noErrors()
+    end)
+
+    it("Way.searching(): true while its own search is wanted or under way (a chain between pieces too)", function()
+      across()
+      assert.is_false(Way.searching())
+      local q = {}
+      ns.Advisor.scheduler.addJob = function(_, fn) q[#q + 1] = fn end
+      target = south(-300, 150)
+      Way.refresh()
+      assert.is_true(Way.searching()) -- made, not yet run
+      assert.is_false(q[1]()) -- the first piece found
+      assert.is_false(ns.WalkRoute.busy())
+      assert.is_true(Way.searching())
+      assert.is_true(q[1]())
+      assert.is_table(Way.current())
+      assert.is_false(Way.searching())
+      -- a search due in combat waits for the end of the fight: wanted
+      fake.combat(true)
+      walk(300, 300) -- 200 yd: a jump
+      step(1)
+      assert.equal(1, #q)
+      assert.is_true(Way.searching())
+      fake.combat(false)
+      ns.Events.dispatch("PLAYER_REGEN_ENABLED")
+      assert.equal(2, #q)
+      assert.is_true(Way.searching())
+      repeat until q[2]()
+      assert.is_false(Way.searching())
+      -- no target, or a target on another continent: nothing wanted
+      target = { mapID = 1432, x = 50, y = 50 }
+      step(1)
+      assert.is_false(Way.searching())
+      target = nil
+      Way.refresh()
+      assert.is_false(Way.searching())
+      noErrors()
+    end)
+
+    it("a search of its own whose arrays another job took is looked for again; the way drawn stays", function()
+      across()
+      local v = Way.current().version
+      local q = {}
+      ns.Advisor.scheduler.addJob = function(_, fn) q[#q + 1] = fn end
+      walk(300, 250) -- 150 yd: a jump
+      step(1)
+      assert.equal(1, #q)
+      assert.is_false(q[1]()) -- the first piece found
+      -- a background search (against Contract C) takes the arrays between the pieces
+      local other = ns.WalkRoute.job(fakeGraph(grid()), 1, 0, 0, 500, 500, { sliceMoves = 5 }, true)
+      assert.is_false(other.run())
+      assert.is_true(q[1]()) -- the second piece does not take them: superseded
+      assert.equal(v, Way.current().version)
+      assert.is_true(Way.searching())
+      repeat until other.run()
+      step(1)
+      assert.equal(2, #q)
+      repeat until q[2]()
+      local w = Way.current()
+      assert.equal(v + 1, w.version)
+      assert.same({ 300, 250 }, { w.x[1], w.y[1] })
+      noErrors()
+    end)
   end)
 end)
 

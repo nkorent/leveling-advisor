@@ -33,13 +33,38 @@ local _, ns = ...
 --                       that throws ends the job ("error") and job.run throws that error once.
 --   job.cancel()        ends the job with no way; out stays as it was.
 --   Done: job.found; out.n, out.x[1..n], out.y[1..n] (the player, the edges' bend points and the
---   nodes, the target; smoothed) and out.first = 1. With no way, job.reason: "nodata", "far"
+--   nodes, the target; smoothed) and out.first = 1; job.endLayer, the layer of the node the way
+--   ends on. With no way, job.reason: "nodata", "far"
 --   (past MAX_WAY_YD), "nosnap" (no node in reach of an end), "budget" (it would reach more than
 --   NODE_BUDGET nodes), "noway", "cap" (past CAP_FACTOR x D + CAP_YD) or "error", and out.n = 0;
 --   or "cancelled" / "superseded" (another job took the search's arrays), out as it was.
 --   job.stats: expanded (both searches' when retried), touched (nodes reached), retried, slices,
 --   largestSlice, longestSliceMs, usedMs, length (the walk before smoothing, yd), cost, points.
---   One search runs at a time: the jobs share the search's arrays (reused, never rebuilt).
+--   One search runs at a time: the jobs share the search's arrays (reused, never rebuilt). A job
+--   claims them at its first run, so a background search is made and run only while the way's own
+--   is not wanted (Way.searching) and no job holds them (busy).
+--
+-- WalkRoute.chainJob(g, mapID, xs, ys, n, opts, sliced) -> job (1.3.0, Contract C)
+--   A walk through the points 1..n (world yards xs[i], ys[i]: the player, the passes' points
+--   between zones, the target): one WalkRoute.job per pair i, i + 1 in order, each kept to its own
+--   ends' box, so a road that bends far from the straight line is still found. opts as job's;
+--   fromLayer joins point 1, toLayer point n; a pass point ends a piece on the nearest nodes of
+--   each layer and starts the next on the layer that piece ended on (job.endLayer: a bridge's, not
+--   the ground's under it). The job is WalkRoute.job's (run, cancel, done, found, reason, stats,
+--   out, error), plus partial:
+--     * every piece found: found; out the pieces joined, each shared point once; out.first = 1;
+--     * a later piece with no way: found and partial; out ends where the last piece found ends,
+--       reason is the failed piece's;
+--     * the first piece with no way: no way (out.n = 0), as WalkRoute.job;
+--     * cancelled, or superseded (another job took the arrays during a piece, or held them when a
+--       later piece was to start: a later piece never takes them): no way, out as it was;
+--     * an error: no way (out.n = 0), thrown once.
+--   The pieces are joined in the job's own arrays and copied into out when it ends, so a way drawn
+--   from out stays whole meanwhile. Sliced, a run is one slice of one piece; each piece starts on a
+--   run of its own. stats: the pieces' expanded, touched, slices and usedMs added up (largestSlice,
+--   longestSliceMs the largest; retried any), length and cost of the pieces found, pieces (found)
+--   and points (out.n).
+-- WalkRoute.busy() -> bool: a job holds the search's arrays (a search under way).
 --
 -- WalkRoute.smooth(out, open, r) -> n
 --   Drops out's middle points in place: a straight cut from a kept point to a later one replaces
@@ -346,6 +371,7 @@ function WalkRoute.job(g, mapID, fromX, fromY, toX, toY, opts, sliced)
     stats.expanded = budget.evaluated - 1 -- the goal's pop expands nothing
 
     local count = build(g, goal, out, fromX, fromY, toX, toY)
+    job.endLayer = select(3, g:node(ids[goal]))
     local X, Y, L = out.x, out.y, 0
     for i = 2, count do L = L + dist(X[i - 1], Y[i - 1], X[i], Y[i]) end
     stats.length, stats.cost = L, fs[goal]
@@ -403,6 +429,114 @@ function WalkRoute.release()
   slot, ids, gs, fs, par, hp, heap = {}, {}, {}, {}, {}, {}, {}
   touched, heapN = 0, 0
   return true
+end
+
+function WalkRoute.busy()
+  return owner ~= nil
+end
+
+-- Chained searches (1.3.0) --------------------------------------------------------------------
+-- The points out of one piece (from, to) after the n points of acc (from the 2nd: the shared point
+-- once); acc's new count.
+local function append(acc, n, from)
+  local X, Y, PX, PY = acc.x, acc.y, from.x, from.y
+  for i = n == 0 and 1 or 2, from.n do
+    n = n + 1
+    X[n], Y[n] = PX[i], PY[i]
+  end
+  return n
+end
+
+-- The stats of a piece added to the chain's.
+local function addStats(s, p, found)
+  s.expanded, s.touched = s.expanded + (p.expanded or 0), s.touched + (p.touched or 0)
+  s.retried = s.retried or p.retried
+  s.slices, s.usedMs = s.slices + (p.slices or 0), s.usedMs + (p.usedMs or 0)
+  if (p.largestSlice or 0) > s.largestSlice then s.largestSlice = p.largestSlice end
+  if (p.longestSliceMs or 0) > s.longestSliceMs then s.longestSliceMs = p.longestSliceMs end
+  if found then
+    s.pieces, s.length, s.cost = s.pieces + 1, s.length + (p.length or 0), s.cost + (p.cost or 0)
+  end
+end
+
+function WalkRoute.chainJob(g, mapID, xs, ys, n, opts, sliced)
+  opts = opts or {}
+  local out = opts.out or { n = 0, x = {}, y = {} }
+  local stats = { expanded = 0, touched = 0, slices = 0, largestSlice = 0, longestSliceMs = 0, usedMs = 0,
+    length = 0, cost = 0, pieces = 0 }
+  local job = { out = out, stats = stats, done = false, found = false, partial = false }
+  -- the pieces found so far, joined (acc.n points), and the piece under way's out
+  local acc, piece = { n = 0, x = {}, y = {} }, { n = 0, x = {}, y = {} }
+  local po = {} -- a piece's opts: the chain's, with its own out and ends' layers
+  for key, v in pairs(opts) do po[key] = v end
+  po.out = piece
+  local k, cur, endLayer = 0, nil, nil -- the piece under way (points k to k + 1) and its job
+
+  -- keep: out stays as it was (cancelled, superseded); acc: out gets the pieces found
+  local function finish(found, reason, keep)
+    if found then
+      local X, Y, AX, AY = out.x, out.y, acc.x, acc.y
+      for i = 1, acc.n do X[i], Y[i] = AX[i], AY[i] end
+      out.n, out.first = acc.n, 1
+    elseif not keep then
+      out.n = 0
+    end
+    stats.points = found and out.n or 0
+    job.found, job.reason, job.done = found, reason, true
+    return true
+  end
+
+  -- One run of the piece under way, the next piece made first; true once the chain is done.
+  local function step()
+    if not cur then
+      if n < 2 then return finish(false, "noway") end
+      k = k + 1
+      -- a later piece never takes the search's arrays from another job (a background search
+      -- never slows the way: the way's own claims them at its start)
+      if k > 1 and owner ~= nil then return finish(false, "superseded", true) end
+      -- the player's and the target's layers as opts say; a pass point joins the layer the piece
+      -- before ended on (a bridge's, not the ground's under it), and ends a piece on the nearest
+      -- of each layer
+      po.fromLayer, po.toLayer = opts.fromLayer, opts.toLayer
+      if k > 1 then po.fromLayer = endLayer end
+      if k < n - 1 then po.toLayer = false end
+      cur = WalkRoute.job(g, mapID, xs[k], ys[k], xs[k + 1], ys[k + 1], po, sliced)
+    end
+    local ok, done = pcall(cur.run)
+    if not ok then
+      job.error = done
+      finish(false, "error")
+      error(done, 0)
+    end
+    if not done then return false end
+    local p = cur
+    cur = nil
+    addStats(stats, p.stats, p.found)
+    if p.found then
+      acc.n, endLayer = append(acc, acc.n, piece), p.endLayer
+      if k == n - 1 then return finish(true) end
+      return false
+    end
+    local r = p.reason
+    if r == "cancelled" or r == "superseded" then return finish(false, r, true) end
+    if k == 1 then return finish(false, r) end
+    job.partial = true
+    return finish(true, r)
+  end
+
+  job.cancel = function()
+    if job.done then return end
+    if cur then cur.cancel() end
+    finish(false, "cancelled", true)
+  end
+
+  job.run = function()
+    if job.done then return true end
+    if sliced then return step() end
+    repeat until step()
+    return true
+  end
+  return job
 end
 
 -- Smoothing ------------------------------------------------------------------------------------

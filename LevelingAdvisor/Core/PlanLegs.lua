@@ -37,7 +37,8 @@ end
 local BOARDED = { boat = true, zeppelin = true, tram = true, portal = true, swim = true }
 
 -- Marks done the legs the player has landed from in `state` (Journey.landed: the Turn-in
--- journey's rule; inTo: they stood in the current leg's `to` since it became current), and the
+-- journey's rule; inTo: they stood in the current leg's `to` since it became current) and a flight
+-- they are on the taxi of (1.3.0), and the
 -- current ride boarded once they stand at its start (within Tuning.JOURNEY.BOARD_YDS: the guide
 -- asks for a result when its waypoint there is reached).
 local function followLegs(plan, state, db)
@@ -47,6 +48,13 @@ local function followLegs(plan, state, db)
   local zone = state.mapID
   if zone ~= leg.to then plan.inTo = false end
   local taxi = onTaxi()
+  -- On the taxi the current flight is taken (1.3.0, the owner): the guide points at the next point
+  -- from the air, not at the town flown from.
+  if taxi and leg and leg.kind == "flight" then
+    plan.leg = plan.leg + 1
+    leg = legs[plan.leg]
+    plan.inTo = leg ~= nil and leg.to == zone
+  end
   while leg and ns.Journey.landed(db, leg, zone, state.x, state.y, taxi, plan.inTo) do
     plan.leg = plan.leg + 1
     leg = legs[plan.leg]

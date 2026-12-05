@@ -284,18 +284,19 @@ end)
     ns.Events.dispatch("PLAYER_CONTROL_GAINED")
     assert.equal("flight", Journey.steps(1, 1)[1].kind)
     assert.same({ 1, 2 }, { Journey.progress() })
-    -- on the taxi over The Barrens: still flying
+    -- on the taxi over The Barrens: the flight is taken (1.3.0, the owner): on to Yaw Sharpmane from the air
     stand(BARRENS, 50, 40, true)
     ns.Events.dispatch("ZONE_CHANGED_NEW_AREA")
-    assert.equal("flight", Journey.steps(1, 1)[1].kind)
-    -- landed at Camp Taurajo: on to Yaw Sharpmane
-    stand(BARRENS, 44.4, 59.1)
-    ns.Events.dispatch("PLAYER_CONTROL_GAINED")
     assert.equal("turnin", Journey.steps(1, 1)[1].kind)
     assert.same({ 2, 2 }, { Journey.progress() })
     fake.flush()
     wp = fake.waypoints[#fake.waypoints]
     assert.same({ MULGORE, 0.469, 0.597 }, { wp.uiMapID, wp.x, wp.y })
+    -- landed at Camp Taurajo: still Yaw Sharpmane
+    stand(BARRENS, 44.4, 59.1)
+    ns.Events.dispatch("PLAYER_CONTROL_GAINED")
+    assert.equal("turnin", Journey.steps(1, 1)[1].kind)
+    assert.same({ 2, 2 }, { Journey.progress() })
     assert.equal("Turn in to Yaw Sharpmane", f.lines[1].text:GetText())
     assert.same({}, env.errors)
   end)

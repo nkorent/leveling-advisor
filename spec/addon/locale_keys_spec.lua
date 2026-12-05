@@ -67,7 +67,7 @@ local ALLOW = {
   { "UI/Section.lua", "section: %s, lines %d, covers %d, spot %s, look %s", "/advisor debug line" },
   { "UI/Compass.lua", "compass: unavailable", "/advisor debug line" },
   { "UI/Compass.lua", "compass: %s, target %s, continent %s, distance %s, arrow %s, spot %s, look %s", "/advisor debug line" },
-  { "Core/Way.lua", "way: %s (%s), target %s on %s, player on %s, points %d from %d, nodes %d, expanded %d, retried %s, length %.0f yd, cost %.0f, search %.1f ms in %d slices (longest %.1f ms)", "/advisor debug line" },
+  { "Core/Way.lua", "way: %s (%s), target %s on %s, player on %s, points %d from %d, passes %d, nodes %d, expanded %d, retried %s, length %.0f yd, cost %.0f, search %.1f ms in %d slices (longest %.1f ms)", "/advisor debug line" },
   -- /advisor tab: the tab's anchor diagnostics (frame names and positions), English
   -- like /advisor debug
   { "UI/QuestLogTab.lua", "unnamed ", "/advisor tab diagnostics" },

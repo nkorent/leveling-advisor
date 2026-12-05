@@ -1344,14 +1344,70 @@ describe("the Leveling Advisor section", function()
       assert.same({}, env.errors)
     end)
 
-    it("follows the tracker on a refresh (it grows with quests) while no spot is saved", function()
+    it("stays put on a refresh once a shown tracker gave its spot: the tracker growing never moves its top", function()
+      -- the owner, 2026-12-05: the top stays where it is, the lines fill downwards
       local rect = { l = 100, r = 350, t = 800, b = 300 }
       local ns, env, fake, _, Section = load({ globals = { ObjectiveTrackerFrame = movable(rect) } })
       local f = Section.frame
       assert.same({ "TOP", env.UIParent, "BOTTOMLEFT", 225, 300 }, { f:GetPoint(1) })
       rect.b = 200 -- a quest more in the tracker
       killWaypoint(ns, fake, 3)
+      assert.same({ "TOP", env.UIParent, "BOTTOMLEFT", 225, 300 }, { f:GetPoint(1) })
+      -- the tracker moved (Edit Mode): the default spot is worked out again
+      ns.Events.dispatch("EDIT_MODE_LAYOUTS_UPDATED")
       assert.same({ "TOP", env.UIParent, "BOTTOMLEFT", 225, 200 }, { f:GetPoint(1) })
+      assert.same({}, env.errors)
+    end)
+
+    it("without the tracker at login, a refresh places it next to the tracker once it is there", function()
+      local ns, env, fake, _, Section = load({})
+      local f = Section.frame
+      assert.same({ "TOPRIGHT", env.UIParent, "TOPRIGHT", -80, -260 }, { f:GetPoint(1) }) -- the fallback
+      local rect = { l = 1650, r = 1900, t = 800, b = 300 }
+      env.ObjectiveTrackerFrame = movable(rect)
+      killWaypoint(ns, fake, 3)
+      assert.same({ "TOPRIGHT", env.UIParent, "BOTTOMLEFT", 1650 - GAP, 800 }, { f:GetPoint(1) })
+      rect.t = 700 -- then the tracker's changes leave it
+      killWaypoint(ns, fake, 2)
+      assert.same({ "TOPRIGHT", env.UIParent, "BOTTOMLEFT", 1650 - GAP, 800 }, { f:GetPoint(1) })
+      assert.same({}, env.errors)
+    end)
+
+    it("a drop where the client anchors the middle is saved by the section's top edge", function()
+      -- a drop in the screen's middle band: StopMovingOrSizing anchors it LEFT, CENTER or RIGHT,
+      -- so it would grow up and down; its top is kept instead (the owner, 2026-12-05)
+      local ns, env, _, _, Section = load({ globals = { ObjectiveTrackerFrame = at(1650, 1900, 800, 300) } })
+      local f, h = Section.frame, Section.frame.header
+      env.UIParent.GetTop = function() return 1080 end
+      h:GetScript("OnDragStart")(h, "LeftButton")
+      f:ClearAllPoints()
+      f:SetPoint("RIGHT", env.UIParent, "RIGHT", -300, 40)
+      f.GetTop = function() return 700 end
+      h:GetScript("OnDragStop")(h)
+      assert.same({ point = "TOPRIGHT", relPoint = "TOPRIGHT", x = -300, y = -380 }, ns.Settings.get("sectionPos"))
+      assert.equal(1, f:GetNumPoints())
+      assert.same({ "TOPRIGHT", env.UIParent, "TOPRIGHT", -300, -380 }, { f:GetPoint(1) })
+      -- CENTER keeps the middle: TOP
+      h:GetScript("OnDragStart")(h, "LeftButton")
+      f:ClearAllPoints()
+      f:SetPoint("CENTER", env.UIParent, "CENTER", 12, 0)
+      f.GetTop = function() return 640 end
+      h:GetScript("OnDragStop")(h)
+      assert.same({ point = "TOP", relPoint = "TOP", x = 12, y = -440 }, ns.Settings.get("sectionPos"))
+      assert.same({}, env.errors)
+    end)
+
+    it("a spot saved by its middle (before 1.3.0) is kept by its top from the next refresh", function()
+      local ns, env, fake, _, Section = load({ db = { settings = { sectionPos =
+        { point = "LEFT", relPoint = "LEFT", x = 40, y = 25 } } },
+        globals = { ObjectiveTrackerFrame = at(1650, 1900, 800, 300) } })
+      local f = Section.frame
+      assert.same({ "LEFT", env.UIParent, "LEFT", 40, 25 }, { f:GetPoint(1) })
+      env.UIParent.GetTop = function() return 1080 end
+      f.GetTop = function() return 900 end
+      killWaypoint(ns, fake, 3)
+      assert.same({ point = "TOPLEFT", relPoint = "TOPLEFT", x = 40, y = -180 }, ns.Settings.get("sectionPos"))
+      assert.same({ "TOPLEFT", env.UIParent, "TOPLEFT", 40, -180 }, { f:GetPoint(1) })
       assert.same({}, env.errors)
     end)
 

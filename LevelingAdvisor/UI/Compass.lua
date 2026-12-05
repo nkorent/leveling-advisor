@@ -30,6 +30,12 @@ local Style = ns.UI.Style
 --     C_Map.GetWorldPosFromMapPos: x grows to the north, y to the west), less GetPlayerFacing
 --     (0 = north, counter-clockwise). Texture:SetRotation turns counter-clockwise, as
 --     SuperTrackedFrame's SetRotation(-angle) of an angle measured clockwise from up.
+--   * Along the way (1.3.0, Contract C): while the way on the map (Core/Way.lua) leads to this
+--     target on the player's continent and the player is on it (within Tuning.WAY.OFF_YD of its
+--     start w.first, the player's place on it), the bearing is to the way's point
+--     COMPASS_AHEAD_YD along it from there (Compass.ahead), so the arrow follows the road through
+--     the passes. Without a way, off it, or without Core/Way (an update applied with a /reload
+--     only): at the target, as before. The distance stays the target's.
 --   * Distance: C_Navigation.GetDistance while our waypoint is super-tracked and the game has a
 --     target (GetTargetState in range or occluded), else from the world positions.
 --   * Without a readable facing or position (an instance) the arrow hides; on another
@@ -56,6 +62,7 @@ local WORDS_W = 220 -- px: the words' widest; longer words are cut short with ".
 local LINE_H = 14 -- px: a line of text, when the client cannot say
 local DIM = { 0.62, 0.62, 0.62 } -- the words: the section's dim colour
 local TWO_PI = 2 * math.pi
+local SAME_TARGET_YD = 1 -- the way's target and ours: one spot's world place, both from Util.placeWorld
 local NAV = type(Enum) == "table" and type(Enum.NavigationState) == "table" and Enum.NavigationState or {}
 local OCCLUDED, IN_RANGE = NAV.Occluded or 1, NAV.InRange or 2
 
@@ -89,6 +96,24 @@ end
 function Compass.distance(px, py, tx, ty)
   if not (finite(px) and finite(py) and finite(tx) and finite(ty)) then return nil end
   return ns.Util.dist(px, py, tx, ty)
+end
+
+-- The point yd (> 0) along the way w (Contract W: w.x, w.y, w.n) from its start w.first, or its
+-- last point when the rest is shorter; nil when no point is left from w.first. No table made.
+function Compass.ahead(w, yd)
+  local X, Y, n, i = w.x, w.y, w.n, w.first
+  if not (i and n and i >= 1 and i <= n) then return nil end
+  local x, y, left = X[i], Y[i], yd
+  while i < n do
+    local nx, ny = X[i + 1], Y[i + 1]
+    local d = ns.Util.dist(x, y, nx, ny)
+    if d > 0 and d >= left then
+      local t = left / d
+      return x + (nx - x) * t, y + (ny - y) * t
+    end
+    left, x, y, i = left - d, nx, ny, i + 1
+  end
+  return x, y
 end
 
 -- The arrow's offset from the icon's centre for a turn `rel` (Compass.relative): on a circle of
@@ -228,6 +253,26 @@ local function show()
   end
 end
 
+-- Where the arrow aims from the player at (px, py) on continent `here` (the target's): the way's
+-- point COMPASS_AHEAD_YD ahead while the way leads to our target and the player is on it, else
+-- the target. Reads Way.current() each update and makes no table.
+local function aim(px, py, here)
+  local Way = ns.Way
+  local w = type(Way) == "table" and call(Way.current) or nil
+  if type(w) ~= "table" or w.mapID ~= here or type(w.tx) ~= "number" or type(w.ty) ~= "number"
+      or math.abs(w.tx - tx) > SAME_TARGET_YD or math.abs(w.ty - ty) > SAME_TARGET_YD then
+    return tx, ty
+  end
+  local W = ns.Tuning.WAY
+  local fx, fy = w.x[w.first], w.y[w.first]
+  if type(fx) ~= "number" or type(fy) ~= "number" or ns.Util.dist(px, py, fx, fy) > W.OFF_YD then
+    return tx, ty
+  end
+  local ax, ay = Compass.ahead(w, W.COMPASS_AHEAD_YD)
+  if ax then return ax, ay end
+  return tx, ty
+end
+
 -- One update: the distance, arrival, and the arrow.
 local function tick()
   local px, py, here = ns.Util.playerWorld()
@@ -245,7 +290,10 @@ local function tick()
     return
   end
   local rel
-  if same then rel = Compass.relative(Compass.bearing(px, py, tx, ty), number(call(GetPlayerFacing))) end
+  if same then
+    local bearing = Compass.bearing(px, py, aim(px, py, here)) or Compass.bearing(px, py, tx, ty)
+    rel = Compass.relative(bearing, number(call(GetPlayerFacing)))
+  end
   pointArrow(rel)
   showYards(yards)
 end

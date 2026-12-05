@@ -25,6 +25,8 @@ local _, ns = ...; ns.UI = ns.UI or {}; ns.UI.Journey = ns.UI.Journey or {}
 --     of its step; an emptied step goes. A later stop gone that way plans again: the rides that
 --     led there may lead nowhere now. "Skip this turn-in" (0.9.1, Journey.skip) takes a stop out
 --     the same way; its quests stay in the log.
+--   * A flight step moves on once the player is on the taxi (1.3.0, the owner): the waypoint and the
+--     map's line go to the next step from the air, and where it lands is on the path.
 --   * A travel step moves on when the player lands (Engine/Journey.lua's Journey.landed, the rule
 --     the zone route's legs follow too): in its `to` zone (off the taxi) once they have been
 --     outside that zone since the step became current (a flight from across the border back into
@@ -558,6 +560,16 @@ local function onMove()
   if steps[1] and zone ~= steps[1].to then inTo = false end
   local taxi = onTaxi()
   local moved = false
+  -- On the taxi the current flight is taken (1.3.0, the owner: the waypoint left on the town flown
+  -- from drew the line wrong): the guide points at the next step from the air, and where the flight
+  -- lands is on the path.
+  if taxi and steps[1] and steps[1].kind == "flight" then
+    landedIn = steps[1].to
+    table.remove(steps, 1)
+    passed = passed + 1
+    moved, fresh = true, false
+    becameCurrent(zone)
+  end
   while steps[1] and landed(steps[1], zone, x, y, taxi, data) do
     landedIn = steps[1].to
     table.remove(steps, 1)
@@ -625,7 +637,8 @@ ns.Settings.onChange(function(key, value)
     Journey.stop("guide")
   end
 end)
-for _, event in ipairs({ "ZONE_CHANGED", "ZONE_CHANGED_INDOORS", "PLAYER_CONTROL_GAINED" }) do
+-- PLAYER_CONTROL_LOST: the taxi starts (the flight is taken at once, before any zone is crossed).
+for _, event in ipairs({ "ZONE_CHANGED", "ZONE_CHANGED_INDOORS", "PLAYER_CONTROL_GAINED", "PLAYER_CONTROL_LOST" }) do
   on(event, onMove)
 end
 on("ZONE_CHANGED_NEW_AREA", function()

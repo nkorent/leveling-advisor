@@ -172,13 +172,33 @@ the attribution in its header), and writes `data/build/walk-report.json` (not co
   `pipeline/spf_pin.json`), a Nav file the pin does not list, the bake header, a stream that does not read to
   its end, and the walk files passing 3,000,000 bytes.
 
+### The passes between zones (1.3.0)
+
+`python -m pipeline passes` (pipeline/passes.py) derives `LevelingAdvisor/Data/Passes.lua` (committed, with
+the same attribution in its header) from the shipped walk graph, and writes `data/build/passes-report.json`
+(not committed). It is derived data of the same SPF commit; nothing else is added.
+
+- Read: the shipped `Data/Walk0.lua` and `Walk1.lua` (decoded with `walk.decode_tile`, so the passes match the
+  graph that ships; their header must name the pinned commit), SPF's `Data/ZoneCells.lua` (each node's zone)
+  and `Data/Taxi.lua` (the golden check's flight masters), both checked against the pin's SHA-256, our
+  `Data/Zones.lua` and the census (`data/census/maps.json`: zone map <-> world yards).
+- What it is: each place a walker crosses from one zone into the next (a crossing per direction, so a ledge
+  drop is one-way), with the shortest walk in yards inside each zone between its crossings. Crossings of one
+  zone pair within 100 yd of each other are one pass, a pass longer than 400 yd is cut, and its point is its
+  most road-like crossing. Nodes in squares that name no zone of ours take the nearest zone along the graph;
+  a small piece of a zone (under 500 nodes) that is cut off inside it goes to the zone it leads into. The
+  details and the file format are in pipeline/passes.py's docstring.
+- Gates (exit 2, nothing written): the walk files' SPF commit, the two SPF files' hashes, and 150,000 bytes.
+
 ### Updating SPF
 
 After a Forever patch, once SPF has re-baked: set the new commit in `pipeline/spf_pin.json`, run
 `python -m pipeline walk --fetch`; it stops naming each file whose hash changed. Read SPF's changelog and the
 Nav headers (format numbers, client build), update `maps` and `files` in the pin from the new files
 (`shasum -a 256`), and this section; then rebuild and compare `walk-report.json` (node and edge counts,
-dropped parts, the golden checks) with the previous one before committing the new Walk files.
+dropped parts, the golden checks) with the previous one before committing the new Walk files. Then run
+`python -m pipeline passes` and compare `passes-report.json` (crossings, walks, unjoined zone pairs, the
+golden walks) the same way before committing the new Passes.lua.
 
 ### SHA-256 of the files read
 

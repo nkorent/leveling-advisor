@@ -208,6 +208,19 @@ describe("Adapter.snapshot on a sub-map", function()
     assert.equal(0, asked)
   end)
 
+  -- 1.3.0: the way through the passes reads the target's zone with it too
+  it("zoneOf: the map itself when the data knows it, else the nearest known parent, else nil", function()
+    local ns, db = setupDB()
+    local api = onCave()
+    assert.equal(1439, ns.Adapter.zoneOf(api, db, 9999))
+    assert.equal(1439, ns.Adapter.zoneOf(api, db, 9998))
+    assert.equal(1439, ns.Adapter.zoneOf(api, db, 1439))
+    assert.is_nil(ns.Adapter.zoneOf(api, db, 1414)) -- the continent: no known parent
+    assert.equal(9999, ns.Adapter.zoneOf(api, nil, 9999)) -- without the data
+    api.parent = nil
+    assert.equal(9999, ns.Adapter.zoneOf(api, db, 9999)) -- without a parent read
+  end)
+
   it("realApi reads the parent from C_Map.GetMapInfo, fail-soft and never a secret", function()
     local SECRET = {}
     local ns = addon.load(FILES, {

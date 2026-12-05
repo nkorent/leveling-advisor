@@ -309,25 +309,35 @@ local function positionOn(api, mapID)
   return ns.Util.round1(px * 100), ns.Util.round1(py * 100)
 end
 
+-- The zone uiMap mapID counts as: mapID itself when the data knows it (questDB:zone), or without
+-- the data (questDB nil) or a parent read (api.parent); else the nearest parent map the data
+-- knows, up to MAX_PARENTS up (C_Map.GetMapInfo's parentMapID: a cave's, a mine's, a building's
+-- or an inn's map counts as its zone); else nil. Adapter.spot and the way (Core/Way.lua) use it.
+function Adapter.zoneOf(api, questDB, mapID)
+  if not questDB or type(api.parent) ~= "function" or ns.Util.method(questDB, "zone", mapID) ~= nil then
+    return mapID
+  end
+  local id = mapID
+  for _ = 1, MAX_PARENTS do
+    id = api.parent(id)
+    if not id then return nil end
+    if ns.Util.method(questDB, "zone", id) ~= nil then return id end
+  end
+  return nil
+end
+
 -- Where the player is -> mapID, x, y (0-100, to 0.1; x and y nil without a readable position,
--- all nil without a map). On a map the data does not know (a cave's, a mine's, a building's or an
--- inn's: questDB:zone has none) it is the spot on the nearest parent map the data knows
--- (api.parent, C_Map.GetMapInfo's parentMapID), so a cave counts as its zone; without one, or
--- without a readable position on it, or without the data (questDB nil), the player's own map.
--- The snapshot and TravelMemory.playerSpot read where the player is with it.
+-- all nil without a map). On a map the data does not know it is the spot on the zone it counts as
+-- (Adapter.zoneOf); without one, or without a readable position on it, or without the data
+-- (questDB nil), the player's own map. The snapshot and TravelMemory.playerSpot read where the
+-- player is with it.
 function Adapter.spot(api, questDB)
   local mapID = ns.Util.readableNumber(api.mapID())
   if not mapID then return nil end
-  if questDB and type(api.parent) == "function" and ns.Util.method(questDB, "zone", mapID) == nil then
-    local id = mapID
-    for _ = 1, MAX_PARENTS do
-      id = api.parent(id)
-      if not id then break end
-      if ns.Util.method(questDB, "zone", id) ~= nil then
-        local x, y = positionOn(api, id)
-        if x then return id, x, y end
-      end
-    end
+  local zone = Adapter.zoneOf(api, questDB, mapID)
+  if zone and zone ~= mapID then
+    local x, y = positionOn(api, zone)
+    if x then return zone, x, y end
   end
   return mapID, positionOn(api, mapID)
 end

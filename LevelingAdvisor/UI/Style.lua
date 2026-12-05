@@ -393,7 +393,9 @@ end
 --   mover.follow()  the default spot again (it may have moved), unless a spot is saved or a
 --                   drag is on
 --   mover.reset()   forgets the dragged spot and places the frame (place's result)
---   mover.startDrag(), mover.stopDrag()  the OnDragStart and OnDragStop handlers
+--   mover.startDrag(), mover.stopDrag()  the OnDragStart and OnDragStop handlers; a drop is
+--                   saved by the frame's top edge (1.3.0), so a frame that grows grows downwards
+--   mover.keepTop() a spot saved by another point (before 1.3.0) is saved by the top from now on
 --   mover.where     "saved" or "default": where it was placed last (nil before that)
 --   mover.rescale() (scaled movers) places the frame now, in combat too: its scale changed
 -- A mover made `scaled` keeps its spot in on-screen px, whatever the frame's scale: the client
@@ -463,6 +465,42 @@ function Style.mover(frame, key, defaultSpot, scaled)
     return mover.place()
   end
 
+  -- The frame's spot by its top edge (1.3.0). The client anchors a dropped frame by the point of
+  -- the screen's ninth it lies in, so a drop in the middle band gets LEFT, CENTER or RIGHT and a
+  -- frame whose height changes grows up and down; its top is kept instead (the owner, 2026-12-05:
+  -- the top stays where it is put, the lines fill downwards). The horizontal side stays the
+  -- client's, so x does too; y is the top's offset from the screen's top, in the frame's units.
+  -- -> point, relPoint, x, y, or nil (no point, or the top or the screen's top unreadable).
+  -- A spot whose point is a top one already is returned as it is.
+  local function topSpot()
+    local point, _, relPoint, x, y = frame:GetPoint(1)
+    if type(point) ~= "string" then return nil end
+    if point:sub(1, 3) == "TOP" then return point, relPoint, x, y end
+    local top = U.readableNumber(U.method(frame, "GetTop"))
+    local screenTop = U.readableNumber(U.method(UIParent, "GetTop"))
+    if not (top and screenTop) then return nil end
+    local fs = U.readableNumber(U.method(frame, "GetEffectiveScale"))
+    local us = U.readableNumber(U.method(UIParent, "GetEffectiveScale"))
+    local ratio = (fs and us and fs > 0 and us > 0) and us / fs or 1
+    local side = point:match("LEFT") or point:match("RIGHT") or ""
+    local relSide = type(relPoint) == "string" and (relPoint:match("LEFT") or relPoint:match("RIGHT")) or side
+    return "TOP" .. side, "TOP" .. relSide, tonumber(x) or 0, top - screenTop * ratio
+  end
+
+  -- Saves the frame's spot by its top edge and anchors it there; the client's own anchor when the
+  -- top cannot be read. Nothing without a point.
+  local function saveTop()
+    local point, relPoint, x, y = topSpot()
+    if not point then
+      local _
+      point, _, relPoint, x, y = frame:GetPoint(1)
+      if type(point) ~= "string" then return end
+    end
+    local k = scale()
+    S.set(key, { point = point, relPoint = relPoint, x = (tonumber(x) or 0) * k, y = (tonumber(y) or 0) * k })
+    anchor(point, relPoint, tonumber(x) or 0, tonumber(y) or 0)
+  end
+
   function mover.startDrag()
     if U.inCombat() then return end
     dragging = true
@@ -473,12 +511,16 @@ function Style.mover(frame, key, defaultSpot, scaled)
     if not dragging then return end
     dragging = false
     frame:StopMovingOrSizing()
-    local point, _, relPoint, x, y = frame:GetPoint(1)
-    if type(point) == "string" then
-      local k = scale()
-      S.set(key, { point = point, relPoint = relPoint,
-        x = (tonumber(x) or 0) * k, y = (tonumber(y) or 0) * k })
-    end
+    saveTop()
+  end
+
+  -- A spot saved by another point than a top one (before 1.3.0) is saved again by the frame's top
+  -- edge where it stands now, once the frame shows and its top can be read; nothing otherwise
+  -- (out of combat only, with no drag under way).
+  function mover.keepTop()
+    local p = saved()
+    if not p or dragging or U.inCombat() or p.point:sub(1, 3) == "TOP" then return end
+    if U.readableNumber(U.method(frame, "GetTop")) then saveTop() end
   end
 
   -- PLAYER_REGEN_DISABLED comes just before the lockdown: a drag can still end then.

@@ -816,11 +816,12 @@ for _, event in ipairs({ "QUEST_ACCEPTED", "QUEST_TURNED_IN", "QUEST_REMOVED", "
 end
 -- On a leg to the route's zone (0.9.0 Task 3), a landing within the zone (off the taxi, in a new
 -- subzone or indoors: a flight's end, a Hearthstone) is progress too: the plan moves on to the
--- next leg on a result (the events the Turn-in journey moves on by).
+-- next leg on a result (the events the Turn-in journey moves on by). So is the taxi's start
+-- (PLAYER_CONTROL_LOST, 1.3.0): the flight is taken, and the guide points past it at once.
 local function onLanding()
   if current and current.zone ~= nil and active() and not journeying() then onProgress() end
 end
-for _, event in ipairs({ "ZONE_CHANGED", "ZONE_CHANGED_INDOORS", "PLAYER_CONTROL_GAINED" }) do
+for _, event in ipairs({ "ZONE_CHANGED", "ZONE_CHANGED_INDOORS", "PLAYER_CONTROL_GAINED", "PLAYER_CONTROL_LOST" }) do
   ns.Events.on(event, onLanding)
 end
 -- reaching a leg's start (a dock) is progress too: the plan sees the ride boarded (onLanding)

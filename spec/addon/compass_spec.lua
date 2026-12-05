@@ -102,6 +102,27 @@ describe("Compass math", function()
     assert.is_nil(Compass.distance(0, 0, nil, 1))
   end)
 
+  -- 1.3.0: the point the arrow aims at along the way on the map (Contract W's table)
+  it("ahead(w, yd): the point yd along the way from its start w.first, its end when shorter", function()
+    local w = { n = 5, first = 1, x = { 0, 0, 0, 30, 30 }, y = { 0, 10, 10, 10, 50 } }
+    local function at(yd, x, y)
+      local ax, ay = Compass.ahead(w, yd)
+      assert.near(x, ax, EPS)
+      assert.near(y, ay, EPS)
+    end
+    at(5, 0, 5)
+    at(10, 0, 10)
+    at(25, 15, 10) -- round the corner; the repeated point counts for nothing
+    at(50, 30, 20)
+    at(500, 30, 50) -- past its end: the end
+    w.first = 4
+    at(10, 30, 20)
+    w.first = 5
+    at(10, 30, 50)
+    w.first = 6 -- the way ended
+    assert.is_nil(Compass.ahead(w, 10))
+  end)
+
   it("arrowOffset: the arrow sits on a circle round the icon, in the turn's direction", function()
     local function at(rel, x, y)
       local ax, ay = Compass.arrowOffset(rel, 30)
@@ -536,6 +557,75 @@ describe("the compass", function()
     ns.UI.Guide.pause()
     assert.is_false(f:IsShown())
     assert.same({}, env.errors)
+  end)
+
+  -----------------------------------------------------------------------------
+  -- 1.3.0 (Contract C): along the way on the map.
+  -----------------------------------------------------------------------------
+  describe("along the way on the map", function()
+    -- The target (Sentinel Shaya, 37.4, 40.1) is at world (599, 626) and the player 100 yd south
+    -- of it at (499, 626), facing north. The way goes round: 100 yd east, 100 north, 100 west.
+    local function wayRound()
+      return { version = 1, mapID = 1, n = 4, first = 1, x = { 499, 499, 599, 599 }, y = { 626, 526, 526, 626 },
+        tx = 599, ty = 626, corpse = false, partial = false }
+    end
+
+    local function withWay(w)
+      local ns, env, fake, out, Compass = load()
+      ns.Way.current = function() return w end
+      tick(Compass.frame)
+      return ns, env, Compass.frame
+    end
+
+    it("the arrow points COMPASS_AHEAD_YD (40) along the way from its start; the yards stay the target's", function()
+      local w = wayRound()
+      local ns, env, f = withWay(w)
+      assert.equal(40, ns.Tuning.WAY.COMPASS_AHEAD_YD)
+      assert.near(-PI / 2, rotation(f.arrow), 1e-6) -- east, along the way: not north at the target
+      assert.equal("100 yd", f.distance:GetText())
+      world.facing = 3 * PI / 2 -- facing east: ahead
+      tick(f)
+      assert.near(0, rotation(f.arrow), 1e-6)
+      -- further on, the point ahead turns the corner: the player and the way's start at (499, 546)
+      world.facing = 0
+      stand(1439, 45.4, 50.1)
+      w.x[1], w.y[1] = 499, 546
+      tick(f)
+      assert.near(-PI / 4, rotation(f.arrow), 1e-6) -- (519, 526): north-east
+      assert.equal("128 yd", f.distance:GetText())
+      assert.same({}, env.errors)
+    end)
+
+    it("off the way (more than OFF_YD from its start) it points straight at the target", function()
+      local w = wayRound()
+      w.x[1], w.y[1] = 499, 660 -- the way's start 34 yd west of the player
+      local _, env, f = withWay(w)
+      assert.near(0, rotation(f.arrow), 1e-6)
+      w.x[1], w.y[1] = 499, 650 -- 24 yd: on it; 40 yd along is (499, 610)
+      tick(f)
+      assert.near(-PI / 2, rotation(f.arrow), 1e-6)
+      assert.same({}, env.errors)
+    end)
+
+    it("a way to another target or on another continent, no way, or no Core/Way: straight at the target", function()
+      local w = wayRound()
+      w.tx = 0
+      local ns, env, f = withWay(w)
+      assert.near(0, rotation(f.arrow), 1e-6)
+      w.tx, w.mapID = 599, 0
+      world.facing = 0.5
+      tick(f)
+      assert.near(-0.5, rotation(f.arrow), 1e-6)
+      ns.Way.current = function() return nil end
+      world.facing = 0.25
+      tick(f)
+      assert.near(-0.25, rotation(f.arrow), 1e-6)
+      ns.Way = nil -- an update applied with a /reload only
+      world.facing = 0
+      tick(f)
+      assert.near(0, rotation(f.arrow), 1e-6)
+      assert.same({}, env.errors)
+    end)
   end)
 
   it("the icon: the user waypoint's pin, else the quest waypoint icon, else our shield", function()

@@ -8,6 +8,9 @@ local _, ns = ...; ns.UI = ns.UI or {}; ns.UI.WayMap = ns.UI.WayMap or {}
 --     corpse: w.corpse, 1.1.1) on our own frame under
 --     WorldMapFrame:GetCanvas(), one pooled texture each, at most MAX_DOTS, 6 px wide whatever
 --     the zoom.
+--   * The Turn-in journey's legs (UI/JourneyMap.lua, 1.3.0) are drawn with the same parts: the pure
+--     ones, a map's transform from its corners as read here (WayMap.transformOf), the dot
+--     (WayMap.newDot) and SPACING_GROWTH.
 -- As JourneyMap does it (see there for why): no data provider, no pin, no hook, nothing written to
 -- the map's frames. Our frame (Style.mapFrame) goes under the canvas with all its points on it
 -- and the mouse off, so a pan moves it along. Its OnUpdate runs only while the frame is visible
@@ -27,7 +30,9 @@ WayMap.DOT_SPACING_PX = WAY.MAP_DOT_PX -- between dots on screen: a zoom and a m
 WayMap.TARGET_TOL_YD = 5   -- a stop this close to the way's target is where the way leads
 -- Regions cannot be destroyed: the pool never holds more dots than this.
 WayMap.MAX_DOTS = WAY.MAP_MAX_DOTS
-local SPACING_GROWTH = 1.5 -- a way with more dots than MAX_DOTS on the view is spaced wider by this
+-- A way with more dots than MAX_DOTS on the view is spaced wider by this (the journey's legs too).
+WayMap.SPACING_GROWTH = 1.5
+local SPACING_GROWTH = WayMap.SPACING_GROWTH
 local DOT_PX = WAY.MAP_DOT_SIZE_PX -- a dot's width on screen: a zoom keeps it
 local LEVEL_TYPE = "PIN_FRAME_LEVEL_QUEST_BLOB" -- over the map's art and fog, under its pins
 local sqrt = math.sqrt
@@ -110,12 +115,13 @@ local function current()
 end
 
 -- Whether the way leads to map point (x, y: 0-100) of map mapID: its target (w.tx, w.ty, world
--- yards on the way's continent) is within TARGET_TOL_YD of that point's world place.
+-- yards on the way's continent) is within TARGET_TOL_YD of that point's world place, and the way
+-- reaches it (not w.partial: 1.3.0, a way that stops short where a piece was not found).
 function WayMap.leadsTo(mapID, x, y)
   local w = current()
   local tx, ty = w and number(w.tx), w and number(w.ty)
   local px, py = number(x), number(y)
-  if not (tx and ty and px and py and WayMap.corner) then return false end
+  if not (tx and ty and px and py and WayMap.corner) or w.partial == true then return false end
   local continent, wx, wy = WayMap.corner(mapID, px / 100, py / 100)
   if continent ~= w.mapID then return false end
   local tol = WayMap.TARGET_TOL_YD
@@ -150,6 +156,7 @@ local function transformOf(mapID, continent)
   if c[1] ~= continent then return nil end
   return c[2]
 end
+WayMap.transformOf = transformOf -- UI/JourneyMap.lua's dots read the same corners
 
 ---------------------------------------------------------------------------
 -- The dots.
@@ -165,15 +172,23 @@ local dx, dy = {}, {}
 local view = {}      -- what is laid out: version, first, mapID, w, h, scale
 local tint = Style.GOLD -- the pool's colour: Style.REVIVE on the way back to the corpse (w.corpse)
 
+-- A dot of the way's look on frame f: a disc (Style.DISC) on its OVERLAY layer, tinted c ->
+-- the texture, or nil when none can be made. UI/JourneyMap.lua's dots are these too.
+function WayMap.newDot(f, c)
+  local ok, t = pcall(Style.texture, f, "OVERLAY", nil, Style.DISC)
+  if not ok or type(t) ~= "table" then return nil end
+  t:SetVertexColor(c[1], c[2], c[3])
+  return t
+end
+
 local function dot(i)
   local d = pool[i]
   if d or noDots or i > WayMap.MAX_DOTS then return d end
-  local ok, t = pcall(Style.texture, frame, "OVERLAY", nil, Style.DISC)
-  if not ok or type(t) ~= "table" then
+  local t = WayMap.newDot(frame, tint)
+  if not t then
     noDots = true
     return nil
   end
-  t:SetVertexColor(tint[1], tint[2], tint[3])
   pool[i] = t
   return t
 end
