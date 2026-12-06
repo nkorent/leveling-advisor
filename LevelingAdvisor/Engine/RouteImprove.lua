@@ -1089,7 +1089,8 @@ local function hubDistance(db, hubs, opts, start)
 end
 
 -- A job over steps from start. opts: clock (milliseconds), deps (Route's dependency data),
--- xpOf (questID -> the XP of its turn-in, for the steps' xp), fixed (the leading steps that keep
+-- xpOf (questID -> the XP of its turn-in, for the steps' xp), post (steps -> steps: applied to the
+-- result, 1.3.1: Route's quick quests), fixed (the leading steps that keep
 -- their order: 1 when nil; 0 frees step 1 too, job.free, the leg from start counted, none without
 -- one), sliceMoves / sliceMs (a sliced job: job:run() does one slice), speed / actionS (the cost
 -- model's). job:run() returns true once the search is done (a sliced job whose search throws is
@@ -1110,7 +1111,10 @@ function RouteImprove.job(db, steps, start, opts, sliced)
   local fixed = math.floor(tonumber(opts.fixed) or 1)
   local job = { stats = stats, done = false, free = fixed <= 0 }
   local function finish(result)
-    job.result, job.done = merge(db, result), true
+    local merged = merge(db, result)
+    -- opts.post (Route's quick quests, 1.3.1): the last word on the order, after the search
+    if opts.post then merged = opts.post(merged) end
+    job.result, job.done = merged, true
   end
   if n == 0 then
     finish({})

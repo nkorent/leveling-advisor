@@ -33,6 +33,10 @@ ns.Tuning = {
   -- go before 1 at 150 yd, while 3 at 3000 yd do not.
   ROUTE_WEIGHT = { objective = 1.0, turnin = 1.0, pickup = 0.5 },
   ROUTE_NEAR_YD = 150,
+  -- A quick quest (1.3.1, Route.quick): its turn-in and every objective point within this of its
+  -- giver. It is done and handed in right after its pickup. Un'Goro's Uncanny Crystal: the crystal
+  -- 200 yd from Torwa Pathfinder, who takes it back.
+  ROUTE_QUICK_YD = 250,
   -- The book's main page shows a zone route's first this many steps ("Your route").
   ROUTE_SHOWN_STEPS = 8,
   -- "Collect … along the way" (1.1.0, the owner): an objective of the log gathered from objects

@@ -1,5 +1,32 @@
 # Changelog
 
+## 1.3.1 — 6 December 2026 · Release
+*Higher-level quests with nothing to fight are recommended, and a quest done right by its giver is handed in at once.*
+
+### Changed
+- **An orange quest with nothing to fight is recommended.**
+  - *Before:* the guide recommended only yellow and green quests. An orange quest (3 or 4 levels above you) waited in "Later — too high for now", even one that only needs something picked up off the ground. At level 51 in Un'Goro Crater, Uncanny Crystal (level 55) waited there, though its crystal lies right by the entrance.
+  - *Now:* an orange quest whose every objective is an object to use or an item found in an object (a crystal, a chest, a plant on the ground) is recommended like a yellow one. It is in your zone's route and in the lists, and it counts for the zone's ranking.
+  - Orange quests that need a fight stay in Later: a kill, a drop from a creature, or anything the data cannot tell. So do red quests (5 or more levels above you).
+- **A quick quest is handed in at once.**
+  - *Before:* the route ordered a zone for its shortest clear time. A quest whose objective and turn-in lie right by its giver could be carried to the zone's end. Uncanny Crystal was picked up at step 1, its crystal fetched at step 14, and handed in at step 35.
+  - *Now:* a quest whose objectives and turn-in all lie within 250 yards of its giver is done and handed in right after you pick it up: pick up from Torwa Pathfinder, the crystal 200 yards away, back to Torwa. Steps on the way there stay in between.
+
+### Good to know
+- **Orange in the lists:** a recommended orange quest keeps its orange colour in the book and the section, so you can see it is higher than you.
+- **No restart needed:** a /reload is enough after updating from 1.3.0.
+
+### Under the hood
+- The owner's report (6 December 2026): "doso sam u ungoro. kao lvl 51. zsto mi odma na ulazu nije reko da pokupim uncanny crystal koji je lvl 55", and "ako se radi o ubijanju higher lvl mobova, onda se taj quest ne preporuci jednako kao i pokupljanje predmeta s poda".
+- **The rule.** `Candidates.noFight`: a quest has objective data, and every objective is kind 2 (an object) or kind 3 found in objects (`fromKind` 2). `Candidates.fitsQuest` and `Candidates.recommendable` let such an orange quest through, and so do Route's chain follow-ups.
+- **Quick quests.** `Route.quick`, with `Tuning.ROUTE_QUICK_YD = 250`, pulls a quick quest's objectives and turn-in up behind its pickup, as the timed quests' rule does. It runs on the greedy route and, through `opts.post`, on the optimizer's result.
+- **The route evaluation** (`tools/route-eval.lua`, 104 cases):
+  - XP 5,656,890 → 5,666,970 in 156 h 35 min → 159 h 57 min, as the routes take more quests and some zones' rankings change.
+  - Quick quests alone cost 51 minutes over the 104 cases (0.5 %).
+- **Golden cases on the shipped data:**
+  - at 51 by Torwa Pathfinder, for Horde and Alliance alike, Uncanny Crystal is picked up first, the crystal is fetched next, and it is handed in after that;
+  - The Apes of Un'Goro (a kill quest at 55) stays in Later.
+
 ## 1.3.0 — 5 December 2026 · Release
 *The way through the passes between zones: the Turn-in route and the dots on the map now follow the roads and passes from zone to zone, not a straight line over the mountains. Also: the section's top stays put, and a flight moves the waypoint on as soon as you take off.*
 

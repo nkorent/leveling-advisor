@@ -11,7 +11,9 @@ local _, ns = ...
 --        (progress, complete), except that a quest too high for now is
 --        "later": an eligible quest that is orange (or red), every soon quest
 --        and an in-progress quest that is orange or red. A complete quest is
---        never later (it stays a turn-in at any level).
+--        never later (it stays a turn-in at any level). An orange quest with
+--        nothing to fight (noFight, 1.3.1) is not later: it is recommended like
+--        a yellow one.
 --   baseStatus: the status before the level-fit rule.
 local Candidates = {}
 ns.Candidates = Candidates
@@ -35,19 +37,43 @@ function Candidates.fits(fit)
   return FITTING[fit] == true
 end
 
-local function isLater(status, fit)
+-- Whether a quest has nothing to fight (1.3.1, the owner: "ako se radi o ubijanju higher lvl
+-- mobova, onda se taj quest ne preporuci jednako kao i pokupljanje predmeta s poda"): it has
+-- objective data and every objective is an object to use (kind 2) or an item found in objects
+-- (kind 3 from objects, fromKind 2). An NPC objective (a kill, or a talk the data cannot tell
+-- from one), an item that drops from creatures or has no known source, an event, or no objective
+-- data at all: a fight may be in it.
+function Candidates.noFight(quest)
+  local objectives = type(quest) == "table" and quest.objectives or nil
+  if type(objectives) ~= "table" or #objectives == 0 then return false end
+  for _, o in ipairs(objectives) do
+    if not (o.kind == 2 or (o.kind == 3 and o.fromKind == 2)) then return false end
+  end
+  return true
+end
+
+-- Whether quest q of colour `fit` is one the engine recommends: yellow or green, or orange with
+-- nothing to fight (1.3.1). Red and grey never.
+local function fitsQuest(fit, q)
+  return FITTING[fit] == true or (fit == "orange" and Candidates.noFight(q))
+end
+Candidates.fitsQuest = fitsQuest
+
+local function isLater(status, fit, q)
   if status == "soon" then return true end
-  if status == "eligible" or status == "progress" then return fit == "orange" or fit == "red" end
+  if status == "eligible" or status == "progress" then
+    return fit == "red" or (fit == "orange" and not Candidates.noFight(q))
+  end
   return false
 end
 
 -- Whether the engine may recommend the candidate (sections other than Later,
 -- zone scores, routes, dungeon pickups): an eligible or in-progress quest of a
--- fitting colour, or a complete quest (a turn-in, at any colour). A grey quest
--- in the log is neither recommended nor later.
+-- fitting colour (fitsQuest: an orange one with nothing to fight too), or a complete
+-- quest (a turn-in, at any colour). A grey quest in the log is neither recommended nor later.
 function Candidates.recommendable(c)
   if c.status == "complete" then return true end
-  if c.status == "eligible" or c.status == "progress" then return FITTING[c.fit] == true end
+  if c.status == "eligible" or c.status == "progress" then return fitsQuest(c.fit, c.quest) end
   return false
 end
 
@@ -73,7 +99,7 @@ function Candidates.build(db, state)
       if status then
         local fit = Candidates.fitOf(quest, state)
         out[#out + 1] = {
-          quest = quest, status = isLater(status, fit) and "later" or status, baseStatus = status,
+          quest = quest, status = isLater(status, fit, quest) and "later" or status, baseStatus = status,
           fit = fit, xp = ns.XP.estimate(quest, state.level, state.recordedXP),
         }
       end

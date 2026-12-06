@@ -266,7 +266,9 @@ end
         local fit = fitOf(s, row.questID)
         if RECOMMENDED[sec.key] then
           n.rows = n.rows + 1
-          assert.is_true(FITS[fit], what .. ": " .. sec.key .. " row " .. row.questID .. " is " .. fit)
+          -- 1.3.1: an orange quest with nothing to fight is recommended like a yellow one
+          assert.is_true(FITS[fit] or (fit == "orange" and ns.Candidates.noFight(quest(row.questID))),
+            what .. ": " .. sec.key .. " row " .. row.questID .. " is " .. fit)
           assert.is_nil(row.later, what .. ": " .. sec.key .. " row " .. row.questID)
         else
           assert.equals("later", sec.key, what)
@@ -281,7 +283,8 @@ end
       for _, a in ipairs(step.actions) do
         n.actions = n.actions + 1
         local fit = fitOf(s, a[1])
-        assert.is_true(FITS[fit], what .. ": route step " .. i .. " " .. a[2] .. " " .. a[1] .. " is " .. fit)
+        assert.is_true(FITS[fit] or (fit == "orange" and ns.Candidates.noFight(quest(a[1]))),
+          what .. ": route step " .. i .. " " .. a[2] .. " " .. a[1] .. " is " .. fit)
       end
     end
     -- dungeon pickups (0.6.1 fix round 1): any colour the player can take now (group content),
@@ -322,7 +325,7 @@ end
     assert.equals(39, laterIDs[606] and laterIDs[606].goodAt)
   end)
 
-  it("level fit on the grid: no recommended row or top-zone route step is orange, red or grey (dungeon pickups: no red or grey)",
+  it("level fit on the grid: no recommended row or top-zone route step is red, grey, or orange with a fight (dungeon pickups: no red or grey)",
     function()
       local total = { rows = 0, actions = 0, pickups = 0, later = 0 }
       for _, r in ipairs(runs) do

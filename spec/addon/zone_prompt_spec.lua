@@ -786,7 +786,9 @@ end
     for _, id in ipairs(db:questIDs()) do
       local q = db:quest(id)
       local horde = (q.faction == 2 or q.faction == 3) and allows(q.raceMask, 2) and allows(q.classMask, 1)
-      if horde and not q.repeatable and q.level and q.level <= (q.zone == TANARIS and 48 or 44) then
+      -- and The Ancient Egg (4787, level 50: nothing to fight, so a 46 takes it since 1.3.1), done:
+      -- Tanaris keeps one quest for a 46
+      if (horde and not q.repeatable and q.level and q.level <= (q.zone == TANARIS and 48 or 44)) or id == 4787 then
         complete(id, 0)
       end
     end

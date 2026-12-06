@@ -138,6 +138,60 @@ describe("Candidates level fit", function()
     assert.equals(0, seen)
   end)
 
+  -- 1.3.1 (the owner, 2026-12-06: an orange quest that only needs something picked up off the
+  -- ground is worth taking; one that needs higher-level mobs killed is not). 991 is level 21 at 18.
+  describe("an orange quest with nothing to fight", function()
+    local OBJECT = { 2, 7001, "Old Chest", 1 }
+    local FOUND = { 3, 5001, "Blue Crystal", 1, { "Blue Crystal" }, 2, nil, { 7002 } }
+    local DROP = { 3, 5002, "Wolf Fang", 5, { "Wolf" }, 1, nil, { 100 } }
+    local UNKNOWN = { 3, 5003, "Odd Stone", 1 }
+    local KILL = { 1, 100, "Wolf", 5 }
+    local OTHER = { 4, nil, "Explore the cave" }
+    local function with26(objectives, level)
+      return H.dbWith(ns, function(data)
+        data.quests[991][26] = objectives
+        if level then data.quests[991][6] = level end
+      end)
+    end
+
+    it("is recommended like a yellow one: objects to use, items found in objects", function()
+      for i, objs in ipairs({ { OBJECT }, { FOUND }, { OBJECT, FOUND } }) do
+        local c = cand(with26(objs), S18, 991)
+        assert.same({ "eligible", "orange", "eligible" }, { c.status, c.fit, c.baseStatus }, i)
+        assert.is_true(ns.Candidates.recommendable(c), i)
+        assert.is_true(ns.Candidates.noFight(c.quest), i)
+      end
+      -- in the log too
+      local c = cand(with26({ FOUND }), with(S18, { log = { [991] = { complete = false } } }), 991)
+      assert.same({ "progress", "orange" }, { c.status, c.fit })
+      assert.is_true(ns.Candidates.recommendable(c))
+    end)
+
+    it("stays later with a fight, a drop, an unknown source, an event, or no objective data", function()
+      for i, objs in ipairs({ { KILL }, { DROP }, { UNKNOWN }, { OTHER }, { OBJECT, KILL }, { FOUND, DROP }, {} }) do
+        local c = cand(with26(objs), S18, 991)
+        assert.same({ "later", "orange" }, { c.status, c.fit }, i)
+        assert.is_false(ns.Candidates.recommendable(c), i)
+      end
+      local c = cand(db, S18, 991) -- no objective data at all
+      assert.equals("later", c.status)
+      assert.is_false(ns.Candidates.noFight(c.quest))
+    end)
+
+    it("a red one is never recommended, nothing to fight or not", function()
+      local c = cand(with26({ FOUND }, 23), S18, 991)
+      -- past the level window it is no candidate at all; in it, it would be later
+      assert.is_true(c == nil or (c.status == "later" and not ns.Candidates.recommendable(c)))
+    end)
+
+    it("an orange follow-up with nothing to fight is a chain candidate of the zone's route too", function()
+      assert.is_true(ns.Candidates.fitsQuest("orange", { objectives = { { kind = 2 } } }))
+      assert.is_false(ns.Candidates.fitsQuest("orange", { objectives = { { kind = 1 } } }))
+      assert.is_true(ns.Candidates.fitsQuest("yellow", { objectives = { { kind = 1 } } }))
+      assert.is_false(ns.Candidates.fitsQuest("red", { objectives = { { kind = 2 } } }))
+    end)
+  end)
+
   describe("recommendable", function()
     local R
     before_each(function() R = ns.Candidates.recommendable end)
@@ -149,6 +203,8 @@ describe("Candidates level fit", function()
       assert.is_true(R({ status = "progress", fit = "green" }))
       assert.is_false(R({ status = "progress", fit = "grey" }))
       assert.is_false(R({ status = "eligible", fit = "orange" }))
+      assert.is_false(R({ status = "eligible", fit = "orange", quest = { objectives = { { kind = 1 } } } }))
+      assert.is_true(R({ status = "eligible", fit = "orange", quest = { objectives = { { kind = 2 } } } }))
       assert.is_false(R({ status = "eligible" })) -- no colour, no recommendation
     end)
 

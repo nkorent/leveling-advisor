@@ -676,3 +676,59 @@ describe("Route.forZone: fix round 1", function()
     end)
   end)
 end)
+
+-- 1.3.1 (the owner, 2026-12-06: "doslovno odma ispred i vratim ga se predat"): a quick quest, whose
+-- objectives and turn-in lie within Tuning.ROUTE_QUICK_YD of its giver, is done and handed in right
+-- after its pickup; what lies on the way there stays in between, the rest goes after.
+describe("Route.quick", function()
+  local H = require("spec.helpers.engine")
+  local ns, db
+  before_each(function()
+    ns = H.load()
+    db = ns.DB.new(H.data())
+  end)
+
+  local function step(x, y, ...)
+    local acts = { ... }
+    return { mapID = 1439, x = x, y = y, actions = acts, counts = {}, xp = 0 }
+  end
+
+  it("pulls a quick quest's objective and turn-in up behind its pickup", function()
+    -- 965 (fixture: Darkshore), its turn-in made its giver; one objective 1 % away
+    local d = H.dbWith(ns, function(data)
+      local q = data.quests[965]
+      q[12] = { 1, q[11][2], 1439, q[11][4], q[11][5] }
+      q[13] = { { 1439, q[11][4] + 1, q[11][5], 1 } }
+    end)
+    local q = d:quest(965)
+    local gx, gy = q.giver.x, q.giver.y
+    local steps = {
+      step(gx, gy, { 965, "pickup" }),
+      step(gx + 30, gy, { 1, "objective" }),
+      step(gx + 1, gy, { 965, "objective", 1 }),
+      step(gx + 40, gy, { 2, "objective" }),
+      step(gx, gy, { 965, "turnin" }),
+    }
+    local out = ns.Route.quick(d, steps, nil, { level = 18 })
+    local order = {}
+    for i, s in ipairs(out) do order[i] = s.actions[1][1] .. ":" .. s.actions[1][2] end
+    assert.same({ "965:pickup", "965:objective", "965:turnin", "1:objective", "2:objective" }, order)
+  end)
+
+  it("leaves a quest far from its giver where it is", function()
+    local d = H.dbWith(ns, function(data)
+      local q = data.quests[965]
+      q[12] = { 1, q[11][2], 1439, q[11][4], q[11][5] }
+      q[13] = { { 1439, q[11][4] + 30, q[11][5], 1 } }
+    end)
+    local q = d:quest(965)
+    local gx, gy = q.giver.x, q.giver.y
+    local steps = {
+      step(gx, gy, { 965, "pickup" }),
+      step(gx + 10, gy, { 1, "objective" }),
+      step(gx + 30, gy, { 965, "objective", 1 }),
+      step(gx, gy, { 965, "turnin" }),
+    }
+    assert.equal(steps, ns.Route.quick(d, steps, nil, { level = 18 }))
+  end)
+end)

@@ -95,7 +95,8 @@ end
 
 -- Quests of this zone that fail eligibility only with `prereq` and would pass
 -- once their missing prerequisites are done, and that fit the player's level
--- (an orange follow-up waits in Later). Independent of the route.
+-- (an orange follow-up waits in Later, unless it has nothing to fight: Candidates.fitsQuest).
+-- Independent of the route.
 local function chainCandidates(db, state, mapID, entries)
   local out = {}
   local completed = state.completed or {}
@@ -123,7 +124,7 @@ local function chainCandidates(db, state, mapID, entries)
         end
         setmetatable(overlay, { __index = completed })
         if ns.Eligibility.check(db, q, copyState(state, overlay)) == "eligible"
-            and ns.Candidates.fits(ns.Candidates.fitOf(q, state)) then
+            and ns.Candidates.fitsQuest(ns.Candidates.fitOf(q, state), q) then
           out[#out + 1] = { quest = q, all = all, any = any }
         end
       end
@@ -574,6 +575,51 @@ function Route.timed(db, steps, timed, fixed, start, priced)
   return steps, math.max(floor, fixed)
 end
 
+---------------------------------------------------------------------------
+-- Quick quests (1.3.1, the owner: "doslovno odma ispred i vratim ga se predat"): a quest whose
+-- turn-in and every objective point lie within Tuning.ROUTE_QUICK_YD of its giver is done and
+-- handed in right after its pickup, the way a timed quest's block goes (pull): what lies on the
+-- way there stays in between, the rest goes after. The optimizer orders for the zone's clear time
+-- and would carry such a quest to the zone's end; its XP is worth more now.
+---------------------------------------------------------------------------
+
+-- Whether quest q is quick: a giver and a turn-in on one map, the turn-in and each objective point
+-- within ROUTE_QUICK_YD of the giver, and at least one objective point (one with none is no task
+-- by the giver: a delivery, or no data).
+local function isQuick(db, q)
+  local g, t = q and q.giver, q and q.turnIn
+  if not (g and t and g.mapID and g.mapID == t.mapID and q.points and q.points[1]) then return false end
+  local max, distance = ns.Tuning.ROUTE_QUICK_YD, ns.Geo.distance
+  local d = distance(db, g, t)
+  if not (d and d <= max) then return false end
+  for _, p in ipairs(q.points) do
+    d = distance(db, g, p)
+    if not (d and d <= max) then return false end
+  end
+  return true
+end
+Route.isQuick = isQuick
+
+-- The quick quests' rule over `steps` (in order). start: the point before step 1 (nil: none);
+-- priced: { level, recordedXP } a split step's XP is counted at; from: the first step a pickup may
+-- pull after (the steps before it are held: a timed quest's block). Returns the steps (the same
+-- list when nothing moves).
+function Route.quick(db, steps, start, priced, from)
+  local i = math.max(1, from or 1)
+  while i <= #steps do
+    local s = steps[i]
+    local after = i
+    for _, a in ipairs(s.actions) do
+      if a[2] == "pickup" and isQuick(db, db:quest(a[1])) then
+        local out, last = pull(db, steps, a[1], after, start, priced)
+        steps, after = out, math.max(after, last)
+      end
+    end
+    i = after + 1
+  end
+  return steps
+end
+
 function Route.forZone(db, state, mapID, candidates, opts)
   opts = opts or {}
   local entries = routeQuests(db, state, mapID, candidates, opts)
@@ -602,6 +648,9 @@ function Route.forZone(db, state, mapID, candidates, opts)
   local held = 0
   local timed = Route.timedOf(state)
   if timed then steps, held = Route.timed(db, steps, timed, kept and 1 or 0, start, state) end
+  -- quick quests after the timed blocks, on the greedy route and on the optimizer's (opts.post)
+  local quickFrom = held + 1
+  steps = Route.quick(db, steps, start, state, quickFrom)
   if opts.improve == false then return steps end
   -- Dependency data the greedy used, so the improver's rule matches it, and each quest's
   -- turn-in XP, for the steps' xp after the improver regroups actions.
@@ -614,7 +663,8 @@ function Route.forZone(db, state, mapID, candidates, opts)
   -- away from the zone (no start: the legs there lead to the greedy's step 1, Core/Plan.lua); a
   -- timed quest's block stays where it is too (held)
   local improveOpts = { clock = opts.clock, deps = deps, xpOf = xpOf,
-    fixed = math.max((kept or not start) and 1 or 0, held) }
+    fixed = math.max((kept or not start) and 1 or 0, held),
+    post = function(result) return Route.quick(db, result, start, state, quickFrom) end }
   -- opts.sliced (in game): the greedy route now, and the job that optimizes it in slices
   if opts.sliced then return steps, ns.RouteImprove.job(db, steps, start, improveOpts, true) end
   return (ns.RouteImprove.improve(db, steps, start, improveOpts))
