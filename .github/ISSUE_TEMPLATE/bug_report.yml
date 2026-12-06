@@ -1,0 +1,89 @@
+name: Bug report
+description: Something in Leveling Advisor doesn't work as it should.
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report this. Leveling Advisor is made for **WoW: Forever (1.60.x)** only.
+        Please don't post your account name, e-mail address or anything else private. Character names aren't needed.
+  - type: input
+    id: version
+    attributes:
+      label: Addon version
+      description: "Type `/advisor about` in chat; it starts with the version, for example 1.3.0."
+      placeholder: "1.3.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where does it happen?
+      options:
+        - The guide (the waypoint and the next step)
+        - The Leveling Advisor section next to the quest tracker
+        - The compass
+        - The way on the map (the gold dots)
+        - The Turn-in route
+        - The book (zones, quests, dungeons)
+        - Map pins
+        - Shift+click marker
+        - The zone prompt or the guided tour
+        - Settings
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you saw, in a few sentences.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can it be made to happen again?
+      placeholder: |
+        1. Level 46 Orc in Tanaris, three quests finished for The Hinterlands
+        2. Click "Turn in finished quests"
+        3. The route flies to …
+  - type: input
+    id: character
+    attributes:
+      label: Your character
+      description: Level, race, class and faction.
+      placeholder: "Level 46 Orc Warrior (Horde)"
+  - type: input
+    id: where
+    attributes:
+      label: Where were you?
+      description: The zone, and the coordinates if you have them.
+      placeholder: "Tanaris 51.5, 28.8"
+  - type: textarea
+    id: quests
+    attributes:
+      label: Quests involved
+      description: Quest names, or their IDs if you know them.
+  - type: textarea
+    id: debug
+    attributes:
+      label: Output of /advisor debug
+      description: "Type `/advisor debug` in chat right after it happens and copy the lines it prints. They hold no account or character names."
+      render: text
+  - type: textarea
+    id: errors
+    attributes:
+      label: Lua errors
+      description: "If the game showed a Lua error, paste it here. To see errors, type `/console scriptErrors 1` once."
+      render: text
+  - type: textarea
+    id: more
+    attributes:
+      label: Screenshots and other addons
+      description: Drag screenshots in here. Name other addons that change the map, quests or the quest tracker.

@@ -1,0 +1,68 @@
+name: Wrong quest, map or route data
+description: A quest, NPC, place or way the addon has wrong, or a quest it recommends that you can't take.
+title: "[Data] "
+labels: ["data"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The quest data comes from QuestieDB, outof.games and OpenMap, and the walking maps from Shortest Path Forever. WoW: Forever changes some quests, so reports from the game help a lot.
+        Please don't post your account name, e-mail address or anything else private.
+  - type: input
+    id: version
+    attributes:
+      label: Addon version
+      description: "Type `/advisor about` in chat; it starts with the version."
+      placeholder: "1.3.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What is wrong?
+      options:
+        - The quest giver is somewhere else
+        - The turn-in is somewhere else
+        - The objective area (what to kill or collect) is wrong
+        - The quest's level is wrong
+        - It's recommended, but I can't take it (faction, race, class or an earlier quest)
+        - A quest is missing
+        - The way on the map goes where you can't walk (a cliff, water, no pass)
+        - The route walks between zones the wrong way
+        - A boat, zeppelin, flight or portal is wrong
+        - Something else
+    validations:
+      required: true
+  - type: input
+    id: quest
+    attributes:
+      label: Quest or place
+      description: The quest's name (or ID), the NPC, or the zone.
+      placeholder: "Ripple Recovery, Gilveradin Sunchaser, The Hinterlands"
+    validations:
+      required: true
+  - type: textarea
+    id: right
+    attributes:
+      label: What is right?
+      description: Where it really is (zone and coordinates), who really gives it, or where you can really walk.
+      placeholder: "The NPC stands at The Hinterlands 26.7, 48.6. The road from Tarren Mill leads in; Arathi has no pass."
+    validations:
+      required: true
+  - type: input
+    id: character
+    attributes:
+      label: Your character
+      description: Level, race, class and faction.
+      placeholder: "Level 46 Orc Warrior (Horde)"
+  - type: textarea
+    id: export
+    attributes:
+      label: Recorder export (optional)
+      description: "With the quest recorder on (Settings), `/advisor export` makes a text with what the addon saw in the game: quest givers, turn-ins and their places. It holds no account or character names. Paste it here if you like."
+      render: text
+  - type: textarea
+    id: more
+    attributes:
+      label: Screenshots
+      description: A screenshot of the map with the place helps.
