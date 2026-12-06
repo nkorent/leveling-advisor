@@ -581,4 +581,7 @@ ns.Locale.register("frFR", {
   ["Step %d of %d"] = "Étape %d sur %d",
   ["show the tour"] = "afficher la visite",
   ["The tour is not available."] = "La visite n'est pas disponible.",
+  -- 1.4.0: the section's "All the time" line
+  ["All the time:"] = "En permanence :",
+  ["Pick these up wherever you see them in this zone."] = "Ramassez-les partout dans cette zone, dès que vous les voyez.",
 })

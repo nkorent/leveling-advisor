@@ -500,6 +500,55 @@ end
 -- "Next:": the guide's following steps, or what Section.setNext gives.
 ---------------------------------------------------------------------------
 local guideLines, guidePlaces, guideSteps = {}, {}, {} -- the guide's next steps' words, places and steps, reused
+local guideTitles, guideTips = {}, {} -- each line's tooltip: its quest's name and objectives (1.4.0)
+local INDENT = "     " -- a step's second and later quests, under the first's text
+
+-- An item's icon (a file ID or path), or nil (no API, an unknown item).
+local function itemIcon(id)
+  local C = C_Item
+  local icon = type(C) == "table" and call(C.GetItemIconByID, id) or nil
+  if icon == nil then icon = call(GetItemIcon, id) end
+  icon = ns.Util.readable(icon)
+  if type(icon) == "number" or (type(icon) == "string" and icon ~= "") then return icon end
+  return nil
+end
+
+-- An icon as a text escape, at the line's height.
+local function iconText(icon)
+  return "|T" .. tostring(icon) .. ":0|t"
+end
+
+-- A text in the tracker's title colour (an escape the line's own colour returns after).
+local function titled(text)
+  local c = colors.title or GOLD
+  return string.format("|cff%02x%02x%02x%s|r", math.floor((c[1] or 1) * 255 + 0.5), math.floor((c[2] or 1) * 255 + 0.5),
+    math.floor((c[3] or 1) * 255 + 0.5), text)
+end
+
+-- A quest's name in the client's words.
+local function questName(id)
+  local A = ns.Advisor
+  local q = method(A and A.db, "quest", id)
+  return ns.Util.name("quest", id, type(q) == "table" and q.name or nil) or tostring(id)
+end
+
+-- A "Next:" line of a quest of a step (Model.stepRows' row): the prefix, the quest's name (titled)
+-- and its words, or the words alone when they name the quest (a pickup, a turn-in); then the
+-- item's icon and the count.
+local function stepText(row, prefix)
+  local body = row.named and row.words or (titled(questName(row.questID)) .. ": " .. row.words)
+  if row.count then
+    local icon = row.itemID and itemIcon(row.itemID)
+    body = body .. "  " .. (icon and (iconText(icon) .. " ") or "") .. row.count
+  end
+  return prefix .. body
+end
+
+-- A line's tooltip: its quest's name, and its things to do with their counts.
+local function rowTip(row)
+  local text = row.words .. (row.count and ("  " .. row.count) or "")
+  return questName(row.questID), text
+end
 -- the advisor result, plan, plan steps, current leg and name change guideLines were read for
 local readFor = {}
 local namesSeen = 0 -- names that arrived (Names.onChange)
@@ -537,18 +586,42 @@ local function guideNext()
     local route = Model.yourRoute(plan, last.state, A.db, NEXT_MAX + 1) -- the target and NEXT_MAX after it
     local steps = route and route.steps or EMPTY
     local leg, step = 2, A.leg(plan) and 1 or 2 -- the next leg left and "Your route" step to show
-    for i = 1, NEXT_MAX do
+    -- 1.4.0 (the owner: "Next" was hard to read): one line per quest of a step, numbered by step
+    -- (the current step is 1), the quest's name first, with its item and count (stepText)
+    local k, number = 0, 1
+    local function add(text, place, menu, tipTitle, tipText)
+      if k >= NEXT_MAX then return false end
+      k = k + 1
+      guideLines[k], guidePlaces[k], guideSteps[k], guideTitles[k], guideTips[k] = text, place, menu, tipTitle, tipText
+      return true
+    end
+    while k < NEXT_MAX do
       local l = A.leg(plan, leg)
       local t = l and ns.UI.Journey.targetOf(l)
       if t then
-        guideLines[i], guidePlaces[i], guideSteps[i], leg = t.label, t, TRAVEL, leg + 1
+        number = number + 1
+        add(number .. ". " .. tostring(t.label), t, TRAVEL)
+        leg = leg + 1
       else
         local s = steps[step]
-        guideLines[i] = s and (s.line or s.words or s.title) or nil
-        guidePlaces[i] = s and s.place or nil
-        guideSteps[i] = s and routeStep(s) or nil
+        if not s then break end
+        number = number + 1
+        local open = Model.openActions(plan.steps[s.index], last.state, A.db)
+        local rows = Model.stepRows(open, last.state, A.db)
+        local menu = routeStep(s)
+        if rows[1] then
+          for r, row in ipairs(rows) do
+            local title, tip = rowTip(row)
+            if not add(stepText(row, r == 1 and (number .. ". ") or INDENT), s.place, menu, title, tip) then break end
+          end
+        else
+          add(number .. ". " .. tostring(s.line or s.words or s.title), s.place, menu)
+        end
         step = step + 1
       end
+    end
+    for i = k + 1, NEXT_MAX do
+      guideLines[i], guidePlaces[i], guideSteps[i], guideTitles[i], guideTips[i] = nil, nil, nil, nil, nil
     end
   end
   return guideLines, guidePlaces, guideSteps
@@ -585,7 +658,16 @@ local function layoutNext(y)
     local hit = frame.nextHits[i]
     setSpot(hit, type(places) == "table" and places[i] or nil)
     hit.laStep = type(steps) == "table" and steps[i] or nil
-    partTip(hit, hit.laSpot and clickTip(hit) or nil)
+    local tipTitle = not nextLines and guideTitles[i] or nil
+    -- the step menu's title: the line's quest, else its words without the step's number
+    hit.laMenuTitle = tipTitle or (text:gsub("^%d+%. ", ""))
+    if tipTitle then
+      -- the quest's name and its things to do, then what a click and Ctrl+Right-click do
+      local click = hit.laSpot and clickTip(hit) or nil
+      Style.tooltip(hit, tipTitle, guideTips[i] .. (click and ("\n\n" .. click) or ""), Style.TIP_LEFT, STEP_MENU_TIP)
+    else
+      partTip(hit, hit.laSpot and clickTip(hit) or nil)
+    end
     hit:SetShown(hit.laSpot ~= nil or hit.laStep ~= nil)
     n = i
   end
@@ -729,6 +811,42 @@ local function whyLeave()
   return whyFor.text
 end
 
+---------------------------------------------------------------------------
+-- All the time (1.4.0, the owner: "all the time: - look for crystals", with the items' icons and
+-- counts): one dimmed line under the step naming what the log's quests ask for that stands all
+-- over the zone the player is in (Along.anywhere: Data/Spawns.lua), each an item's icon (or the
+-- object's name) and its count. Its tooltip lists them with their quests.
+---------------------------------------------------------------------------
+local ANYWHERE_TIP = L["Pick these up wherever you see them in this zone."]
+
+local function anywhereRows()
+  local A, Al = ns.Advisor, ns.Along
+  local state = A.last and A.last.state
+  if not (type(Al) == "table" and type(Al.anywhere) == "function" and type(state) == "table") then return nil end
+  local found, n = Al.anywhere(A.db, state, state.mapID)
+  if n == 0 then return nil end
+  local rows = ns.UI.TaskBox.anywhere(found, n, A.db, ns.UI.QuestInfo.liveObjectives, ns.Util.name, state)
+  return rows[1] and rows or nil
+end
+
+-- The line from y down at x (its hover area with it); returns the y below it.
+local function layoutAnywhere(x, y)
+  local rows = ns.Util.safe(anywhereRows)
+  local text
+  if rows then
+    local parts, tips = {}, { ANYWHERE_TIP, "" }
+    for _, r in ipairs(rows) do
+      local icon = r.itemID and itemIcon(r.itemID)
+      parts[#parts + 1] = (icon and (iconText(icon) .. " ") or (r.name .. " ")) .. (r.count or "")
+      tips[#tips + 1] = r.name .. (r.count and (" " .. r.count) or "") .. " (" .. questName(r.questID) .. ")"
+    end
+    text = L["All the time:"] .. " " .. table.concat(parts, "   ")
+    Style.tooltip(frame.anywhereHit, L["All the time:"], table.concat(tips, "\n"), Style.TIP_LEFT)
+  end
+  frame.anywhereHit:SetShown(text ~= nil)
+  return layoutText(frame.anywhere, text, x, y)
+end
+
 -- The line from y down at x (its hover area with it); returns the y below it.
 local function layoutWhy(x, y)
   local text = ns.Util.safe(whyLeave)
@@ -798,6 +916,7 @@ local function layout(model, task)
   y = layoutText(frame.place, place and ns.Util.mapName(A and A.db, place.mapID) or nil, left, y)
   y = layoutKeep(task, left, y)
   y = layoutWhy(left, y)
+  y = layoutAnywhere(left, y)
   frame.block:SetHeight(-y)
   y = layoutNext(y)
   frame:SetHeight(HEADER_H + FROM_HEADER - y)
@@ -1134,7 +1253,7 @@ function stepMenu(part)
   local M = ns.UI.Menu
   if type(M) ~= "table" or type(M.openStep) ~= "function" then return end
   if part.laNext then
-    M.openStep(part, part.laStep, part.laTexts[1]:GetText())
+    M.openStep(part, part.laStep, part.laMenuTitle or part.laTexts[1]:GetText())
   else
     M.openStep(part, ns.Util.safe(blockStep), frame.title:GetText())
   end
@@ -1349,6 +1468,8 @@ local function build()
   -- under the place: the keep note (layoutKeep), then why the guide leaves the zone (layoutWhy)
   f.keep, f.keepHit = noteLine(block, KEEP_TIP)
   f.why, f.whyHit = noteLine(block, WHY_TIP)
+  -- then what the log's quests ask for all over the zone (layoutAnywhere, 1.4.0)
+  f.anywhere, f.anywhereHit = noteLine(block, ANYWHERE_TIP)
   f.nextLabel = Style.text(block, fonts.line)
   f.nextLabel:SetText(L["Next:"])
   color(f.nextLabel, colors.dim)
@@ -1366,10 +1487,11 @@ local function build()
     tint(hit, fs, colors.dim)
     f.next[i], f.nextHits[i] = fs, hit
   end
-  for _, fs in ipairs({ f.title, f.place, f.keep, f.why }) do fs:SetWordWrap(true) end
+  for _, fs in ipairs({ f.title, f.place, f.keep, f.why, f.anywhere }) do fs:SetWordWrap(true) end
   f.place:Hide()
   f.keep:Hide()
   f.why:Hide()
+  f.anywhere:Hide()
   f.nextLabel:Hide()
   for i = 1, NEXT_MAX do f.next[i]:Hide() end
   f.lines = rows

@@ -294,6 +294,32 @@ function TaskBox.timedLine(questID, need, left)
     done = false, warn = true, questID = questID }
 end
 
+-- The section's "All the time" entries (1.4.0): Along.anywhere's `found` (n of them) as
+-- { name, count, itemID, questID, objectiveIndex }, each counted as the along lines are (liveCount
+-- or sharedCount); one done is left out. A new list.
+function TaskBox.anywhere(found, n, db, liveFor, names, state)
+  names = type(names) == "function" and names or dataName
+  local out = {}
+  for i = 1, n or 0 do
+    local f = found[i]
+    local o, q = f.objective, method(db, "quest", f.questID)
+    local name = nonEmpty(ns.UI.QuestInfo.objectiveName(o, names)) or nonEmpty(o.name)
+    local done, count, served, sharedName
+    if name then served, sharedName = sharedCount(state, f.questID, o, name) end
+    if served ~= nil then
+      done, name = served, sharedName
+    else
+      done, count = liveCount(o, type(liveFor) == "function" and liveFor(f.questID) or nil,
+        type(q) == "table" and q.objectives or nil)
+    end
+    if not done and name then
+      out[#out + 1] = { name = name, count = count, itemID = f.itemID, questID = f.questID,
+        objectiveIndex = f.objectiveIndex }
+    end
+  end
+  return out
+end
+
 -- "Collect Glowcap along the way" (1.1.0): adds to model.lines, under the step's own, at most
 -- Tuning.ALONG_LINES of the first n entries of `found` (Engine/Along.lua's list: objectives gathered
 -- from objects by the way ahead). The owner: a step done at the same time, so each is counted live

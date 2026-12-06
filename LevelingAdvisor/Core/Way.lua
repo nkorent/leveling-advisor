@@ -6,8 +6,11 @@ local _, ns = ...
 -- slices (Scheduler:addJob). UI/WayMap.lua and UI/WayMinimap.lua draw it.
 --   * The target: the guide's spot, or the corpse while the player is a ghost, which UI/Guide.lua
 --     registers (Way.useTarget: MapPins.wayTarget, the compass's too; Core reads no UI module),
---     turned into world yards once per target (Util.placeWorld). The target joins the ground
---     layer, or the floor layer when its map is a cave or building map. The player joins the floor
+--     turned into world yards once per target (Util.placeWorld). The target joins the floor layer
+--     when its map is a cave or building map, else the nearest nodes of each layer (1.4.0, the
+--     owner: "trebao bi te fino vodit do ulaza u cave"): a quest's place in a cave lies on the
+--     zone's map with no height, so the search takes the cheaper of the ground above and the cave's
+--     floor below, and a mountain over a cave is no way there. The player joins the floor
 --     layer on such a map; elsewhere their layer is not known (UnitPosition's height is not read),
 --     so they join the nearest nodes of each layer: at Stormwind's flight master the ground nodes
 --     alone lead nowhere.
@@ -163,7 +166,7 @@ local function setTarget(p)
   place, tcont, tx, ty, tlayer = p, nil, nil, nil, 0
   if p then
     tcont, tx, ty = Util.placeWorld(p)
-    tlayer = floorMap(p.mapID) and 1 or 0
+    tlayer = floorMap(p.mapID) and 1 or false
   end
   due, restX, restY = p and "target" or nil, nil, nil
   clear(p and "searching" or "none")

@@ -80,7 +80,7 @@ end
     assert.same(ns.Journey.legs(db, A.last.state, A.last.state, plan.steps[1], ns.TravelMemory.opts(db)), plan.legs)
     assert.same({ RIVERGLADES, 80.6, 54.6, "Take the boat to Tanaris", STV }, { t.mapID, t.x, t.y, t.label, t.zone })
     assert.equal("Take the boat to Tanaris", ns.UI.Section.frame.title:GetText())
-    assert.equal("Take the boat to Stranglethorn Vale", ns.UI.Section.frame.next[1]:GetText())
+    assert.equal("2. Take the boat to Stranglethorn Vale", ns.UI.Section.frame.next[1]:GetText())
     -- landed in Tanaris (40-50, with quests for a 43): Stranglethorn holds the pin on the trip
     -- (state.travelTo), so Tanaris does not take it over; the boat from Ratchet is next
     t = at(TANARIS, 68.6, 23.0)
@@ -219,7 +219,7 @@ end
     assert.equal(STV, plan.mapID)
     assert.same({ "hearth to Orgrimmar", "zeppelin to Stranglethorn Vale" }, legsOf(plan))
     assert.same({ RIVERGLADES, LAST_STEP[1], LAST_STEP[2], "Use your Hearthstone (Orgrimmar)" }, { t.mapID, t.x, t.y, t.label })
-    assert.equal("Take the zeppelin to Stranglethorn Vale", ns.UI.Section.frame.next[1]:GetText())
+    assert.equal("2. Take the zeppelin to Stranglethorn Vale", ns.UI.Section.frame.next[1]:GetText())
     assert.equal(1, stv())
     -- the stone lands at the inn: the zeppelin's dock in Durotar is next, in the same plan
     t = at(ORGRIMMAR, 54.1, 68.4)

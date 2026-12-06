@@ -11,6 +11,8 @@ end
 
 local WalkGraph = load()
 local SAMPLE = dofile("spec/fixtures/walk_sample.lua")
+-- pipeline/walk.py's factor of each road class (0 all road .. 3 none)
+local CLASS = { [1.0] = 0, [1.2] = 1, [1.4] = 2, [1.6] = 3 }
 local TILE = 1600 / 3
 
 local function edgesOf(g, id)
@@ -55,7 +57,9 @@ describe("WalkGraph", function()
           local tx, ty = g:node(got[i].to)
           assert.near(e.x, tx, 1e-3)
           assert.near(e.y, ty, 1e-3)
-          assert.near(e.factor, got[i].factor, 1e-9)
+          -- the encoder writes a road class (its factors 1.0 to 1.6); the engine prices a class
+          -- by Tuning.WAY.ROAD_FACTORS (1.4.0)
+          assert.near(WalkGraph.FACTOR[CLASS[e.factor]], got[i].factor, 1e-9)
           assert.near(e.yards, got[i].yards, 1e-3)
           assert.equals(#e.bends, #got[i].bends)
           for j, b in ipairs(e.bends) do

@@ -233,8 +233,11 @@ local function put(X, Y, n, x, y, open)
   return n
 end
 
+-- The road's factor (Tuning.WAY.ROAD_FACTORS[0]): an edge at or under it is road.
+local ROAD = (ns.Tuning.WAY.ROAD_FACTORS or { [0] = 1.0 })[0]
+
 local function build(g, goal, out, fromX, fromY, toX, toY)
-  local m, k = 0, goal
+  local m, k, road = 0, goal, false
   while k ~= 0 do m = m + 1; path[m] = k; k = par[k] end
   local X, Y = out.x, out.y
   local n = put(X, Y, 0, fromX, fromY, false)
@@ -245,15 +248,25 @@ local function build(g, goal, out, fromX, fromY, toX, toY)
       -- share its cost factor, so yards x factor compares them)
       local best, bf, bc = huge, nil, 0
       for v, yd, f, f1, c1 in g:edges(ids[path[i + 1]]) do
-        if v == id and yd * f < best then best, bf, bc = yd * f, f1, c1 or 0 end
+        if v == id and yd * f < best then best, bf, bc, road = yd * f, f1, c1 or 0, f <= ROAD end
       end
       for b = 0, bc - 1 do
         local bx, by = g:bend(bf + b)
         n = put(X, Y, n, bx, by, false)
       end
     end
+    -- a node reached along a road, or that a road leaves, is kept by the smoothing (1.4.0): a cut
+    -- across the field would leave the road at its bends
     local x, y, layer, _, _, open = g:node(id)
-    n = put(X, Y, n, x, y, open and layer or false)
+    local roadOut = false
+    if i > 1 then
+      local nextId = ids[path[i - 1]]
+      for v, _, f in g:edges(id) do
+        if v == nextId and f <= ROAD then roadOut = true end
+      end
+    end
+    n = put(X, Y, n, x, y, open and not road and not roadOut and layer or false)
+    road = false
   end
   return put(X, Y, n, toX, toY, false)
 end

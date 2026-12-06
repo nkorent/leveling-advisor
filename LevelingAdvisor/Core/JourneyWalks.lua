@@ -52,9 +52,10 @@ local told = {}      -- the onChange listeners
 local frame, ticking, elapsed = nil, false, 0
 local xs, ys = {}, {} -- a leg's points in world yards
 local out = { n = 0, x = {}, y = {} } -- the search's walk, kept in its leg when found
--- the search's options: the start joins the nearest nodes of each layer (the player will stand
--- there, as at the way's start), the end the ground's
-local opts = { out = out, fromLayer = false }
+-- the search's options: each end joins the nearest nodes of each layer (the player will stand
+-- at the start, as at the way's start; 1.4.0: the end too, as the way's target, so a stop in a
+-- cave is reached through its entrance)
+local opts = { out = out, fromLayer = false, toLayer = false }
 local spot = {}      -- a point for Util.placeWorld
 
 local function tell()

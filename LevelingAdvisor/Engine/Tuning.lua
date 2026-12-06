@@ -46,6 +46,12 @@ ns.Tuning = {
   ALONG_YD = 60,
   ALONG_LINES = 2,
   ALONG_AGAIN_YD = 30,
+  -- An objective whose objects (Data/Spawns.lua, 1.4.0) number ALONG_WIDE_MIN or more on a map and
+  -- spread ALONG_WIDE_SPREAD % of it or more on either axis stands all over that zone: the section
+  -- lists it under "All the time" while the player is there (Un'Goro's Power Crystals: 64 kept of
+  -- 148 spawns, 70 % across), and the along lines leave it out there.
+  ALONG_WIDE_MIN = 8,
+  ALONG_WIDE_SPREAD = 30,
   -- A timed quest (1.1.0): the section warns ("Timed: about 6 min needed, 1 min left") when the
   -- route needs more than this share of its time left, in the route's own seconds (the cost model
   -- below: travel and ROUTE_ACTION_S per action), so a slow kill still leaves room.
@@ -183,14 +189,20 @@ ns.Tuning = {
     SCOPE_YD = 600,
     NODE_BUDGET = 15000,
     SLICE_MS = 6,
+    -- The road (1.4.0, the owner: "breadcrumbsi na mapi bi trebali fakat pratit maksimalno cestu, a
+    -- ne te vodit putevima koji su cudni i nekad neprohodni"): an edge's cost factor by its road
+    -- class (Engine/WalkGraph.lua: 0 all road, to 3 none). A walk off the road counts 2.5 times its
+    -- yards (0.10.0: 1.6), so the way keeps to the road unless the road goes 2.5 times as far.
+    ROAD_FACTORS = { [0] = 1.0, 1.5, 2.0, 2.5 },
     -- Avoidance (the owner, 2026-12-03 01:50: "Zaobilazi"). Walking on from a node of the other
     -- faction's town costs HOSTILE_FACTOR times more, and from a node of an area DANGER_LEVELS or
     -- more levels above the player DANGER_FACTOR times more (the larger when both). A cost, never
-    -- a block: with no way round, the way still goes through. 2.4 = 1.5 x 1.6, the walk graph's
-    -- off-road factor: a town's road runs through it, so a way round off the road is taken while
-    -- it is up to 1.5 times the stretch through on the road; on like ground, up to 2.4 times.
-    HOSTILE_FACTOR = 2.4,
-    DANGER_FACTOR = 2.4,
+    -- a block: with no way round, the way still goes through. 3.75 = 1.5 x 2.5, the off-road
+    -- factor (0.10.0: 2.4 = 1.5 x 1.6): a town's road runs through it, so a way round off the road is
+    -- taken while it is up to 1.5 times the stretch through on the road; on like ground, up to 3.75
+    -- times.
+    HOSTILE_FACTOR = 3.75,
+    DANGER_FACTOR = 3.75,
     DANGER_LEVELS = 5,
     -- Smoothing: an open node's block and its 8 neighbours are walkable on its layer, so the
     -- square of OPEN_YD around the node is (a block's narrowest: 3 cells of 7.96 yd). A cut

@@ -491,7 +491,7 @@ describe("the map pulse", function()
       -- 40, 40 and 4763's objectives at 52.5, 33.4
       load({ chardb = {} })
       local f = ns.UI.Section.frame
-      assert.equal("Darkshore (40.0, 40.0)", f.next[1]:GetText())
+      assert.equal("2. Darkshore (40.0, 40.0)", f.next[1]:GetText())
       leftClick(f.nextHits[1])
       near({ 400, -200 }, spot())
       leftClick(f.nextHits[2])

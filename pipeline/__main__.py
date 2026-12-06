@@ -12,6 +12,7 @@
                           [--out DIR] [--report FILE]
   python -m pipeline walk --sample-fixture FILE   # the Lua specs' sample tiles (spec/fixtures/walk_sample.lua)
   python -m pipeline passes [--spf DIR] [--data DIR] [--census FILE] [--out DIR] [--report FILE]
+  python -m pipeline spawns [--data DIR] [--questiedb DIR] [--questie-blacklist FILE] [--out DIR] [--report FILE]
 """
 from __future__ import annotations
 
@@ -147,6 +148,11 @@ def cmd_passes(args) -> int:
     return passes.run(args, log=lambda m: print(m, flush=True))
 
 
+def cmd_spawns(args) -> int:
+    from pipeline import spawns
+    return spawns.run(args, log=lambda m: print(m, flush=True))
+
+
 def cmd_census(args) -> int:
     src = Path(args.input)
     if not src.is_file():
@@ -258,6 +264,15 @@ def main(argv=None) -> int:
     s.add_argument("--out", default="LevelingAdvisor/Data")
     s.add_argument("--report", default="data/build/passes-report.json")
     s.set_defaults(func=cmd_passes)
+
+    sp = sub.add_parser("spawns", help="where the objects of the quests' objectives stand (LevelingAdvisor/Data/Spawns.lua) "
+                                       "from QuestieDB's object spawns")
+    sp.add_argument("--data", default="LevelingAdvisor/Data", help="our Data files (Quests.lua)")
+    sp.add_argument("--questiedb", default="data/vendor/QuestieDB", help="QuestieDB clone (Forever flavor is read)")
+    sp.add_argument("--questie-blacklist", default="data/vendor/Questie-master/Database/Corrections/QuestieQuestBlacklist.lua")
+    sp.add_argument("--out", default="LevelingAdvisor/Data")
+    sp.add_argument("--report", default="data/build/spawns-report.json")
+    sp.set_defaults(func=cmd_spawns)
     args = ap.parse_args(argv)
     return args.func(args)
 

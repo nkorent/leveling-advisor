@@ -1,5 +1,45 @@
 # Changelog
 
+## 1.4.0 — 6 December 2026 · Release
+*A clearer "Next:" list, an "All the time" line for things to pick up all over a zone, dots that keep to the road, and the way into a cave.*
+
+### New
+- **"All the time:"** Under your step, one line names what your quests ask for all over the zone you are in, each with the item's icon and how many you have: "All the time: [Red Power Crystal] 3/7 [Blue Power Crystal] 0/7 …" in Un'Goro Crater with Crystals of Power. Hover it for the items' names, counts and quests. It shows only while you are in that zone, and an item leaves it once you have enough.
+
+### Changed
+- **The "Next:" list is easier to read.**
+  - *Before:* one dimmed line per step, its things to do joined with " + ", with no quest name and no count.
+  - *Now:* one line per quest, numbered by step ("2.", "3.", …); a step's second quest is indented under the first. An objective's line starts with its quest's name in gold, then what to do and the item's icon with your count: "2. Crystals of Power: Collect Red Power Crystal [icon] 3/7". Pickups and turn-ins read as before ("Pick up … from …", "Turn in to …").
+  - Hover a line for its quest's name and its things to do. A click shows its place on the map, and Ctrl+Right-click opens the step menu.
+- **"Collect … along the way" knows where things really are.**
+  - *Before:* it looked for an objective only at the one place the quest data gives. Un'Goro's Power Crystals stand all over the zone but were never named along the way.
+  - *Now:* it also looks for every spot where the objects stand (taken from QuestieDB). Things that stand all over your zone go on the "All the time" line instead.
+- **The dots on the map keep to the road.**
+  - *Before:* a walk off the road counted 1.6 times its length, and the dots cut across fields at the road's bends.
+  - *Now:* a walk off the road counts 2.5 times its length, and the dots follow the road round its bends. They leave the road only when it goes more than 2.5 times as far. Orgrimmar to the Crossroads now follows the road over the bridge.
+- **The way into a cave.**
+  - *Before:* when a quest's place was in a cave, the dots led to the ground above it, often onto the hill over the cave.
+  - *Now:* the dots lead to whichever is reachable, the ground or the cave's floor below, so a place in a cave is reached through its entrance. The same goes for the Turn-in route's stops.
+
+### Good to know
+- **Updating:** restart the game after updating, because there is a new file (Data/Spawns.lua) and a /reload is not enough. Until you restart, there is no "All the time" line, and "along the way" uses only the quest data's places. Everything else works.
+- **Caves:** the quest data has no height, so the dots choose between the ground and a cave's floor by which one they can reach. Please report a cave the dots still lead past (the issue form "Path or order issue").
+
+### Under the hood
+- The owner's requests (6 December 2026):
+  - "zasto mi ne govori da pokupljam stvari usput kao crystale razne boje?";
+  - "jel mozes taj 'next' ipak napraviti da bude bolje i korisnije prikazano? sto je quest, koji itemi";
+  - "'all the time:' - look for crystals (i onda ikone itema koje trazim plus brojanje)";
+  - "breadcrumbsi na mapi bi trebali fakat pratit maksimalno cestu";
+  - "trebao bi te fino vodit do ulaza u cave".
+- **Spawns.** `python -m pipeline spawns` writes Data/Spawns.lua (116 KB): QuestieDB's spawns of the 539 objects that quests' objectives are gathered from, 8,657 places in all. It keeps one per 1.5 % square, and at most 64 per object and map.
+  - `Along.near` finds the spawn nearest the way.
+  - `Along.anywhere` lists the objectives whose objects stand all over a zone: 8 or more spawns, spread over 30 % of the map or more.
+- **The road.** `Tuning.WAY.ROAD_FACTORS` = 1.0, 1.5, 2.0, 2.5 by how much of a stretch is road, and the avoidance factors keep their "1.5 times" rule (3.75). A node reached along a road, or that a road leaves, is never smoothed away.
+  - On the 20 test ways (`tools/way-eval.lua`), every way is found or missed as before; a few follow the road further.
+- **The cave.** The way's target and the Turn-in route's stops join the nearest walk-graph nodes of each layer, as the player already did. A cave or building map still joins the floor.
+- **The lines.** `Model.stepRows` splits a step's open actions by quest. The section numbers the steps, and for an objective puts the quest's name first. Two new strings are in all 8 languages: "All the time:" and "Pick these up wherever you see them in this zone."
+
 ## 1.3.1 — 6 December 2026 · Release
 *Higher-level quests with nothing to fight are recommended, and a quest done right by its giver is handed in at once.*
 

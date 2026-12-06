@@ -223,6 +223,12 @@ function DB:stubIDs() return sortedKeys(self.data.questStubs) end
 function DB:questsInZone(mapID) return copyList(self.byZone[mapID]) end
 
 function DB:npc(id) return self.data.npcs and self.data.npcs[id] end
+-- Where object id stands (1.4.0, Data/Spawns.lua): { [uiMapID] = { x1, y1, x2, y2, ... } }, or nil
+-- (no spawns known, or no Data/Spawns.lua: a /reload-only update). Read only.
+function DB:spawns(id)
+  local s = self.data.spawns
+  return type(s) == "table" and s.format == 1 and id ~= nil and s[id] or nil
+end
 -- Zone records are the data tables, except that kind is validated: only "city" and
 -- "battleground" are known; anything else reads as nil (a leveling zone). Cached per DB.
 local ZONE_KINDS = { city = true, battleground = true }

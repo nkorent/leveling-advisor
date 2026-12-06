@@ -576,4 +576,7 @@ ns.Locale.register("deDE", {
   ["Step %d of %d"] = "Schritt %d von %d",
   ["show the tour"] = "die Tour zeigen",
   ["The tour is not available."] = "Die Tour ist nicht verfügbar.",
+  -- 1.4.0: the section's "All the time" line
+  ["All the time:"] = "Die ganze Zeit:",
+  ["Pick these up wherever you see them in this zone."] = "Sammelt diese überall in dieser Zone ein, wo Ihr sie seht.",
 })

@@ -38,7 +38,7 @@ end
 local M = {}
 
 M.exists = exists
-M.DATA_FILES = { "Meta", "Zones", "NPCs", "Dungeons", "Quests" }
+M.DATA_FILES = { "Meta", "Zones", "NPCs", "Dungeons", "Quests", "Spawns" }
 
 -- The seconds to play steps from start (nil: from the first step) in the route cost model
 -- (RouteImprove.legSeconds and actionSeconds): what the specs compare routes by.

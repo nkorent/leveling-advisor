@@ -47,7 +47,9 @@ local NODE_IDS = 4096
 local BEND_IDS = 524288                -- 2^19 bend indexes a tile
 local META = 32768                     -- an index entry: meta + META * (flags + FLAGS * pos)
 local FLAGS = 2048
-local FACTOR = { [0] = 1.0, 1.2, 1.4, 1.6 }
+-- an edge's cost factor by its road class (Tuning.WAY.ROAD_FACTORS, 1.4.0; 0.10.0: 1.0 to 1.6)
+local FACTOR = ns.Tuning and ns.Tuning.WAY and ns.Tuning.WAY.ROAD_FACTORS or { [0] = 1.0, 1.5, 2.0, 2.5 }
+WalkGraph.FACTOR = FACTOR
 
 local VALUE, POP, BIT, FOUR = {}, {}, {}, { [0] = 1, 4, 16 }
 do

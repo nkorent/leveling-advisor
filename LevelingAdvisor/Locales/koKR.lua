@@ -566,4 +566,7 @@ ns.Locale.register("koKR", {
   ["Step %d of %d"] = "%d/%d단계",
   ["show the tour"] = "둘러보기 열기",
   ["The tour is not available."] = "둘러보기를 사용할 수 없습니다.",
+  -- 1.4.0: the section's "All the time" line
+  ["All the time:"] = "항상:",
+  ["Pick these up wherever you see them in this zone."] = "이 지역 어디서든 보이면 획득하세요.",
 })

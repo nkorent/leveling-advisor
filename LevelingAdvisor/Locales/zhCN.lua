@@ -563,4 +563,7 @@ ns.Locale.register("zhCN", {
   ["Step %d of %d"] = "第 %d 步，共 %d 步",
   ["show the tour"] = "显示导览",
   ["The tour is not available."] = "无法使用导览。",
+  -- 1.4.0: the section's "All the time" line
+  ["All the time:"] = "随时留意：",
+  ["Pick these up wherever you see them in this zone."] = "在这个区域里看到就顺手收集。",
 })

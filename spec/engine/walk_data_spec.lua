@@ -26,7 +26,7 @@ local BLOCK_YD = 4 * TILE / 67
 local BLOCKS = 17                   -- blocks a tile side holds
 local BENDS_MAX = 3                 -- pipeline/walk.py
 local EDGE_YD_MAX = 400             -- three blocks' diagonal with its bends; the longest edge is far below
-local FACTORS = { [1.0] = true, [1.2] = true, [1.4] = true, [1.6] = true }
+local FACTORS = { [1.0] = true, [1.5] = true, [2.0] = true, [2.5] = true } -- Tuning.WAY.ROAD_FACTORS (1.4.0)
 
 local function readHeader(map)
   local f = assert(io.open(DIR .. "Walk" .. map .. ".lua", "r"), "Data/Walk" .. map .. ".lua is missing")

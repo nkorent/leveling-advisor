@@ -54,4 +54,18 @@ local H = require("spec.helpers.engine")
       assert.is_nil(stepOf(steps, APES, "pickup"))
     end)
   end
+
+  -- 1.4.0: Crystals of Power (4284) in the log: its four Power Crystals stand all over Un'Goro
+  -- (Data/Spawns.lua), so the section's "All the time" line names them there, and nowhere else
+  it("All the time: the four Power Crystals of Crystals of Power, in Un'Goro only", function()
+    local s = state("Horde")
+    s.log = { [4284] = { complete = false } }
+    local list, n = ns.Along.anywhere(db, s, UNGORO)
+    assert.equal(4, n)
+    local items = {}
+    for k = 1, n do items[k] = list[k].itemID end
+    table.sort(items)
+    assert.same({ 11184, 11185, 11186, 11188 }, items)
+    assert.equal(0, select(2, ns.Along.anywhere(db, s, 1446)))
+  end)
 end)

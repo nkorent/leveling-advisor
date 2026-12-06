@@ -1,7 +1,9 @@
 -- 0.9.0 Task 4b (owner, 2026-11-30 20:44): "can you show more than just 2 steps? maybe 10 steps?
 -- because some quests can be done at the same time." The Leveling Advisor section shows up to
--- `sectionSteps` next steps (setting, default 10, 1-10), one line per step; a step with several
--- actions at one place is one line, its actions' words joined with " + ". The book keeps 8.
+-- `sectionSteps` next lines (setting, default 10, 1-10). 1.4.0 (the owner: "Next" was hard to
+-- read): one line per quest of a step, numbered by step ("2. " from the step after the current one;
+-- a step's later quests indented), the quest's name first (in the title colour) for an objective,
+-- with its count. The book keeps 8.
 local ui = require("spec.helpers.ui")
 
 local WIDTH_LINE = 240 -- the section's text column: CONTENT_W (260 - 20)
@@ -71,9 +73,20 @@ describe("Section: more steps", function()
       assert.equal(11, #route.steps)
       assert.equal(10, visibleNext())
       assert.is_nil(f.next[11])
+      -- numbered by step from 2, in order; a step's later quests (indented) carry no number; a
+      -- step the box has no words for is its title
+      local expect = 2
       for i = 1, 10 do
-        local s = route.steps[i + 1]
-        assert.equal(s.line or s.words or s.title, f.next[i]:GetText())
+        local text = f.next[i]:GetText()
+        local n = tonumber(text:match("^(%d+)%. "))
+        if n then
+          assert.equal(expect, n, text)
+          local s = route.steps[n]
+          if not (s.words or s.line) then assert.equal(n .. ". " .. s.title, text) end
+          expect = expect + 1
+        else
+          assert.is_truthy(text:find("^%s+"), text)
+        end
       end
       assert.same({}, env.errors)
     end)
@@ -81,8 +94,13 @@ describe("Section: more steps", function()
     it("shows the steps the route has when there are fewer", function()
       load()
       local long = longPlan(5)
-      assert.equal(4, visibleNext())
-      assert.is_false(fake.visible(f.next[5]))
+      -- steps 2 to 5; a step with two quests is two lines
+      local last = 0
+      for i = 1, 10 do
+        if fake.visible(f.next[i]) then last = tonumber(f.next[i]:GetText():match("^(%d+)%. ")) or last end
+      end
+      assert.equal(5, last)
+      assert.is_true(visibleNext() >= 4)
       assert.same({}, env.errors)
     end)
 
@@ -104,7 +122,13 @@ describe("Section: more steps", function()
         local hit = f.nextHits[i]
         assert.is_true(fake.visible(hit))
         hit:GetScript("OnMouseUp")(hit, "LeftButton")
-        local s = long.steps[i + 1]
+        -- the line's step: its number, or the number of the line above it (a step's later quest)
+        local n
+        for j = i, 1, -1 do
+          n = tonumber(f.next[j]:GetText():match("^(%d+)%. "))
+          if n then break end
+        end
+        local s = long.steps[n]
         assert.same({ s.mapID, s.x, s.y }, { show.calls[#show.calls][1], show.calls[#show.calls][2],
           show.calls[#show.calls][3] })
       end
@@ -163,9 +187,11 @@ describe("Section: more steps", function()
       longPlan(4, function(steps)
         steps[2] = { mapID = 1439, x = 50, y = 50, actions = { { 966, "objective", 1 }, { 4763, "objective", 1 } } }
       end)
-      assert.equal("Kill Marine Tidehunter + Kill Young Panther", f.next[1]:GetText())
-      -- one line, one click area
-      assert.equal(3, visibleNext())
+      -- one line per quest: the first numbered, the second indented; each with its quest and count
+      local first, second = f.next[1]:GetText(), f.next[2]:GetText()
+      assert.is_truthy(first:find("^2%. |cff%x+The Tower of Althalaxx|r: Kill Marine Tidehunter  0/10$"))
+      assert.is_truthy(second:find("^%s+|cff%x+[^|]+|r: Kill Young Panther  0/4$"))
+      assert.is_truthy(f.next[3]:GetText():find("^3%. "))
     end)
 
     it("an objective step with no index lists its objectives; a single action stays as it was", function()
@@ -175,7 +201,7 @@ describe("Section: more steps", function()
       longPlan(3, function(steps)
         steps[2] = { mapID = 1439, x = 50, y = 50, actions = { { 966, "objective", 1 } } }
       end)
-      assert.equal("Kill Marine Tidehunter", f.next[1]:GetText())
+      assert.is_truthy(f.next[1]:GetText():find("^2%. |cff%x+The Tower of Althalaxx|r: Kill Marine Tidehunter  0/10$"))
     end)
 
     it("a long line is cut to the section's width: one line, never wrapped", function()

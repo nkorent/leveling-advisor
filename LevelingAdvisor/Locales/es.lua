@@ -601,4 +601,7 @@ ns.Locale.register("es", {
   ["Step %d of %d"] = "Paso %d de %d",
   ["show the tour"] = "mostrar el recorrido",
   ["The tour is not available."] = "El recorrido no está disponible.",
+  -- 1.4.0: the section's "All the time" line
+  ["All the time:"] = "Todo el tiempo:",
+  ["Pick these up wherever you see them in this zone."] = "Recógelos en cualquier lugar de esta zona en cuanto los veas.",
 })

@@ -7,6 +7,7 @@ local Along = {}
 ns.Along = Along
 
 local sqrt, huge = math.sqrt, math.huge
+local EMPTY = {}
 
 -- The result, and every entry table made so far (out holds some of them), reused by every call.
 local out, pool = {}, {}
@@ -19,6 +20,41 @@ local line = { x = lineX, y = lineY, first = 1, n = 2 }
 local function gathered(o)
   return type(o) == "table" and (o.kind == 2 or (o.kind == 3 and o.fromKind == 2))
 end
+
+-- The objects objective o is gathered from (1.4.0): an object to use, its id; an item found in
+-- objects, its source ids (field 26's fromIds). nil without any.
+local ONE = {}
+local function sources(o)
+  if o.kind == 2 and o.id ~= nil then
+    ONE[1] = o.id
+    return ONE
+  end
+  if o.kind == 3 and o.fromKind == 2 and type(o.fromIds) == "table" then return o.fromIds end
+  return nil
+end
+
+-- Whether objective o's objects stand all over map mapID (Data/Spawns.lua): Tuning.ALONG_WIDE_MIN
+-- spawns or more, spread ALONG_WIDE_SPREAD % of the map or more on either axis.
+local function wideIn(db, o, mapID)
+  local ids = mapID ~= nil and type(db) == "table" and type(db.spawns) == "function" and sources(o) or nil
+  if not ids then return false end
+  local T = ns.Tuning
+  local count, x0, x1, y0, y1 = 0, huge, -huge, huge, -huge
+  for k = 1, #ids do
+    local per = db:spawns(ids[k])
+    local pts = type(per) == "table" and per[mapID]
+    for i = 1, type(pts) == "table" and #pts - 1 or 0, 2 do
+      local x, y = pts[i], pts[i + 1]
+      count = count + 1
+      if x < x0 then x0 = x end
+      if x > x1 then x1 = x end
+      if y < y0 then y0 = y end
+      if y > y1 then y1 = y end
+    end
+  end
+  return count >= T.ALONG_WIDE_MIN and (x1 - x0 >= T.ALONG_WIDE_SPREAD or y1 - y0 >= T.ALONG_WIDE_SPREAD)
+end
+Along.wideIn = wideIn
 
 -- Whether the actions list one of quest id (the active step: the block shows that quest's lines).
 local function listed(actions, id)
@@ -82,6 +118,40 @@ local function entry(i)
   return e
 end
 
+-- The call's context for consider (set by Along.near; no closure per call), and a spawn as a
+-- data point, reused.
+local C, SP = {}, {}
+
+-- Point p of objective o of quest id, by the way ahead (C): the objective's entry so far (one per
+-- objective: its point nearest along the way) takes it when it is nearer along. p nil: the spawn
+-- SP, copied into a table of its own when kept.
+local function consider(id, o, p, sp)
+  local c, x, y = C.world(p or sp)
+  if c ~= C.continent or not x or x < C.x0 or x > C.x1 or y < C.y0 or y > C.y1 then return end
+  local off, along = nearest(C.way, x, y)
+  if not (off and off <= C.reach) then return end
+  local found
+  for k = 1, C.n do
+    if out[k].questID == id and out[k].objectiveIndex == o.index then found = out[k] end
+  end
+  if not found then
+    C.n = C.n + 1
+    found = entry(C.n)
+    found.questID, found.objectiveIndex, found.objective = id, o.index, o
+    found.name, found.need, found.along = o.name, o.count, huge
+  end
+  if along < found.along then
+    if p then
+      found.point = p
+    else
+      local own = found.spawnPoint or {}
+      own.mapID, own.x, own.y = sp.mapID, sp.x, sp.y
+      found.spawnPoint, found.point = own, own
+    end
+    found.along, found.x, found.y = along, x, y
+  end
+end
+
 -- Before: the result's order, nearest along the way first (then by quest and objective).
 local function before(a, b)
   if a.along ~= b.along then return a.along < b.along end
@@ -131,36 +201,36 @@ function Along.near(db, state, steps, fromX, fromY, toX, toY, path, opts)
     end
     x0, x1, y0, y1 = x0 - reach, x1 + reach, y0 - reach, y1 + reach
     local done = ns.Eligibility.objectiveDone
+    local wideZone = opts.wideZone
+    C.world, C.continent, C.way, C.reach, C.x0, C.x1, C.y0, C.y1, C.n = world, continent, way, reach, x0, x1, y0, y1, 0
     for id, e in pairs(log) do
       local q = type(e) == "table" and not e.complete and not listed(own, id) and db:quest(id) or nil
       local points = type(q) == "table" and q.points
       for i = 1, type(points) == "table" and #points or 0 do
         local p = points[i]
         local o = p.objective
-        if gathered(o) and not done(state, id, o.index) then
-          local c, x, y = world(p)
-          if c == continent and x and x >= x0 and x <= x1 and y >= y0 and y <= y1 then
-            local off, along = nearest(way, x, y)
-            if off and off <= reach then
-              -- the objective's entry so far (one per objective: its point nearest along the way)
-              local found
-              for k = 1, n do
-                if out[k].questID == id and out[k].objectiveIndex == o.index then found = out[k] end
-              end
-              if not found then
-                n = n + 1
-                found = entry(n)
-                found.questID, found.objectiveIndex, found.objective = id, o.index, o
-                found.name, found.need, found.along = o.name, o.count, huge
-              end
-              if along < found.along then
-                found.point, found.along, found.x, found.y = p, along, x, y
-              end
+        if gathered(o) and not done(state, id, o.index) and not wideIn(db, o, wideZone) then
+          consider(id, o, p, nil)
+        end
+      end
+      -- 1.4.0: the spawns of the objects it is gathered from (Data/Spawns.lua)
+      local objectives = type(q) == "table" and q.objectives
+      for j = 1, type(objectives) == "table" and type(db.spawns) == "function" and #objectives or 0 do
+        local o = objectives[j]
+        local ids = gathered(o) and not done(state, id, o.index) and not wideIn(db, o, wideZone) and sources(o)
+        for k = 1, ids and #ids or 0 do
+          local per = db:spawns(ids[k])
+          for m, pts in pairs(type(per) == "table" and per or EMPTY) do
+            SP.mapID = m
+            for i = 1, type(pts) == "table" and #pts - 1 or 0, 2 do
+              SP.x, SP.y = pts[i], pts[i + 1]
+              consider(id, o, nil, SP)
             end
           end
         end
       end
     end
+    n = C.n
     -- found where the way ends, at the active step's point, and a step of the route's work: the
     -- route does it there next anyway
     local ex, ey = way.x[way.n], way.y[way.n]
@@ -185,4 +255,48 @@ function Along.near(db, state, steps, fromX, fromY, toX, toY, path, opts)
   end
   for k = n + 1, #out do out[k] = nil end
   return out, n
+end
+
+-- Along.anywhere(db, state, mapID) -> list, n (1.4.0, the section's "All the time" line)
+--   The unfinished objectives of the quests in state.log (not complete) gathered from objects that
+--   stand all over map mapID (wideIn): Un'Goro's Power Crystals. Each entry: { questID,
+--   objectiveIndex, objective (field-26 entry), name (the data's), need (the data's count or nil),
+--   itemID (the item's id for an item found in objects, nil for an object to use) }, by quest ID
+--   and objective. The list and its entries are reused by the next call.
+local wide, widePool = {}, {}
+function Along.anywhere(db, state, mapID)
+  local n = 0
+  local log = type(state) == "table" and state.log
+  if type(log) == "table" and type(db) == "table" and type(db.spawns) == "function" and mapID ~= nil then
+    local done = ns.Eligibility.objectiveDone
+    for id, e in pairs(log) do
+      local q = type(e) == "table" and not e.complete and db:quest(id) or nil
+      local objectives = type(q) == "table" and q.objectives
+      for j = 1, type(objectives) == "table" and #objectives or 0 do
+        local o = objectives[j]
+        if gathered(o) and not done(state, id, o.index) and wideIn(db, o, mapID) then
+          n = n + 1
+          local w = widePool[n]
+          if not w then
+            w = {}
+            widePool[n] = w
+          end
+          w.questID, w.objectiveIndex, w.objective, w.name, w.need = id, o.index, o, o.name, o.count
+          w.itemID = o.kind == 3 and o.id or nil
+          wide[n] = w
+        end
+      end
+    end
+    for k = 2, n do
+      local w, j = wide[k], k - 1
+      while j >= 1 and (wide[j].questID > w.questID
+          or (wide[j].questID == w.questID and wide[j].objectiveIndex > w.objectiveIndex)) do
+        wide[j + 1] = wide[j]
+        j = j - 1
+      end
+      wide[j + 1] = w
+    end
+  end
+  for k = n + 1, #wide do wide[k] = nil end
+  return wide, n
 end

@@ -563,4 +563,7 @@ ns.Locale.register("zhTW", {
   ["Step %d of %d"] = "第 %d 步，共 %d 步",
   ["show the tour"] = "顯示導覽",
   ["The tour is not available."] = "無法使用導覽。",
+  -- 1.4.0: the section's "All the time" line
+  ["All the time:"] = "隨時留意：",
+  ["Pick these up wherever you see them in this zone."] = "在這個區域裡看到就順手收集。",
 })

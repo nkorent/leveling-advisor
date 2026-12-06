@@ -384,7 +384,8 @@ describe("WalkRoute", function()
   describe("avoidance (the owner: \"Zaobilazi\")", function()
     -- A road: S (-50,0) - P (0,0) - T (1,0) - Q (201,0) - E (251,0); T is a node of the area to
     -- avoid, so its stretch to Q (200 yd) is the way through. A way round off the road
-    -- (factor 1.6), P - U - Q, is `rho` times the stretch P - Q (201 yd) when given. t.from and
+    -- (factor 2.5, Tuning.WAY.ROAD_FACTORS[3] since 1.4.0), P - U - Q, is `rho` times the stretch
+    -- P - Q (201 yd) when given. t.from and
     -- t.to tag S and E (the nodes the player and the target join) with an area { faction, level }.
     local function road(t, rho, roundFactor)
       local from, to = t.from or {}, t.to or {}
@@ -395,7 +396,7 @@ describe("WalkRoute", function()
       if rho then
         local half = rho * 201 / 2
         nodes[6] = { 100.5, math.sqrt(half * half - 100.5 * 100.5) }
-        both(edges, 2, 6, roundFactor or 1.6); both(edges, 6, 4, roundFactor or 1.6)
+        both(edges, 2, 6, roundFactor or 2.5); both(edges, 6, 4, roundFactor or 2.5)
       end
       return graph(nodes, edges)
     end
@@ -407,9 +408,9 @@ describe("WalkRoute", function()
     it("goes round the other faction's town when the way round off the road is up to about 1.5 times", function()
       assert.is_false(through(find(road({ faction = 2 }, 1.45), -50, 0, 251, 0, { faction = 1 })))
       assert.is_true(through(find(road({ faction = 2 }, 1.55), -50, 0, 251, 0, { faction = 1 })))
-      -- on like ground (the way round on a road too) longer ways round still pay
-      assert.is_false(through(find(road({ faction = 2 }, 2, 1.0), -50, 0, 251, 0, { faction = 1 })))
-      assert.is_true(through(find(road({ faction = 2 }, 3, 1.0), -50, 0, 251, 0, { faction = 1 })))
+      -- on like ground (the way round on a road too) longer ways round still pay: up to 3.75 times
+      assert.is_false(through(find(road({ faction = 2 }, 3.5, 1.0), -50, 0, 251, 0, { faction = 1 })))
+      assert.is_true(through(find(road({ faction = 2 }, 4, 1.0), -50, 0, 251, 0, { faction = 1 })))
     end)
 
     it("walks through the player's own town and neutral ground", function()
@@ -488,7 +489,7 @@ describe("WalkRoute", function()
       for i = 1, 7 do
         nodes[i] = { 40 * (i - 1), (i % 2 == 0) and 10 or 0, layers and layers[i] or 0, 0, 0, not (closed and closed[i]) }
       end
-      return chain(nodes)
+      return chain(nodes, 2.5) -- off the road: a road's points are kept (1.4.0)
     end
 
     it("cuts straight across open nodes", function()
@@ -499,6 +500,25 @@ describe("WalkRoute", function()
     it("keeps a node that is not open, and the points no open square reaches", function()
       local _, out = find(zigzag({ [4] = true }), 0, 0, 240, 0)
       assert.same({ { 0, 0 }, { 80, 0 }, { 120, 10 }, { 160, 0 }, { 240, 0 } }, points(out))
+    end)
+
+    it("keeps a road's points: the dots follow the road round its bends (1.4.0, the owner)", function()
+      -- the same zig-zag of open nodes, all on a road
+      local nodes = {}
+      for i = 1, 7 do nodes[i] = { 40 * (i - 1), (i % 2 == 0) and 10 or 0, 0, 0, 0, true } end
+      local _, out = find(chain(nodes, 1.0), 0, 0, 240, 0)
+      assert.equal(7, #points(out))
+      -- a road on part of it: the road's points stay, the rest is cut
+      local edges = {}
+      for i = 1, 6 do both(edges, i, i + 1, i <= 3 and 1.0 or 2.5) end
+      local _, out2 = find(graph(nodes, edges), 0, 0, 240, 0)
+      local p = points(out2)
+      assert.same({ 0, 0 }, p[1])
+      assert.same({ 40, 10 }, p[2])
+      assert.same({ 80, 0 }, p[3])
+      assert.same({ 120, 10 }, p[4])
+      assert.same({ 240, 0 }, p[#p])
+      assert.is_true(#p < 7)
     end)
 
     it("never cuts across a change of layer", function()
@@ -519,7 +539,7 @@ describe("WalkRoute", function()
       local nodes = {}
       for i = 0, 3 do nodes[#nodes + 1] = { 30 * i, 0, 0, 0, 0, true } end
       for j = 1, 3 do nodes[#nodes + 1] = { 90, 30 * j, 0, 0, 0, true } end
-      local _, out = find(chain(nodes), 0, 0, 90, 90)
+      local _, out = find(chain(nodes, 2.5), 0, 0, 90, 90)
       assert.is_true(out.n >= 3 and out.n < 7)
       for i = 2, out.n do
         local x1, y1, x2, y2 = out.x[i - 1], out.y[i - 1], out.x[i], out.y[i]

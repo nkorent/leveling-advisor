@@ -167,8 +167,9 @@ describe("Core/Way", function()
     assert.equal(1, s[6].faction)
     assert.equal(20, s[6].level)
     assert.equal(w, s[6].out) -- the arrays are the way's own
-    -- the target on the ground; the player's layer unknown (no height read): the nearest of each
-    assert.equal(0, s[6].toLayer)
+    -- neither end's layer known (no height read): the nearest nodes of each layer (1.4.0: the
+    -- target's too, so a quest in a cave is reached through its entrance)
+    assert.is_false(s[6].toLayer)
     assert.is_false(s[6].fromLayer)
     noErrors()
   end)
@@ -688,7 +689,7 @@ describe("Core/Way", function()
       assert.equal(1, searches[1][6].faction)
       assert.equal(20, searches[2][6].level)
       assert.is_false(searches[1].fromLayer) -- the player's: not known
-      assert.equal(0, searches[2].toLayer) -- the target's: the ground
+      assert.is_false(searches[2].toLayer) -- the target's: not known (1.4.0)
       -- seeded with the straight yards from the player to each crossing out of their zone, on
       -- their continent
       assert.near(math.sqrt(300 ^ 2 + 800 ^ 2), P.seeds[1], 1e-9)
@@ -1035,10 +1036,11 @@ describe("Core/Way on the shipped walk data (Kalimdor)", function()
     assert.is_table(w)
     local L = length(w)
     assert.is_true(L < 1.15 * 528, L)
-    -- the cost per yard: 1.0 on a road, 1.6 off it; this way is mostly road
+    -- the cost per yard: 1.0 on a road, 2.5 off it (1.4.0; 1.5 and 2.0 where a road covers part of
+    -- a stretch); this way is mostly road
     local line = ns.Way.debugLine()
     local cost = tonumber(line:match("cost (%d+)"))
-    assert.is_true(cost < 1.3 * L, line)
+    assert.is_true(cost < 1.75 * L, line)
   end)
 
   it("an Alliance way goes round the Crossroads; a Horde one goes through", function()

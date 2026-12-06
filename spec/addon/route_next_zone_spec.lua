@@ -159,7 +159,7 @@ describe("The route goes on past the zone (0.9.0 Task 3)", function()
       assert.equal("Take the boat to Loch Modan", sectionTitle())
       -- "Next:" is the zone's first step, in the task box's words
       local route = ns.UI.Model.yourRoute(plan, A.last.state, A.db)
-      assert.equal(route.steps[1].words or route.steps[1].title, nextLine(1))
+      assert.equal("2. " .. (route.steps[1].words or route.steps[1].title), nextLine(1))
       -- walking to the dock: the same step, no plan made
       assert.same(t, result(cleared(34, 43)))
       assert.equal(1, loch())
@@ -247,9 +247,9 @@ describe("The route goes on past the zone (0.9.0 Task 3)", function()
       assert.same({ "hearth", "boat" }, { plan.legs[1].kind, plan.legs[2].kind })
       assert.same({ DUROTAR, 50, 50, "Use your Hearthstone (Auberdine)" }, { t.mapID, t.x, t.y, t.label })
       -- "Next:" the boat, then the zone's first step
-      assert.equal("Take the boat to Loch Modan", nextLine(1))
+      assert.equal("2. Take the boat to Loch Modan", nextLine(1))
       local route = ns.UI.Model.yourRoute(plan, A.last.state, A.db)
-      assert.equal(route.steps[1].words or route.steps[1].title, nextLine(2))
+      assert.equal("3. " .. (route.steps[1].words or route.steps[1].title), nextLine(2))
       -- still in Durotar: the same step
       assert.same(t, result(cleared(49, 50, DUROTAR)))
       -- landed at the inn in Darkshore: the boat is next, in the same plan
@@ -257,7 +257,7 @@ describe("The route goes on past the zone (0.9.0 Task 3)", function()
       assert.equal(plan, A.routePlan())
       assert.same({ DARKSHORE, 32, 44, "Take the boat to Loch Modan" }, { t.mapID, t.x, t.y, t.label })
       assert.equal("Take the boat to Loch Modan", sectionTitle())
-      assert.equal(route.steps[1].words or route.steps[1].title, nextLine(1))
+      assert.equal("2. " .. (route.steps[1].words or route.steps[1].title), nextLine(1))
       assert.equal(1, loch())
       -- the boat lands: the zone's route, made once
       t = result(cleared(50, 50, LOCH_MODAN))

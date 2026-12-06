@@ -631,4 +631,7 @@ ns.Locale.register("ruRU", {
   ["Step %d of %d"] = "Шаг %d из %d",
   ["show the tour"] = "показать обзор",
   ["The tour is not available."] = "Обзор недоступен.",
+  -- 1.4.0: the section's "All the time" line
+  ["All the time:"] = "Всё время:",
+  ["Pick these up wherever you see them in this zone."] = "Собирайте их по всей этой зоне, как только увидите.",
 })

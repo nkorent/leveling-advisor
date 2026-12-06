@@ -505,6 +505,64 @@ local function stepWords(open, state, db)
   return firstWords, #parts > 1 and table.concat(parts, " + ") or nil
 end
 
+-- A step's open actions as rows, one per quest, in the order they come (1.4.0, the owner: the
+-- "Next:" lines were hard to read; "sto je quest, koji itemi"). A row: { questID, words, named,
+-- count, itemID }. words: the quest's things to do in the task box's words, joined with " + " (its
+-- pickups and its turn-in as the box words them, naming the quest; each objective's own line).
+-- named: the words name the quest (a pickup or a turn-in only); else the section puts the quest's
+-- name first. count: the first objective's count ("3/7", nil without one); itemID: the item its
+-- first item objective asks for (nil without one). A quest the box has no words for is left out.
+function Model.stepRows(open, state, db)
+  local rows, byQuest, order = {}, {}, {}
+  for _, a in ipairs(type(open) == "table" and open or {}) do
+    local list = byQuest[a[1]]
+    if not list then
+      list = {}
+      byQuest[a[1]] = list
+      order[#order + 1] = a[1]
+    end
+    list[#list + 1] = a
+  end
+  for _, id in ipairs(order) do
+    local acts, parts, seenKind = byQuest[id], {}, {}
+    local named, count, itemID, objective = true, nil, nil, false
+    local q = type(db) == "table" and db:quest(id) or nil
+    for i, a in ipairs(acts) do
+      local kind, unit = a[2], nil
+      if kind == "objective" then
+        unit, objective = { a }, true
+      elseif not seenKind[kind] then
+        seenKind[kind] = true
+        unit = {}
+        for j = i, #acts do
+          if acts[j][2] == kind then unit[#unit + 1] = acts[j] end
+        end
+      end
+      local m = unit and boxModel(unit, state, db)
+      if m and not m.fallback and type(m.lines) == "table" then
+        if kind == "objective" then
+          local lines = a[3] == nil and m.lines or { m.lines[1] }
+          for _, line in ipairs(lines) do
+            addWords(parts, line.text)
+            if count == nil and line.progress ~= nil then count = tostring(line.progress) end
+            local o = type(q) == "table" and type(q.objectives) == "table" and line.objectiveIndex
+              and q.objectives[line.objectiveIndex] or nil
+            if itemID == nil and type(o) == "table" and o.kind == 3 then itemID = o.id end
+          end
+        else
+          addWords(parts, m.words or (m.lines[1] and m.lines[1].text))
+        end
+      end
+    end
+    if objective then named = false end
+    if parts[1] then
+      rows[#rows + 1] = { questID = id, words = table.concat(parts, " + "), named = named, count = count,
+        itemID = itemID }
+    end
+  end
+  return rows
+end
+
 -- plan: the plan the route goes on with (Advisor.routePlan), the guide's (the same plan the guide
 -- and the zone page read). The route's open steps from the current one: the first
 -- Tuning.ROUTE_SHOWN_STEPS (or `limit`: the section shows more than the book) as the zone page's step models (Model.route; the first is the
