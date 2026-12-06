@@ -1,5 +1,32 @@
 # Changelog
 
+## 1.5.0 — 6 December 2026 · Release
+*"Next:" as a card per step, the creatures an item drops from as targets to click, and the compass telling you what to do once you reach the area.*
+
+### New
+- **Targets under "Collect …".** A "Collect …" line shows the creatures the item drops from as small buttons, each with the marker icon you chose in the settings. Click one to target that creature and put the marker over its head, so you can see where it is. This works when it is near and you are out of combat; in combat the buttons dim. Hover one for what a click does.
+- **The compass at the area.**
+  - *Before:* when you reached the waypoint of an objective, the compass hid.
+  - *Now:* it stays and says what to do there, with your count, for example "Kill Tar Beast around this area 2/8". It shows no arrow or distance until you are 150 yards away or the objective is done. Pickups and turn-ins hide on arrival as before.
+
+### Changed
+- **"Next:" shows a card per step.**
+  - *Before (1.4.0):* one line per quest, with the quest's name, the words and the count packed into it.
+  - *Now:* each step is a small card. It starts with its number and where it is: the NPC for a pickup or a turn-in, otherwise the zone. Under that comes each quest's name in gold, and under each name what to do there: the objectives with the item's icon and your count, "Turn in" with the XP it gives, or "Pick up".
+  - Hover a card for its quests. A click shows its place on the map, and Ctrl+Right-click opens the step menu.
+- **Steps shown: 5 by default** (it was 10), because a card is taller than a line. If you set it yourself, your setting stays.
+
+### Good to know
+- **No restart needed:** a /reload is enough after updating from 1.4.0.
+- **Marker icons:** a target shows the marker you chose in the settings, the same one Shift+click puts on. A creature's picture is not available until you target it.
+
+### Under the hood
+- The owner's requests (6 December 2026): "taj 'drops from' bi trebala biti lista targeta sa ikonama da mogu kliknut na svaku da ju targetam i markam"; "'next:' bi trebao biti lijepsi i pregledniji"; "kad dodem do nekog podrucja, pise 'kill XXXX around this area'". The mockup was approved before the build.
+- **Targets.** `QuestInfo.objectiveDroppers` gives up to 3 names and their NPC ids. The section lays them out in rows under the line, and each takes Mark's secure cover, the same one the Shift+click marking uses.
+- **Cards.** One text per step, built from `Model.stepRows`, with the quest names in the tracker's title colour.
+- **Compass.** `Tuning.WAY.COMPASS_AREA_YD = 150`.
+- **New strings in 8 languages:** "%s around this area" and "Pick up".
+
 ## 1.4.0 — 6 December 2026 · Release
 *A clearer "Next:" list, an "All the time" line for things to pick up all over a zone, dots that keep to the road, and the way into a cave.*
 

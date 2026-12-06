@@ -21,7 +21,10 @@ local Style = ns.UI.Style
 --     (Style.mover, scaled), so a new size never moves it.
 --   * It shows while the guide runs and its waypoint is up (UI/Guide.lua, MapPins.taskPlace):
 --     at once on Resume, on turning the guide on, when a journey starts and on every new target.
---     It hides when the player is within MapPins.ARRIVAL_YARDS (until the next target), when the
+--     It hides when the player is within MapPins.ARRIVAL_YARDS (until the next target), except at an
+--     objective's area (1.5.0): it then says "Kill Young Panther around this area 3/10", with no
+--     arrow or distance, until the player is Tuning.WAY.COMPASS_AREA_YD away or the target changes. It
+--     also hides when the
 --     guide is paused or off, without a target, and with the setting "compass" off.
 --   * While the player is a ghost (1.1.1, MapPins.wayTarget) it points at the corpse instead and
 --     its words are "Run back to your corpse"; with the corpse not found it hides. The distance is
@@ -130,6 +133,11 @@ local mover -- Style.mover
 local place -- the guide's waypoint it points at (MapPins' spot { mapID, x, y }, 0-100), or nil
 local tcont, tx, ty -- that spot's continent and world position, or nil
 local reached = false -- the player arrived at `place`: hidden until the next target
+-- At an objective's area (1.5.0, the owner: "kad dodem do nekog podrucja, pise 'kill XXXX around
+-- this area'"): the words say what to do there with its count, and no arrow or distance shows,
+-- until the player is Tuning.WAY.COMPASS_AREA_YD away (then it hides, as `reached`) or the target
+-- changes. areaWords: those words for the current objective target, nil for any other.
+local area, areaWords = false, nil
 local navOurs = false -- our waypoint is super-tracked: C_Navigation's distance is ours
 local ticking = false -- the OnUpdate is set
 local elapsed = 0
@@ -284,9 +292,24 @@ local function tick()
     yards = navYards()
     if yards == nil and same then yards = Compass.distance(px, py, tx, ty) end
   end
-  if yards and yards <= ns.MapPins.ARRIVAL_YARDS then
+  if yards and yards <= ns.MapPins.ARRIVAL_YARDS and areaWords then
+    if not area then
+      area = true
+      setWords(areaWords)
+    end
+  elseif yards and yards <= ns.MapPins.ARRIVAL_YARDS then
     reached = true
     hide()
+    return
+  end
+  if area then
+    if yards and yards > ns.Tuning.WAY.COMPASS_AREA_YD then
+      area, reached = false, true
+      hide()
+      return
+    end
+    pointArrow(nil)
+    showYards(nil)
     return
   end
   local rel
@@ -327,6 +350,8 @@ end
 -- Model.boxWords), else the title of the box's model (a journey ride's "Take the boat to
 -- Wetlands", or the quest's name when the data says nothing better), else the waypoint's zone.
 -- One model at most: boxWords gives the one it read.
+-- The second value: the words at an objective's area ("Kill Young Panther around this area 3/10",
+-- 1.5.0), for a task whose first action is an objective with words; else nil.
 local function stepWords()
   local task = call(ns.MapPins.task)
   local A = ns.Advisor
@@ -337,13 +362,21 @@ local function stepWords()
   elseif type(task) == "table" then
     m = ns.Util.safe(ns.UI.TaskBox.model, task, db, state, nil, ns.Util.name)
   end
-  return words or (type(m) == "table" and (m.words or m.title)) or (place and ns.Util.mapName(db, place.mapID)) or nil
+  local here
+  local first = type(task) == "table" and type(task.actions) == "table" and task.actions[1]
+  if words and type(first) == "table" and first[2] == "objective" then
+    local line = type(m) == "table" and type(m.lines) == "table" and m.lines[1]
+    local count = type(line) == "table" and line.progress
+    here = Locale.format("%s around this area", words) .. (count ~= nil and ("  " .. tostring(count)) or "")
+  end
+  return words or (type(m) == "table" and (m.words or m.title)) or (place and ns.Util.mapName(db, place.mapID)) or nil,
+    here
 end
 
 local function update()
   local p = wanted()
   if p ~= place then
-    place, reached = p, false
+    place, reached, area = p, false, false
     tcont, tx, ty = ns.Util.placeWorld(p)
   elseif p and not tcont then
     tcont, tx, ty = ns.Util.placeWorld(p) -- the client may know the map by now
@@ -356,7 +389,10 @@ local function update()
   -- its distance is not read
   local corpse = p.corpse == true
   navOurs = not corpse and superTracked()
-  setWords(corpse and L["Run back to your corpse"] or stepWords())
+  local words, here = stepWords()
+  areaWords = not corpse and here or nil
+  if not areaWords then area = false end
+  setWords(corpse and L["Run back to your corpse"] or (area and areaWords) or words)
   show()
   tick()
 end

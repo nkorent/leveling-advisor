@@ -369,6 +369,12 @@ local function newRow()
   r.sub:SetWordWrap(true)
   r.laTexts = { r.dash, r.text, r.progress, r.sub }
   tint(r, r.sub, colors.dim)
+  -- "Drops from" and its targets (1.5.0, layoutDroppers)
+  r.dropLabel = Style.text(r, fonts.line)
+  r.dropLabel:SetWordWrap(false)
+  color(r.dropLabel, colors.dim)
+  r.dropLabel:Hide()
+  r.chips = {}
   -- The [✖] sits on its own small frame (sized at layout): in combat there is no cover, and the
   -- icon itself tells why.
   local holder = CreateFrame("Frame", nil, r)
@@ -410,9 +416,97 @@ local function newRow()
   return r
 end
 
+-- A row's "Drops from" targets (layoutDroppers, below) let go.
+local function hideDroppers(r)
+  if not r.dropLabel then return end
+  r.dropLabel:Hide()
+  for _, c in ipairs(r.chips) do
+    c:Hide()
+    c.markName = nil
+  end
+end
+
 local function hideRow(r)
   r:Hide()
   r.markName = nil
+  hideDroppers(r)
+end
+
+---------------------------------------------------------------------------
+-- Drops from (1.5.0, the owner: "drops from bi trebala biti lista targeta sa ikonama da mogu
+-- kliknut na svaku da ju targetam i markam"): under a "Collect …" line, the creatures it drops from
+-- as small targets, each with the chosen marker's icon. A click (Mark's cover, out of combat, when
+-- the client knows the name) targets it and puts the marker over its head; in combat they dim.
+---------------------------------------------------------------------------
+local CHIP_GAP, CHIP_PAD = 4, 3
+
+-- Target k of row r, made once.
+local function chipOf(r, k)
+  local c = r.chips[k]
+  if c then return c end
+  c = CreateFrame("Frame", nil, r)
+  c:EnableMouse(true)
+  c.bg = c:CreateTexture(nil, "BACKGROUND")
+  c.bg:SetAllPoints(c)
+  method(c.bg, "SetColorTexture", 0.12, 0.10, 0.06, 0.85)
+  c.icon = c:CreateTexture(nil, "ARTWORK")
+  c.name = Style.text(c, fonts.line)
+  c.name:SetWordWrap(false)
+  local function enter(owner)
+    light(r, true)
+    iconTip(owner, c.markName or c.laName)
+  end
+  local function leave(owner)
+    light(r, false)
+    hideTip(owner)
+  end
+  c:SetScript("OnEnter", enter)
+  c:SetScript("OnLeave", leave)
+  c.handlers = { enter = enter, leave = leave }
+  r.chips[k] = c
+  return c
+end
+
+-- The label and the targets of `names` (NPC ids `ids`) from (x, y) in row r, flowing onto more
+-- rows within the column; returns their height.
+local function layoutDroppers(r, names, ids, x, y, dim)
+  local label = r.dropLabel
+  label:SetText((Locale.format("Drops from: %s", ""):gsub("%s+$", "")))
+  label:ClearAllPoints()
+  label:SetPoint("TOPLEFT", r, "TOPLEFT", x, y)
+  label:Show()
+  local lineH = Style.fit(LINE_H)
+  local icon = Style.fit(ICON) - 6
+  local start = x + math.ceil(tonumber(label:GetStringWidth()) or 0) + PAD
+  local cx, top, chipH = start, y, math.max(lineH, icon) + 2
+  for k, name in ipairs(names) do
+    local c = chipOf(r, k)
+    c.laName = name
+    c.markName = markable(name, ids and ids[k]) and name or nil
+    c.icon:SetTexture(Mark.icon(Mark.marker()))
+    c.icon:SetSize(icon, icon)
+    c.icon:ClearAllPoints()
+    c.icon:SetPoint("LEFT", c, "LEFT", CHIP_PAD, 0)
+    c.name:SetText(name)
+    c.name:ClearAllPoints()
+    c.name:SetPoint("LEFT", c.icon, "RIGHT", CHIP_PAD, 0)
+    color(c.name, colors.line)
+    local w = CHIP_PAD + icon + CHIP_PAD + math.ceil(tonumber(c.name:GetStringWidth()) or 0) + CHIP_PAD * 2
+    if cx > start and cx + w > CONTENT_W then
+      cx, top = start, top - chipH - CHIP_GAP
+    end
+    c:ClearAllPoints()
+    c:SetPoint("TOPLEFT", r, "TOPLEFT", cx, top + 1)
+    c:SetSize(w, chipH)
+    c:SetAlpha((dim or not c.markName) and DIM or 1)
+    c:Show()
+    cx = cx + w + CHIP_GAP
+  end
+  for k = #names + 1, #r.chips do
+    r.chips[k]:Hide()
+    r.chips[k].markName = nil
+  end
+  return (y - top) + chipH
 end
 
 -- Lays one model line out from y (<= 0) down in the block; returns the y below it and where
@@ -467,7 +561,11 @@ local function layoutLine(r, line, y, dim, step)
   r.text:Show()
   local h = height(r.text, LINE_H)
   if r.markName then h = math.max(h, icon - raise) end
-  if type(line.sub) == "string" and line.sub ~= "" then
+  if type(line.droppers) == "table" and line.droppers[1] then
+    r.sub:Hide()
+    h = h + LINE_GAP + layoutDroppers(r, line.droppers, line.dropperIds, left, -(h + LINE_GAP), dim)
+  elseif type(line.sub) == "string" and line.sub ~= "" then
+    hideDroppers(r)
     r.sub:SetText(line.sub)
     r.sub:ClearAllPoints()
     r.sub:SetPoint("TOPLEFT", r, "TOPLEFT", left, -(h + LINE_GAP))
@@ -475,6 +573,7 @@ local function layoutLine(r, line, y, dim, step)
     r.sub:Show()
     h = h + LINE_GAP + height(r.sub, LINE_H)
   else
+    hideDroppers(r)
     r.sub:Hide()
   end
   r:SetHeight(h)
@@ -501,7 +600,6 @@ end
 ---------------------------------------------------------------------------
 local guideLines, guidePlaces, guideSteps = {}, {}, {} -- the guide's next steps' words, places and steps, reused
 local guideTitles, guideTips = {}, {} -- each line's tooltip: its quest's name and objectives (1.4.0)
-local INDENT = "     " -- a step's second and later quests, under the first's text
 
 -- An item's icon (a file ID or path), or nil (no API, an unknown item).
 local function itemIcon(id)
@@ -532,22 +630,54 @@ local function questName(id)
   return ns.Util.name("quest", id, type(q) == "table" and q.name or nil) or tostring(id)
 end
 
--- A "Next:" line of a quest of a step (Model.stepRows' row): the prefix, the quest's name (titled)
--- and its words, or the words alone when they name the quest (a pickup, a turn-in); then the
--- item's icon and the count.
-local function stepText(row, prefix)
-  local body = row.named and row.words or (titled(questName(row.questID)) .. ": " .. row.words)
-  if row.count then
-    local icon = row.itemID and itemIcon(row.itemID)
-    body = body .. "  " .. (icon and (iconText(icon) .. " ") or "") .. row.count
+-- A "Next:" card of route step s (its number, Model.stepRows' rows, its open actions): the number
+-- and where (a pickup's or turn-in's NPC, else the step's zone), then per quest its name in gold
+-- and, under it, what to do there: its objectives with the item's icon and the count, else "Turn
+-- in" with the XP it gives, else "Pick up". Without rows, the step's title.
+-- -> the card's text (lines joined with "\n"), and its tooltip's title and text.
+local QUEST_INDENT, DO_INDENT = "    ", "        "
+local function stepCard(s, number, rows, open, state)
+  local A = ns.Advisor
+  local first = open[1]
+  local where
+  if type(first) == "table" and first[2] == "objective" then
+    where = s.place and ns.Util.mapName(A.db, s.place.mapID) or s.title
+  else
+    where = s.title
   end
-  return prefix .. body
-end
-
--- A line's tooltip: its quest's name, and its things to do with their counts.
-local function rowTip(row)
-  local text = row.words .. (row.count and ("  " .. row.count) or "")
-  return questName(row.questID), text
+  local lines = { number .. ". " .. tostring(where or "") }
+  if not rows[1] then
+    lines[1] = number .. ". " .. tostring(s.line or s.words or s.title)
+    return lines[1], nil, nil
+  end
+  local tips = {}
+  for _, row in ipairs(rows) do
+    -- what the quest has to do here: its objectives' words with the count, else its turn-in (with
+    -- its XP) or its pickup; under its name in gold
+    local kinds = {}
+    for _, a in ipairs(open) do
+      if a[1] == row.questID then kinds[a[2]] = true end
+    end
+    local doing
+    if kinds.objective then
+      local count = ""
+      if row.count then
+        local icon = row.itemID and itemIcon(row.itemID)
+        count = "  " .. (icon and (iconText(icon) .. " ") or "") .. row.count
+      end
+      doing = row.words .. count
+    elseif kinds.turnin then
+      local q = A.db:quest(row.questID)
+      local n = q and ns.XP.estimate(q, state and state.level, state and state.recordedXP)
+      doing = L["Turn in"] .. ((n and n > 0) and ("  " .. Locale.format("~%s XP", Style.number(n))) or "")
+    else
+      doing = L["Pick up"]
+    end
+    lines[#lines + 1] = QUEST_INDENT .. titled(questName(row.questID))
+    lines[#lines + 1] = DO_INDENT .. doing
+    tips[#tips + 1] = questName(row.questID) .. ": " .. doing
+  end
+  return table.concat(lines, "\n"), tostring(where or ""), table.concat(tips, "\n")
 end
 -- the advisor result, plan, plan steps, current leg and name change guideLines were read for
 local readFor = {}
@@ -586,37 +716,29 @@ local function guideNext()
     local route = Model.yourRoute(plan, last.state, A.db, NEXT_MAX + 1) -- the target and NEXT_MAX after it
     local steps = route and route.steps or EMPTY
     local leg, step = 2, A.leg(plan) and 1 or 2 -- the next leg left and "Your route" step to show
-    -- 1.4.0 (the owner: "Next" was hard to read): one line per quest of a step, numbered by step
-    -- (the current step is 1), the quest's name first, with its item and count (stepText)
+    -- 1.5.0 (the owner: "Next" should be clearer, a rough overview of the quests): one card per
+    -- step, numbered from the current step (1): its place, then each quest in gold with what to do
+    -- there, the item's icon and the count (stepCard)
     local k, number = 0, 1
-    local function add(text, place, menu, tipTitle, tipText)
-      if k >= NEXT_MAX then return false end
-      k = k + 1
-      guideLines[k], guidePlaces[k], guideSteps[k], guideTitles[k], guideTips[k] = text, place, menu, tipTitle, tipText
-      return true
-    end
     while k < NEXT_MAX do
       local l = A.leg(plan, leg)
       local t = l and ns.UI.Journey.targetOf(l)
+      k, number = k + 1, number + 1
       if t then
-        number = number + 1
-        add(number .. ". " .. tostring(t.label), t, TRAVEL)
+        guideLines[k], guidePlaces[k], guideSteps[k], guideTitles[k], guideTips[k] =
+          number .. ". " .. tostring(t.label), t, TRAVEL, nil, nil
         leg = leg + 1
       else
         local s = steps[step]
-        if not s then break end
-        number = number + 1
+        if not s then
+          k = k - 1
+          break
+        end
         local open = Model.openActions(plan.steps[s.index], last.state, A.db)
         local rows = Model.stepRows(open, last.state, A.db)
-        local menu = routeStep(s)
-        if rows[1] then
-          for r, row in ipairs(rows) do
-            local title, tip = rowTip(row)
-            if not add(stepText(row, r == 1 and (number .. ". ") or INDENT), s.place, menu, title, tip) then break end
-          end
-        else
-          add(number .. ". " .. tostring(s.line or s.words or s.title), s.place, menu)
-        end
+        local text, tipTitle, tipText = stepCard(s, number, rows, open, last.state)
+        guideLines[k], guidePlaces[k], guideSteps[k], guideTitles[k], guideTips[k] =
+          text, s.place, routeStep(s), tipTitle, tipText
         step = step + 1
       end
     end
@@ -934,6 +1056,15 @@ local function placeCovers()
     else
       local c = Mark.covering(r.icon)
       if c then Mark.uncover(c) end
+    end
+    -- the line's targets (1.5.0)
+    for _, chip in ipairs(r.chips or EMPTY) do
+      if marking and i <= shownLines and chip.markName and chip:IsShown() then
+        Mark.cover(chip, chip.markName, chip.handlers)
+      else
+        local c = Mark.covering(chip)
+        if c then Mark.uncover(c) end
+      end
     end
   end
 end

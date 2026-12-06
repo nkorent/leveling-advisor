@@ -569,4 +569,8 @@ ns.Locale.register("koKR", {
   -- 1.4.0: the section's "All the time" line
   ["All the time:"] = "항상:",
   ["Pick these up wherever you see them in this zone."] = "이 지역 어디서든 보이면 획득하세요.",
+  -- 1.5.0: the compass at an objective's area
+  ["%s around this area"] = "이 지역에서 %s",
+  -- 1.5.0: the section's "Next:" cards
+  ["Pick up"] = "수락",
 })

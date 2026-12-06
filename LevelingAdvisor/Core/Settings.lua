@@ -19,7 +19,7 @@ local PANEL_NAME = "Leveling Advisor"
 Settings_.DEFAULTS = { elite = true, dungeons = true, pinsAll = true, recorder = true, minimap = true,
   giverRibbon = true, guide = true, markerIcon = 7, taskBox = true, sectionCollapsed = false,
   compass = true, pinScale = 1, fontScale = 1, windowScale = 1,
-  compassScale = 1, sectionSteps = 10, wayMap = true, wayMinimap = true }
+  compassScale = 1, sectionSteps = 5, wayMap = true, wayMinimap = true }
 
 -- The sizes, each a factor of the normal size: the world map's pins (UI/MapPins.lua), the
 -- addon's text (UI/Style.lua font objects), the book window (UI/Window.lua) and the compass

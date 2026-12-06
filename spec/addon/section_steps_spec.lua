@@ -1,9 +1,9 @@
 -- 0.9.0 Task 4b (owner, 2026-11-30 20:44): "can you show more than just 2 steps? maybe 10 steps?
 -- because some quests can be done at the same time." The Leveling Advisor section shows up to
--- `sectionSteps` next lines (setting, default 10, 1-10). 1.4.0 (the owner: "Next" was hard to
--- read): one line per quest of a step, numbered by step ("2. " from the step after the current one;
--- a step's later quests indented), the quest's name first (in the title colour) for an objective,
--- with its count. The book keeps 8.
+-- `sectionSteps` next steps (setting, default 10, 1-10), one card per step. 1.5.0 (the owner:
+-- "Next" should be clearer, a rough overview of the quests): a card is the step's number and place
+-- ("2. Darkshore"; a pickup's or turn-in's NPC), then each quest's name in the title colour and,
+-- under it, what to do there with its count ("Turn in ~880 XP", "Pick up"). The book keeps 8.
 local ui = require("spec.helpers.ui")
 
 local WIDTH_LINE = 240 -- the section's text column: CONTENT_W (260 - 20)
@@ -23,6 +23,8 @@ describe("Section: more steps", function()
     opts.chardb = opts.chardb or {}
     opts.patch = patch
     ns, env, fake = ui.load(opts)
+    -- the most steps (5 by default since 1.5.0), as these specs were written for
+    if not opts.defaultSteps then ns.Settings.set("sectionSteps", 10) end
     fake.flush()
     Section = ns.UI.Section
     f = Section.frame
@@ -50,13 +52,13 @@ describe("Section: more steps", function()
   end
 
   describe("the setting sectionSteps", function()
-    it("is per account, 10 by default, 1 to 10 in steps of 1, and no compute when it changes", function()
-      load()
-      assert.equal(10, ns.Settings.DEFAULTS.sectionSteps)
+    it("is per account, 5 by default (1.5.0; 10 before), 1 to 10 in steps of 1, and no compute when it changes", function()
+      load({ defaultSteps = true })
+      assert.equal(5, ns.Settings.DEFAULTS.sectionSteps) -- 1.5.0: a step is a card
       assert.same({ min = 1, max = 10, step = 1 }, ns.Settings.RANGES.sectionSteps)
       assert.is_nil(ns.Settings.ENGINE.sectionSteps)
       assert.is_nil(ns.Settings.PER_CHARACTER.sectionSteps)
-      assert.equal(10, ns.Settings.number("sectionSteps"))
+      assert.equal(5, ns.Settings.number("sectionSteps"))
       ns.db.settings.sectionSteps = 99
       assert.equal(10, ns.Settings.number("sectionSteps"))
       ns.db.settings.sectionSteps = 0
@@ -73,20 +75,12 @@ describe("Section: more steps", function()
       assert.equal(11, #route.steps)
       assert.equal(10, visibleNext())
       assert.is_nil(f.next[11])
-      -- numbered by step from 2, in order; a step's later quests (indented) carry no number; a
-      -- step the box has no words for is its title
-      local expect = 2
+      -- a card per step, numbered from 2; a step the box has no words for is its title
       for i = 1, 10 do
         local text = f.next[i]:GetText()
-        local n = tonumber(text:match("^(%d+)%. "))
-        if n then
-          assert.equal(expect, n, text)
-          local s = route.steps[n]
-          if not (s.words or s.line) then assert.equal(n .. ". " .. s.title, text) end
-          expect = expect + 1
-        else
-          assert.is_truthy(text:find("^%s+"), text)
-        end
+        assert.is_truthy(text:find("^" .. (i + 1) .. "%. "), text)
+        local s = route.steps[i + 1]
+        if not (s.words or s.line) then assert.equal((i + 1) .. ". " .. s.title, text) end
       end
       assert.same({}, env.errors)
     end)
@@ -94,13 +88,8 @@ describe("Section: more steps", function()
     it("shows the steps the route has when there are fewer", function()
       load()
       local long = longPlan(5)
-      -- steps 2 to 5; a step with two quests is two lines
-      local last = 0
-      for i = 1, 10 do
-        if fake.visible(f.next[i]) then last = tonumber(f.next[i]:GetText():match("^(%d+)%. ")) or last end
-      end
-      assert.equal(5, last)
-      assert.is_true(visibleNext() >= 4)
+      assert.equal(4, visibleNext())
+      assert.is_false(fake.visible(f.next[5]))
       assert.same({}, env.errors)
     end)
 
@@ -122,13 +111,7 @@ describe("Section: more steps", function()
         local hit = f.nextHits[i]
         assert.is_true(fake.visible(hit))
         hit:GetScript("OnMouseUp")(hit, "LeftButton")
-        -- the line's step: its number, or the number of the line above it (a step's later quest)
-        local n
-        for j = i, 1, -1 do
-          n = tonumber(f.next[j]:GetText():match("^(%d+)%. "))
-          if n then break end
-        end
-        local s = long.steps[n]
+        local s = long.steps[i + 1]
         assert.same({ s.mapID, s.x, s.y }, { show.calls[#show.calls][1], show.calls[#show.calls][2],
           show.calls[#show.calls][3] })
       end
@@ -187,11 +170,11 @@ describe("Section: more steps", function()
       longPlan(4, function(steps)
         steps[2] = { mapID = 1439, x = 50, y = 50, actions = { { 966, "objective", 1 }, { 4763, "objective", 1 } } }
       end)
-      -- one line per quest: the first numbered, the second indented; each with its quest and count
-      local first, second = f.next[1]:GetText(), f.next[2]:GetText()
-      assert.is_truthy(first:find("^2%. |cff%x+The Tower of Althalaxx|r: Kill Marine Tidehunter  0/10$"))
-      assert.is_truthy(second:find("^%s+|cff%x+[^|]+|r: Kill Young Panther  0/4$"))
-      assert.is_truthy(f.next[3]:GetText():find("^3%. "))
+      -- one card: the number and the zone, then each quest in gold with its things to do and count
+      assert.equal("2. Darkshore\n    |cffffd100The Tower of Althalaxx|r\n        Kill Marine Tidehunter  0/10\n"
+        .. "    |cffffd100The Blackwood Corrupted|r\n        Kill Young Panther  0/4", f.next[1]:GetText())
+      assert.is_truthy(f.next[2]:GetText():find("^3%. "))
+      assert.equal(3, visibleNext())
     end)
 
     it("an objective step with no index lists its objectives; a single action stays as it was", function()
@@ -201,7 +184,8 @@ describe("Section: more steps", function()
       longPlan(3, function(steps)
         steps[2] = { mapID = 1439, x = 50, y = 50, actions = { { 966, "objective", 1 } } }
       end)
-      assert.is_truthy(f.next[1]:GetText():find("^2%. |cff%x+The Tower of Althalaxx|r: Kill Marine Tidehunter  0/10$"))
+      assert.equal("2. Darkshore\n    |cffffd100The Tower of Althalaxx|r\n        Kill Marine Tidehunter  0/10",
+        f.next[1]:GetText())
     end)
 
     it("a long line is cut to the section's width: one line, never wrapped", function()

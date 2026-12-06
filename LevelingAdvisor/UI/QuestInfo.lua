@@ -849,6 +849,21 @@ function QuestInfo.objectiveKind(o, need, objectiveText)
   return text
 end
 
+-- The creatures an item objective drops from (1.5.0, the section's targets): up to 3 names in the
+-- client's language when the data has their ids, their NPC ids (parallel; nil where none), and
+-- whether the data has more. nil for an objective with no creature sources.
+function QuestInfo.objectiveDroppers(o, names)
+  if o.fromKind ~= 1 or type(o.from) ~= "table" or #o.from == 0 then return nil end
+  local list, ids = {}, {}
+  local fromIds = type(o.fromIds) == "table" and o.fromIds or nil
+  for i = 1, math.min(#o.from, 3) do
+    local name = tostring(o.from[i])
+    ids[i] = fromIds and fromIds[i] or nil
+    list[i] = ids[i] and tostring(nameOf(names, "npc", ids[i], name)) or name
+  end
+  return list, ids, (o.fromMore or #o.from > 3) and true or false
+end
+
 -- "Drops from: Young Wolf, Timber Wolf, …" / "Found in: Old Crate", or nil.
 -- NPC sources show in the client's language when the data has their ids (fromIds); `names` is
 -- the optional resolver of the helpers above.

@@ -634,4 +634,8 @@ ns.Locale.register("ruRU", {
   -- 1.4.0: the section's "All the time" line
   ["All the time:"] = "Всё время:",
   ["Pick these up wherever you see them in this zone."] = "Собирайте их по всей этой зоне, как только увидите.",
+  -- 1.5.0: the compass at an objective's area
+  ["%s around this area"] = "%s в этой местности",
+  -- 1.5.0: the section's "Next:" cards
+  ["Pick up"] = "Взять",
 })

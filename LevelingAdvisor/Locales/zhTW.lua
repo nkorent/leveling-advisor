@@ -566,4 +566,8 @@ ns.Locale.register("zhTW", {
   -- 1.4.0: the section's "All the time" line
   ["All the time:"] = "隨時留意：",
   ["Pick these up wherever you see them in this zone."] = "在這個區域裡看到就順手收集。",
+  -- 1.5.0: the compass at an objective's area
+  ["%s around this area"] = "在這一帶%s",
+  -- 1.5.0: the section's "Next:" cards
+  ["Pick up"] = "接取",
 })

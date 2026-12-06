@@ -368,6 +368,37 @@ describe("the compass", function()
     assert.same({}, env.errors)
   end)
 
+  -- 1.5.0 (the owner: "kad dodem do nekog podrucja, pise 'kill XXXX around this area'")
+  it("at an objective's area it stays, says what to do there with its count, and hides once left", function()
+    local ns, env, _, _, Compass = load({ patch = function(data)
+      data.quests[966][26] = { { 1, 3371, "Marine Tidehunter", 10 } }
+    end })
+    local f = Compass.frame
+    -- the guide's target is an objective of 966 (the waypoint stays where it is)
+    local spot = { mapID = 1439, x = 37.4, y = 40.1 }
+    ns.MapPins.wayTarget = function() return spot end
+    ns.MapPins.task = function() return { actions = { { 966, "objective", 1 } } } end
+    Compass.refresh()
+    assert.equal("Kill Marine Tidehunter", f.words:GetText())
+    stand(1439, 37.4, 44.0) -- 39 yd: arrived
+    tick(f)
+    assert.is_true(shown(f))
+    assert.equal("Kill Marine Tidehunter around this area  0/10", f.words:GetText())
+    assert.is_false(f.arrow:IsShown())
+    -- still within COMPASS_AREA_YD: the same
+    stand(1439, 37.4, 50.1) -- 100 yd
+    tick(f)
+    assert.is_true(shown(f))
+    assert.equal("Kill Marine Tidehunter around this area  0/10", f.words:GetText())
+    -- left the area: hidden until the next target
+    stand(1439, 37.4, 60.0)
+    tick(f)
+    assert.is_false(f:IsShown())
+    Compass.refresh()
+    assert.is_false(f:IsShown())
+    assert.same({}, env.errors)
+  end)
+
   it("hides when the game clears the waypoint (or another one replaces it)", function()
     local ns, env, fake, _, Compass = load()
     local f = Compass.frame

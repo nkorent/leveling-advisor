@@ -123,7 +123,7 @@ describe("task box model", function()
       { text = "Kill Bloodtusk Raider", progress = "0/10", mark = "Bloodtusk Raider", markID = 200, done = false,
         questID = 1, objectiveIndex = 1 },
       { text = "Collect Snuff", progress = "0/15", sub = "Drops from: Gnoll Boss", mark = "Gnoll Boss", done = false,
-        questID = 1, objectiveIndex = 2 },
+        questID = 1, objectiveIndex = 2, droppers = { "Gnoll Boss" }, dropperIds = {}, droppersMore = false },
       { text = "Look for Old Crate", done = false, questID = 1, objectiveIndex = 3 },
       { text = "Explore the cave", done = false, questID = 1, objectiveIndex = 4 } } },
       model(task({ 1, "objective" }), db))

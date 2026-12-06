@@ -680,7 +680,8 @@ describe("game names at the display sites", function()
       { text = ns.Locale.format("Kill %s", "Plünderer"), progress = "0/10", mark = "Plünderer", markID = 200, done = false,
         questID = 1, objectiveIndex = 1 },
       { text = ns.Locale.format("Collect %s", "Schnupf"), progress = "0/5", sub = ns.Locale.format("Drops from: %s", "Boss"),
-        mark = "Boss", done = false, questID = 1, objectiveIndex = 2 } } }, m)
+        mark = "Boss", done = false, questID = 1, objectiveIndex = 2,
+        droppers = { "Boss" }, dropperIds = {}, droppersMore = false } } }, m)
     local p = ns.UI.TaskBox.model({ actions = { { 1, "pickup" } } }, db, {}, function() end, names)
     assert.same({ title = "Jagd", lines = { { text = ns.Locale.format("Pick up %s from %s", "Jagd", "Dughan (de)"), mark = "Dughan (de)",
       markID = 100, done = false } } }, p)

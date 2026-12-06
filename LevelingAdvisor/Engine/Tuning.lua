@@ -220,6 +220,9 @@ ns.Tuning = {
     -- small bends, and short enough to follow a switchback's legs rather than cut across them.
     -- Within 40 yd of the target the compass hides anyway (MapPins.ARRIVAL_YARDS).
     COMPASS_AHEAD_YD = 40,
+    -- At an objective's area (1.5.0): the compass says what to do there until the player is this
+    -- far from its point (an area's mobs spread round it).
+    COMPASS_AREA_YD = 150,
     -- When the way is looked for (Core/Way.lua): the guide's target and the player's place are
     -- checked every CHECK_S, the progress every PROGRESS_S. A new target, a new continent,
     -- leaving an instance or a jump of more than JUMP_YD between two checks (the Hearthstone, a

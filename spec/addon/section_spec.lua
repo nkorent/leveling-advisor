@@ -249,6 +249,35 @@ describe("the Leveling Advisor section", function()
     assert.same({}, env.errors)
   end)
 
+  -- 1.5.0 (the owner: "drops from bi trebala biti lista targeta sa ikonama da mogu kliknut na svaku
+  -- da ju targetam i markam")
+  it("a Collect line lists the creatures it drops from as targets: a click marks; in combat they dim", function()
+    local ns, env, fake, _, Section = load({ patch = function(data)
+      data.quests[966][26] = { { 3, 5101, "Tidehunter Scale", 5, { KILL, "Old Murloc" }, 1, nil, { 3371 } } }
+    end })
+    waypoint(ns, { { 966, "objective" } })
+    fake.flush()
+    local r = Section.frame.lines[1]
+    assert.equal("Collect Tidehunter Scale", r.text:GetText())
+    assert.is_false(fake.visible(r.sub))
+    assert.equal("Drops from:", r.dropLabel:GetText())
+    assert.same({ KILL, "Old Murloc" }, { r.chips[1].name:GetText(), r.chips[2].name:GetText() })
+    assert.is_true(fake.visible(r.chips[1]))
+    -- each is a target the client knows (an English client knows the data's names): Mark's cover
+    -- takes its click
+    assert.is_table(ns.UI.Mark.covering(r.chips[1]))
+    assert.is_table(ns.UI.Mark.covering(r.chips[2]))
+    -- its tooltip says what a click does
+    fake.enter(r.chips[1])
+    assert.is_true(fake.tooltip:IsShown())
+    -- in combat the covers go
+    fake.combat(true)
+    ns.Events.dispatch("PLAYER_REGEN_DISABLED")
+    fake.flush()
+    assert.is_nil(ns.UI.Mark.covering(r.chips[1]))
+    assert.same({}, env.errors)
+  end)
+
   it("a hide under the mouse takes the cover and its tooltip with it", function()
     local ns, env, fake, _, Section = load()
     killWaypoint(ns, fake, 3)
@@ -663,7 +692,8 @@ describe("the Leveling Advisor section", function()
     assert.is_true(plan.improving)
     fake.flush() -- the section draws
     assert.equal(PICKUP, Section.frame.lines[1].text:GetText())
-    assert.equal("2. Turn in to " .. KILL, Section.frame.next[1]:GetText())
+    -- a card: the NPC, then the quest in gold and "Turn in" with its XP
+    assert.is_truthy(Section.frame.next[1]:GetText():find("^2%. " .. KILL .. "\n    |cff%x+[^|]+|r\n        Turn in"))
     env.C_Timer.After = after
     assert.is_true(#held > 0)
     for _, fn in ipairs(held) do fn() end -- the job's slice: the steps replaced, onPlan heard

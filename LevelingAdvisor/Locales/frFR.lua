@@ -584,4 +584,8 @@ ns.Locale.register("frFR", {
   -- 1.4.0: the section's "All the time" line
   ["All the time:"] = "En permanence :",
   ["Pick these up wherever you see them in this zone."] = "Ramassez-les partout dans cette zone, dès que vous les voyez.",
+  -- 1.5.0: the compass at an objective's area
+  ["%s around this area"] = "%s dans cette zone",
+  -- 1.5.0: the section's "Next:" cards
+  ["Pick up"] = "Accepter",
 })

@@ -138,6 +138,8 @@ local function objectiveLine(q, o, live, names, objs, state)
   elseif o.kind == 3 then
     line.text = Locale.format("Collect %s", name)
     line.sub = QI.objectiveSources(o, names)
+    -- the creatures it drops from, as the section's targets (1.5.0)
+    line.droppers, line.dropperIds, line.droppersMore = QI.objectiveDroppers(o, names)
   elseif o.kind == 2 then
     line.text = Locale.format("Look for %s", name)
   else
