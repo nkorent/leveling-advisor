@@ -31,6 +31,7 @@ body:
         - Shift+click marker
         - The zone prompt or the guided tour
         - Settings
+        - Quest data (a level, a faction, a quest I can't take or that's missing)
         - Something else
     validations:
       required: true

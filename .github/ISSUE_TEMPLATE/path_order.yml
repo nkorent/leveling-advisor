@@ -1,0 +1,79 @@
+name: Path or order issue
+description: The route goes the wrong way, walks where you can't, takes its steps in a poor order, or sends you to the wrong place.
+title: "[Path] "
+labels: ["path/order issue"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks! Reports from the game help the most here: the quest data comes from QuestieDB, outof.games and OpenMap, the walking maps from Shortest Path Forever, and WoW: Forever changes some quests.
+        Please don't post your account name, e-mail address or anything else private. Character names aren't needed.
+  - type: input
+    id: version
+    attributes:
+      label: Addon version
+      description: "Type `/advisor about` in chat; it starts with the version, for example 1.3.0."
+      placeholder: "1.3.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What is wrong?
+      options:
+        - The route takes its steps in a poor order
+        - The route walks where you can't (a cliff, water, mountains between zones)
+        - The way on the map (the gold dots) goes the wrong way
+        - The Turn-in route picks the wrong flight point, boat, zeppelin or portal
+        - A quest giver, turn-in or objective is somewhere else
+        - Something else
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Which route?
+      options:
+        - The leveling guide (my zone's route)
+        - The Turn-in route
+        - The way into the next zone
+        - I'm not sure
+  - type: textarea
+    id: what
+    attributes:
+      label: What did the addon do?
+      description: The steps or the way it showed, as you saw them.
+      placeholder: "It flew me to Hammerfall and walked over the mountains into The Hinterlands."
+    validations:
+      required: true
+  - type: textarea
+    id: right
+    attributes:
+      label: What is the better way?
+      description: The order, the road or the place you would take, with zones and coordinates if you have them.
+      placeholder: "Fly to Tarren Mill and take the road into The Hinterlands; Gilveradin Sunchaser is at 26.7, 48.6."
+    validations:
+      required: true
+  - type: input
+    id: character
+    attributes:
+      label: Your character
+      description: Level, race, class and faction.
+      placeholder: "Level 46 Orc Warrior (Horde)"
+  - type: input
+    id: where
+    attributes:
+      label: Where were you?
+      description: The zone, and the coordinates if you have them.
+      placeholder: "Undercity"
+  - type: textarea
+    id: debug
+    attributes:
+      label: Output of /advisor debug
+      description: "Type `/advisor debug` in chat while the route shows and copy the lines it prints. They hold no account or character names."
+      render: text
+  - type: textarea
+    id: more
+    attributes:
+      label: Screenshots
+      description: A screenshot of the world map with the route on it helps a lot.
