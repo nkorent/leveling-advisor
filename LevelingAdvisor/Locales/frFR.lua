@@ -588,7 +588,4 @@ ns.Locale.register("frFR", {
   ["%s around this area"] = "%s dans cette zone",
   -- 1.5.0: the section's "Next:" cards
   ["Pick up"] = "Accepter",
-  -- 1.6.0: rewards that are upgrades
-  ["Upgrade"] = "Amélioration",
-  ["Best reward for you"] = "Meilleure récompense pour vous",
 })

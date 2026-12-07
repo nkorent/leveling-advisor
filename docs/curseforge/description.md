@@ -86,8 +86,7 @@ The dungeon that fits your level, chosen by its level range and the dungeon ques
   - Shift+click a line in the Leveling Advisor section, or its ✖ button, to mark the NPC once you are near (your waypoint stays as it is).
   - Marking works when the NPC is close enough for the game to see it, and not in combat.
 - **Map pins.** Small gold-rimmed shields with **!** (pick up) and **?** (turn in) mark the recommended quests on the world map. Hover one for the quests and XP, click it for a waypoint. Make them bigger or smaller in the settings.
-- **At the quest giver.** When an NPC offers a quest the advisor recommends, a small **"Recommended — take it"** ribbon under the quest window says why and how much XP it gives. When you hand in a quest with a choice of rewards, the ribbon names the **best reward for you**, the biggest upgrade over what you wear.
-- **Upgrades on the route.** A quest whose reward would be an upgrade for your character is marked "Upgrade" in the "Next:" cards, with the item's icon.
+- **At the quest giver.** When an NPC offers a quest the advisor recommends, a small **"Recommended — take it"** ribbon under the quest window says why and how much XP it gives.
 - **Quest details.** For any quest you get:
   - why it is recommended, and its XP;
   - its chain, with an **Unlock Path** of the quests that unlock it and where to start;

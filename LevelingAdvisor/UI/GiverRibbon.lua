@@ -170,31 +170,6 @@ function Ribbon.hide()
   if ribbonFrame then ribbonFrame:Hide() end
 end
 
--- The reward page (QUEST_COMPLETE, 1.6.0, the owner: which reward is an upgrade): with a choice of
--- rewards, the ribbon names the one that is an upgrade for the player with the most gain (UI/Upgrades.lua),
--- "Best reward for you" over its icon, name and slot; none an upgrade, or the setting off: no ribbon.
-function Ribbon.reward()
-  waitingFor = nil
-  local U = ns.UI.Upgrades
-  local n = ns.Util.readableNumber(ns.Util.call(GetNumQuestChoices)) or 0
-  if not (ribbonOn() and questFrame() and type(U) == "table" and n > 1) then Ribbon.hide(); return end
-  local links = {}
-  for i = 1, n do
-    local link = ns.Util.call(GetQuestItemLink, "choice", i)
-    links[i] = type(link) == "string" and link or false
-  end
-  local i = U.best(links)
-  local _, slot, info = U.check(i and links[i] or nil)
-  if not (i and info) then Ribbon.hide(); return end
-  local f = ensureRibbon()
-  if not f then return end
-  f.laTitle:SetText(L["Best reward for you"])
-  local icon = info.icon and ("|T" .. tostring(info.icon) .. ":0|t") or nil
-  f.laReason:SetText((icon and (icon .. " ") or "") .. tostring(info.name) .. ns.UI.Style.SEP .. tostring(slot))
-  f:SetHeight(ns.UI.Style.fit(Ribbon.H))
-  f:Show()
-end
-
 -- Shows the ribbon for the quest on the dialog's page, or hides it.
 function Ribbon.update()
   waitingFor = nil
@@ -212,7 +187,6 @@ function Ribbon.update()
   if not text then Ribbon.hide(); return end
   local f = ensureRibbon()
   if not f then return end
-  f.laTitle:SetText(Ribbon.TITLE)
   f.laReason:SetText(text)
   -- the title and the reason line take more room at a larger text size
   f:SetHeight(ns.UI.Style.fit(Ribbon.H))
@@ -232,10 +206,9 @@ local function onResult()
 end
 
 ns.Events.on("QUEST_DETAIL", Ribbon.update)
-for _, e in ipairs({ "QUEST_FINISHED", "QUEST_PROGRESS", "QUEST_GREETING" }) do
+for _, e in ipairs({ "QUEST_FINISHED", "QUEST_PROGRESS", "QUEST_COMPLETE", "QUEST_GREETING" }) do
   ns.Events.on(e, Ribbon.hide)
 end
-ns.Events.on("QUEST_COMPLETE", function() ns.Util.safe(Ribbon.reward) end)
 if ns.Advisor and type(ns.Advisor.onUpdate) == "function" then ns.Advisor.onUpdate(onResult) end
 
 ns.Init.onReady(function()

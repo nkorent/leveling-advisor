@@ -583,7 +583,4 @@ ns.Locale.register("deDE", {
   ["%s around this area"] = "%s in dieser Gegend",
   -- 1.5.0: the section's "Next:" cards
   ["Pick up"] = "Annehmen",
-  -- 1.6.0: rewards that are upgrades
-  ["Upgrade"] = "Verbesserung",
-  ["Best reward for you"] = "Beste Belohnung für Euch",
 })

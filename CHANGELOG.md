@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.6.1 — 7 December 2026 · Release
+*The upgrade marks of 1.6.0 are gone again.*
+
+### Removed
+- **"Upgrade" on the route and "Best reward for you".**
+  - *Before (1.6.0):* the "Next:" cards marked a quest whose reward would be an upgrade for you, and at a reward choice a ribbon named the best one.
+  - *Now:* both are gone, and the section and the quest window are as they were in 1.5.0. You asked for clear quest information, not for gear advice.
+
+### Good to know
+- No restart is needed: a /reload is enough. The file UI/Upgrades.lua that 1.6.0 added is no longer loaded, and you may delete it from the addon's folder.
+
+### Under the hood
+- The owner (7 December 2026): "ne zelim znati jel mi to upgrade ili ne. samo sam htio simple informacije o questovima na lijep nacin". The addon's code is 1.5.0's again; only the version differs.
+
 ## 1.6.0 — 7 December 2026 · Release
 *Quest rewards that are upgrades for your character are marked, and at a quest's reward choice the ribbon names the best one for you.*
 
