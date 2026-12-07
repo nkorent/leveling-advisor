@@ -636,6 +636,7 @@ end
 -- in" with the XP it gives, else "Pick up". Without rows, the step's title.
 -- -> the card's text (lines joined with "\n"), and its tooltip's title and text.
 local QUEST_INDENT, DO_INDENT = "    ", "        "
+local UPGRADE = "|cff4fd25a" .. L["Upgrade"] .. "|r" -- a reward that is an upgrade, in green
 local function stepCard(s, number, rows, open, state)
   local A = ns.Advisor
   local first = open[1]
@@ -673,6 +674,13 @@ local function stepCard(s, number, rows, open, state)
     else
       doing = L["Pick up"]
     end
+    -- a reward that is an upgrade for the player (1.6.0, UI/Upgrades.lua): "Upgrade" and its icon
+    local U = ns.UI.Upgrades
+    local upID, upInfo
+    if type(U) == "table" then upID, upInfo = ns.Util.safe(U.forQuest, A.db, row.questID) end
+    if upID and type(upInfo) == "table" then
+      doing = doing .. "  " .. UPGRADE .. (upInfo.icon and (" " .. iconText(upInfo.icon)) or "")
+    end
     lines[#lines + 1] = QUEST_INDENT .. titled(questName(row.questID))
     lines[#lines + 1] = DO_INDENT .. doing
     tips[#tips + 1] = questName(row.questID) .. ": " .. doing
@@ -709,10 +717,12 @@ local function guideNext()
   local last = A.last
   local plan = last and type(A.routePlan) == "function" and A.routePlan()
   if not plan then return nil end
+  local U = ns.UI.Upgrades
+  local upgrades = type(U) == "table" and U.version or 0
   if readFor.last ~= last or readFor.plan ~= plan or readFor.steps ~= plan.steps or readFor.leg ~= plan.leg
-      or readFor.names ~= namesSeen then
-    readFor.last, readFor.plan, readFor.steps, readFor.leg, readFor.names = last, plan, plan.steps, plan.leg,
-      namesSeen
+      or readFor.names ~= namesSeen or readFor.upgrades ~= upgrades then
+    readFor.last, readFor.plan, readFor.steps, readFor.leg, readFor.names, readFor.upgrades = last, plan, plan.steps,
+      plan.leg, namesSeen, upgrades
     local route = Model.yourRoute(plan, last.state, A.db, NEXT_MAX + 1) -- the target and NEXT_MAX after it
     local steps = route and route.steps or EMPTY
     local leg, step = 2, A.leg(plan) and 1 or 2 -- the next leg left and "Your route" step to show

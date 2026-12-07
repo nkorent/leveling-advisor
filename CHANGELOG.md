@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.6.0 — 7 December 2026 · Release
+*Quest rewards that are upgrades for your character are marked, and at a quest's reward choice the ribbon names the best one for you.*
+
+### New
+- **"Upgrade" on the route.** In a "Next:" card, a quest whose reward would be an upgrade for you gets a green "Upgrade" mark and the item's icon after what to do.
+- **"Best reward for you."** When you hand in a quest that lets you choose a reward, a ribbon under the quest window names the choice that is the biggest upgrade for you, with its icon and slot. When none of the choices is an upgrade, no ribbon shows.
+- **What counts as an upgrade:**
+  - **You can wear it:** the best armor type your class wears at your level (a warrior plate from 40, before that mail), or a weapon type your class uses. A cloak, a ring, a neck or a trinket suits any class. You also need its required level.
+  - **Its stats suit you:** a warrior or a rogue skips a piece of only intellect, spirit or spell power, and a mage, a priest or a warlock skips a piece of only strength, agility, attack power, hit or crit. Stamina suits everyone.
+  - **It beats what you wear there:** a weapon by its damage per second, anything else by its item level. A ring, a trinket or a dual wielder's one-hander is compared with the weaker of your two, and an empty slot loses to anything. A two-hander is never an upgrade while you dual wield.
+
+### Good to know
+- **Updating:** restart the game after updating, because there is a new file (UI/Upgrades.lua) and a /reload is not enough. Until you restart, there are no upgrade marks. Everything else works.
+- **It's a quick rule, not a stat weight.** Item level is a rough measure: a higher item level with the wrong stats for your spec (a tank piece for a damage dealer) can still be marked. Read the item's tooltip before you choose.
+- Items the game hasn't shown you yet are loaded in the background. Their mark appears a moment later.
+
+### Under the hood
+- The owner's request (7 December 2026): mark the quest rewards that are upgrades for the character, after a look at his armory (a level 52 Orc warrior who dual wields).
+- New UI/Upgrades.lua: `Upgrades.check`, `Upgrades.best` and `Upgrades.forQuest` read the client's item info (`C_Item.GetItemInfo`, `C_Item.GetItemStats`) and what you wear (`GetInventoryItemLink`). It compares again when your gear changes (`PLAYER_EQUIPMENT_CHANGED`) or an item arrives (`GET_ITEM_INFO_RECEIVED`).
+- The ribbon reads the reward choices the game shows (`GetQuestItemLink`), not our data, so it matches the quest window exactly.
+- Two new strings in 8 languages: "Upgrade" and "Best reward for you".
+
 ## 1.5.0 — 6 December 2026 · Release
 *"Next:" as a card per step, the creatures an item drops from as targets to click, and the compass telling you what to do once you reach the area.*
 

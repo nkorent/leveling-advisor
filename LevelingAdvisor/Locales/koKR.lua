@@ -573,4 +573,7 @@ ns.Locale.register("koKR", {
   ["%s around this area"] = "이 지역에서 %s",
   -- 1.5.0: the section's "Next:" cards
   ["Pick up"] = "수락",
+  -- 1.6.0: rewards that are upgrades
+  ["Upgrade"] = "향상",
+  ["Best reward for you"] = "가장 좋은 보상",
 })

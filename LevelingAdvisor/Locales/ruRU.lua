@@ -638,4 +638,7 @@ ns.Locale.register("ruRU", {
   ["%s around this area"] = "%s в этой местности",
   -- 1.5.0: the section's "Next:" cards
   ["Pick up"] = "Взять",
+  -- 1.6.0: rewards that are upgrades
+  ["Upgrade"] = "Улучшение",
+  ["Best reward for you"] = "Лучшая награда для вас",
 })

@@ -177,6 +177,19 @@ describe("Section: more steps", function()
       assert.equal(3, visibleNext())
     end)
 
+    it("a quest whose reward is an upgrade says so on its line, with the item's icon (1.6.0)", function()
+      load()
+      ns.UI.Upgrades.forQuest = function(_, id)
+        if id == 966 then return 101, { icon = 135001, name = "Lionheart Helm" } end
+      end
+      ns.UI.Upgrades.version = ns.UI.Upgrades.version + 1
+      longPlan(3, function(steps)
+        steps[2] = { mapID = 1439, x = 50, y = 50, actions = { { 966, "objective", 1 } } }
+      end)
+      assert.equal("2. Darkshore\n    |cffffd100The Tower of Althalaxx|r\n        Kill Marine Tidehunter  0/10  "
+        .. "|cff4fd25aUpgrade|r |T135001:0|t", f.next[1]:GetText())
+    end)
+
     it("an objective step with no index lists its objectives; a single action stays as it was", function()
       load()
       local words = ns.UI.Model.boxWords({ { 966, "objective", 1 } }, ns.Advisor.last.state, ns.Advisor.db)

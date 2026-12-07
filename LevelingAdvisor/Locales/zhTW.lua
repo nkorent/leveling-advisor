@@ -570,4 +570,7 @@ ns.Locale.register("zhTW", {
   ["%s around this area"] = "在這一帶%s",
   -- 1.5.0: the section's "Next:" cards
   ["Pick up"] = "接取",
+  -- 1.6.0: rewards that are upgrades
+  ["Upgrade"] = "提升",
+  ["Best reward for you"] = "最適合你的獎勵",
 })
