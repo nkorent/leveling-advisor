@@ -600,11 +600,15 @@ end
 ---------------------------------------------------------------------------
 local guideLines, guidePlaces, guideSteps = {}, {}, {} -- the guide's next steps' words, places and steps, reused
 local guideTitles, guideTips = {}, {} -- each line's tooltip: its quest's name and objectives (1.4.0)
+-- each card's rewards (1.6.2): { { line, ids }, ... } a "Rewards" line's place in the card and its items
+local guideRewards = {}
+local layoutRewards -- below: a card's reward icons
 
 -- An item's icon (a file ID or path), or nil (no API, an unknown item).
 local function itemIcon(id)
   local C = C_Item
   local icon = type(C) == "table" and call(C.GetItemIconByID, id) or nil
+  if icon == nil and type(C) == "table" then icon = select(5, call(C.GetItemInfoInstant, id)) end
   if icon == nil then icon = call(GetItemIcon, id) end
   icon = ns.Util.readable(icon)
   if type(icon) == "number" or (type(icon) == "string" and icon ~= "") then return icon end
@@ -636,6 +640,22 @@ end
 -- in" with the XP it gives, else "Pick up". Without rows, the step's title.
 -- -> the card's text (lines joined with "\n"), and its tooltip's title and text.
 local QUEST_INDENT, DO_INDENT = "    ", "        "
+local REWARDS_MAX = 6 -- reward icons on a line
+
+-- The items quest id gives (the data's choice, then its fixed items, at most REWARDS_MAX), or nil.
+local function rewardIDs(db, id)
+  local q = method(db, "quest", id)
+  local r = type(q) == "table" and q.rewards
+  if type(r) ~= "table" then return nil end
+  local ids = {}
+  for _, list in ipairs({ r.choice, r.fixed }) do
+    for _, e in ipairs(type(list) == "table" and list or EMPTY) do
+      local item = type(e) == "table" and e[1] or e
+      if type(item) == "number" and #ids < REWARDS_MAX then ids[#ids + 1] = item end
+    end
+  end
+  return ids[1] and ids or nil
+end
 local function stepCard(s, number, rows, open, state)
   local A = ns.Advisor
   local first = open[1]
@@ -650,7 +670,7 @@ local function stepCard(s, number, rows, open, state)
     lines[1] = number .. ". " .. tostring(s.line or s.words or s.title)
     return lines[1], nil, nil
   end
-  local tips = {}
+  local tips, rewards = {}, nil
   for _, row in ipairs(rows) do
     -- what the quest has to do here: its objectives' words with the count, else its turn-in (with
     -- its XP) or its pickup; under its name in gold
@@ -676,8 +696,18 @@ local function stepCard(s, number, rows, open, state)
     lines[#lines + 1] = QUEST_INDENT .. titled(questName(row.questID))
     lines[#lines + 1] = DO_INDENT .. doing
     tips[#tips + 1] = questName(row.questID) .. ": " .. doing
+    -- 1.6.2 (the owner: the quest's rewards, to choose for himself): under a turn-in, "Rewards" and
+    -- the items it gives (its choice, then its fixed items), as icons the section lays over the line
+    if kinds.turnin and not kinds.objective then
+      local ids = rewardIDs(A.db, row.questID)
+      if ids then
+        lines[#lines + 1] = DO_INDENT .. L["Rewards"]
+        rewards = rewards or {}
+        rewards[#rewards + 1] = { line = #lines, ids = ids }
+      end
+    end
   end
-  return table.concat(lines, "\n"), tostring(where or ""), table.concat(tips, "\n")
+  return table.concat(lines, "\n"), tostring(where or ""), table.concat(tips, "\n"), rewards
 end
 -- the advisor result, plan, plan steps, current leg and name change guideLines were read for
 local readFor = {}
@@ -725,8 +755,8 @@ local function guideNext()
       local t = l and ns.UI.Journey.targetOf(l)
       k, number = k + 1, number + 1
       if t then
-        guideLines[k], guidePlaces[k], guideSteps[k], guideTitles[k], guideTips[k] =
-          number .. ". " .. tostring(t.label), t, TRAVEL, nil, nil
+        guideLines[k], guidePlaces[k], guideSteps[k], guideTitles[k], guideTips[k], guideRewards[k] =
+          number .. ". " .. tostring(t.label), t, TRAVEL, nil, nil, nil
         leg = leg + 1
       else
         local s = steps[step]
@@ -735,18 +765,83 @@ local function guideNext()
           break
         end
         local open = Model.openActions(plan.steps[s.index], last.state, A.db)
-        local rows = Model.stepRows(open, last.state, A.db)
-        local text, tipTitle, tipText = stepCard(s, number, rows, open, last.state)
-        guideLines[k], guidePlaces[k], guideSteps[k], guideTitles[k], guideTips[k] =
-          text, s.place, routeStep(s), tipTitle, tipText
+        -- the quest log's live counts (1.6.2: a card's "3/7" grows as the player collects)
+        local rows = Model.stepRows(open, last.state, A.db, ns.UI.QuestInfo.liveObjectives)
+        local text, tipTitle, tipText, rewards = stepCard(s, number, rows, open, last.state)
+        guideLines[k], guidePlaces[k], guideSteps[k], guideTitles[k], guideTips[k], guideRewards[k] =
+          text, s.place, routeStep(s), tipTitle, tipText, rewards
         step = step + 1
       end
     end
     for i = k + 1, NEXT_MAX do
-      guideLines[i], guidePlaces[i], guideSteps[i], guideTitles[i], guideTips[i] = nil, nil, nil, nil, nil
+      guideLines[i], guidePlaces[i], guideSteps[i], guideTitles[i], guideTips[i], guideRewards[i] =
+        nil, nil, nil, nil, nil, nil
     end
   end
   return guideLines, guidePlaces, guideSteps
+end
+
+-- A card's reward icons (1.6.2): small frames over its "Rewards" lines, each the item's icon; hover
+-- shows the game's tooltip of the item. card i's icons, made once each.
+local function rewardIcon(i, k)
+  frame.nextIcons = frame.nextIcons or {}
+  local list = frame.nextIcons[i]
+  if not list then
+    list = {}
+    frame.nextIcons[i] = list
+  end
+  local b = list[k]
+  if b then return b end
+  b = CreateFrame("Frame", nil, frame.block)
+  b:EnableMouse(true)
+  b:SetFrameLevel((frame.nextHits[i]:GetFrameLevel() or 0) + 2)
+  b.tex = b:CreateTexture(nil, "ARTWORK")
+  b.tex:SetAllPoints(b)
+  b:SetScript("OnEnter", function(self)
+    local tip = GameTooltip
+    method(tip, "SetOwner", self, "ANCHOR_LEFT")
+    if self.laItem then method(tip, "SetItemByID", self.laItem) end
+    method(tip, "Show")
+  end)
+  b:SetScript("OnLeave", function(self) hideTip(self) end)
+  list[k] = b
+  return b
+end
+
+-- Card i's reward icons over its "Rewards" lines (rewards: guideRewards[i]; nil hides them), the card
+-- at (x, y) with height h and text `text`.
+layoutRewards = function(i, rewards, text, x, y, h)
+  local used = 0
+  if rewards and text then
+    local lines = 1
+    for _ in text:gmatch("\n") do lines = lines + 1 end
+    local lineH = h / lines
+    local size = math.max(8, math.floor(math.min(lineH, Style.fit(16)) + 0.5))
+    local measure = frame.measure
+    measure:SetText(DO_INDENT .. L["Rewards"])
+    local left = x + math.ceil(tonumber(measure:GetStringWidth()) or 0) + PAD
+    for _, r in ipairs(rewards) do
+      local top = y - (r.line - 1) * lineH
+      for k, id in ipairs(r.ids) do
+        local icon = itemIcon(id)
+        if icon then
+          used = used + 1
+          local b = rewardIcon(i, used)
+          b.laItem = id
+          b.tex:SetTexture(icon)
+          b:SetSize(size, size)
+          b:ClearAllPoints()
+          b:SetPoint("TOPLEFT", frame.block, "TOPLEFT", left + (k - 1) * (size + 2), top)
+          b:Show()
+        end
+      end
+    end
+  end
+  local list = frame.nextIcons and frame.nextIcons[i]
+  for k = used + 1, list and #list or 0 do
+    list[k]:Hide()
+    list[k].laItem = nil
+  end
 end
 
 -- The "Next:" label and up to Settings sectionSteps dimmed lines, one line each, from y down;
@@ -775,6 +870,7 @@ local function layoutNext(y)
       frame.next[i]:Hide() -- past the bottom of the screen
       break
     end
+    layoutRewards(i, not nextLines and guideRewards[i] or nil, text, x, y, y - below - LINE_GAP)
     y = below
     -- its click area only with a place to show (a click) or a step (Ctrl+Right-click)
     local hit = frame.nextHits[i]
@@ -797,6 +893,7 @@ local function layoutNext(y)
   for i = n + 1, NEXT_MAX do
     frame.next[i]:Hide()
     frame.nextHits[i]:Hide()
+    layoutRewards(i, nil)
   end
   return y
 end
@@ -1601,6 +1698,9 @@ local function build()
   f.why, f.whyHit = noteLine(block, WHY_TIP)
   -- then what the log's quests ask for all over the zone (layoutAnywhere, 1.4.0)
   f.anywhere, f.anywhereHit = noteLine(block, ANYWHERE_TIP)
+  -- measures a card's text up to its reward icons (layoutRewards), never shown
+  f.measure = Style.text(block, fonts.line)
+  f.measure:Hide()
   f.nextLabel = Style.text(block, fonts.line)
   f.nextLabel:SetText(L["Next:"])
   color(f.nextLabel, colors.dim)

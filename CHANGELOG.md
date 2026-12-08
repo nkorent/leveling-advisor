@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.6.2 — 8 December 2026 · Release
+*A turn-in's card shows the quest's rewards, and the cards count up as you go.*
+
+### New
+- **Rewards in the "Next:" cards.** Under a turn-in, a "Rewards" line shows the items the quest gives as icons: the ones you choose from, then the ones you always get. Hover an icon for the game's own tooltip of the item and decide for yourself. Nothing is judged or compared for you.
+
+### Fixed
+- **The cards' counts didn't move.** Before: a "Next:" card showed the count from the quest data ("0/10") even after you had killed or collected some. Now: it counts from your quest log ("3/10") and goes up as you collect, like the current step above it.
+
+### Good to know
+- No restart is needed: a /reload is enough.
+
+### Under the hood
+- The owner (7 December 2026): what he had wanted from the gear question was the quests' rewards shown plainly, to choose himself, not upgrade marks. And: "uz npr crystals of power pise i broj '0/1' ili '0/15' pa kad skupim onda se poveca broj jelda?"
+- `Model.stepRows` takes a live-objectives reader, and the section passes `QuestInfo.liveObjectives`. The reward icons are small frames over the card's "Rewards" line, and `GameTooltip:SetItemByID` shows each item's tooltip. No new strings: "Rewards" is the book's.
+
 ## 1.6.1 — 7 December 2026 · Release
 *The upgrade marks of 1.6.0 are gone again.*
 

@@ -21,7 +21,7 @@ describe("Section: more steps", function()
     opts = opts or {}
     opts.state = opts.state or ui.g18()
     opts.chardb = opts.chardb or {}
-    opts.patch = patch
+    opts.patch = opts.patch or patch
     ns, env, fake = ui.load(opts)
     -- the most steps (5 by default since 1.5.0), as these specs were written for
     if not opts.defaultSteps then ns.Settings.set("sectionSteps", 10) end
@@ -175,6 +175,41 @@ describe("Section: more steps", function()
         .. "    |cffffd100The Blackwood Corrupted|r\n        Kill Young Panther  0/4", f.next[1]:GetText())
       assert.is_truthy(f.next[2]:GetText():find("^3%. "))
       assert.equal(3, visibleNext())
+    end)
+
+    it("a card counts from the quest log: 3/10 once three are killed (1.6.2)", function()
+      load()
+      fake.setLog(966, { complete = false, objectives = { { text = "Marine Tidehunter slain: 3/10", type = "monster",
+        finished = false, numFulfilled = 3, numRequired = 10 } } })
+      longPlan(3, function(steps)
+        steps[2] = { mapID = 1439, x = 50, y = 50, actions = { { 966, "objective", 1 } } }
+      end)
+      assert.equal("2. Darkshore\n    |cffffd100The Tower of Althalaxx|r\n        Kill Marine Tidehunter  3/10",
+        f.next[1]:GetText())
+    end)
+
+    it("a turn-in shows the quest's rewards as icons, each with the item's tooltip (1.6.2)", function()
+      load({ patch = function(data)
+        patch(data)
+        data.quests[966][16] = { choice = { { 15204, 1 }, { 15202, 1 } }, fixed = { { 15203, 1 } } }
+      end })
+      longPlan(3, function(steps)
+        steps[2] = { mapID = 1439, x = 50, y = 50, actions = { { 966, "turnin" } } }
+      end)
+      local text = f.next[1]:GetText()
+      assert.is_truthy(text:find("\n        Turn in", 1, true))
+      assert.is_truthy(text:find("\n        Rewards$"))
+      local icons = f.nextIcons[1]
+      assert.same({ 15204, 15202, 15203 }, { icons[1].laItem, icons[2].laItem, icons[3].laItem })
+      assert.is_true(fake.visible(icons[1]))
+      icons[1]:GetScript("OnEnter")(icons[1])
+      assert.is_true(fake.tooltip:IsShown())
+      -- a card with no turn-in has none
+      longPlan(3, function(steps)
+        steps[2] = { mapID = 1439, x = 50, y = 50, actions = { { 966, "objective", 1 } } }
+      end)
+      assert.is_false(fake.visible(icons[1]))
+      assert.same({}, env.errors)
     end)
 
     it("an objective step with no index lists its objectives; a single action stays as it was", function()

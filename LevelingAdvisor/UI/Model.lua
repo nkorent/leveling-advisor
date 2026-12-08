@@ -444,11 +444,11 @@ end
 -- nothing better than "Go to the waypoint" (its fallback: no usable data). The Leveling Advisor
 -- section words a Turn-in journey's next stops with it too. The second value is the box's model
 -- it read them from (nil when it made none): the compass takes its title when the words are nil.
-local function boxModel(actions, state, db)
+local function boxModel(actions, state, db, liveFor)
   local first = actions[1]
   local TB = ns.UI.TaskBox
   if not (first and type(TB) == "table" and type(TB.model) == "function") then return nil end
-  local m = TB.model({ actions = actions, objectiveIndex = first[3] }, db, state, nil, gameName)
+  local m = TB.model({ actions = actions, objectiveIndex = first[3] }, db, state, liveFor, gameName)
   return type(m) == "table" and m or nil
 end
 
@@ -510,9 +510,10 @@ end
 -- count, itemID }. words: the quest's things to do in the task box's words, joined with " + " (its
 -- pickups and its turn-in as the box words them, naming the quest; each objective's own line).
 -- named: the words name the quest (a pickup or a turn-in only); else the section puts the quest's
--- name first. count: the first objective's count ("3/7", nil without one); itemID: the item its
+-- name first. count: the first objective's count ("3/7", nil without one; the quest log's live count
+-- with liveFor, QuestInfo.liveObjectives, 1.6.2, else the data's need); itemID: the item its
 -- first item objective asks for (nil without one). A quest the box has no words for is left out.
-function Model.stepRows(open, state, db)
+function Model.stepRows(open, state, db, liveFor)
   local rows, byQuest, order = {}, {}, {}
   for _, a in ipairs(type(open) == "table" and open or {}) do
     local list = byQuest[a[1]]
@@ -538,7 +539,7 @@ function Model.stepRows(open, state, db)
           if acts[j][2] == kind then unit[#unit + 1] = acts[j] end
         end
       end
-      local m = unit and boxModel(unit, state, db)
+      local m = unit and boxModel(unit, state, db, liveFor)
       if m and not m.fallback and type(m.lines) == "table" then
         if kind == "objective" then
           local lines = a[3] == nil and m.lines or { m.lines[1] }
