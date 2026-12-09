@@ -40,6 +40,9 @@ Pick a zone and you get a step-by-step route: where to pick up, what to do, and 
 - **It asks before it changes zone:** the route keeps its zone until you say otherwise. Stop in another zone off the way with quests for you and a small window asks "You're in Feralas now. Plan your route here?" ([Plan here] or [Keep my route]); after a level-up that gives the zone you are leaving enough quests again, it asks "Tanaris has 3 quests for your level now. Stay here?". Never in combat, while you are dead, in flight, on the boat or zeppelin your route takes, in an instance or during the Turn-in route.
 - **Quests that need the same item** are collected together and handed in together, and the step says "Keep them: 2 quests need 10." so you don't sell them.
 - **Higher-level quests with nothing to fight** (only something to pick up off the ground) are recommended too; orange quests that need higher-level mobs killed wait until you level.
+- **It skips what isn't worth doing:** repeatable quests without XP and escort quests are never recommended, and a quest that adds far more travel than its XP is worth is left out of the route.
+- **Collected along the way:** items that lie all over a zone get no walk of their own. The route takes the quest before its tour of the zone and hands it in after.
+- **Timed with your mount and flight paths:** the route orders its steps by time at your speed, and where flying between two flight points you know beats the walk, the guide says "Go to the flight master in A, fly to B".
 - **A quick quest is handed in at once:** when its objective and turn-in lie right by its giver, the route does it and hands it in before moving on.
 - **Pickups read as pickups:** "Pick up *quest* from *NPC*" ("Pick up 4 quests from *NPC*" where space is short).
 

@@ -257,7 +257,11 @@ describe("Route.forZone level fit", function()
   it("leaves out an orange chain follow-up (the chain extension)", function()
     -- 965 done, 4762 open: 4763 (now level 21) would follow 4762's turn-in
     local d = H.dbWith(ns, function(data) data.quests[4763][6] = 21 end)
+    -- without the value check (1.7.0): 4762 alone is not worth its walk in this small route
+    local share = ns.Tuning.ROUTE_VALUE_MIN_SHARE
+    ns.Tuning.ROUTE_VALUE_MIN_SHARE = 0
     local steps = route(d, with(S18, { completed = { [965] = true } }))
+    ns.Tuning.ROUTE_VALUE_MIN_SHARE = share
     assert.is_not_nil(stepOf(steps, 4762, "turnin"))
     assert.is_nil(stepOf(steps, 4763, "pickup"))
   end)

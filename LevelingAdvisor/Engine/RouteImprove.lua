@@ -49,8 +49,15 @@ end
 
 -- The cost model (0.9.0), shared with tools/route-eval.lua: a leg in one zone is its straight
 -- line at opts.speed yards per second (Tuning.JOURNEY.WALK_YDS, a running player), and every
--- action (pickup, objective, turn-in) takes opts.actionS seconds (Tuning.ROUTE_ACTION_S).
+-- action (pickup, objective, turn-in) takes opts.actionS seconds (Tuning.ROUTE_ACTION_S). With
+-- opts.leg (1.7.0: Route.legs, the walk at the player's speed or a flight between known flight
+-- points, whichever is faster) a leg costs opts.leg(a, b) seconds.
 function RouteImprove.legSeconds(db, a, b, opts)
+  local leg = opts and opts.leg
+  if leg then
+    if a == nil or b == nil then return 0 end
+    return leg(a, b)
+  end
   return legLength(db, a, b) / ((opts and opts.speed) or ns.Tuning.JOURNEY.WALK_YDS)
 end
 
@@ -1104,7 +1111,16 @@ function RouteImprove.job(db, steps, start, opts, sliced)
   opts = opts or {}
   local T = ns.Tuning
   local n = #steps
-  local before = RouteImprove.length(db, steps, start)
+  -- the route's travel in the cost model's seconds
+  local function travel(list)
+    local total, prev = 0, start
+    for _, st in ipairs(list) do
+      total = total + RouteImprove.legSeconds(db, prev, st, opts)
+      prev = st
+    end
+    return total
+  end
+  local before = travel(steps)
   local stats = {
     passes = 0, moves = 0, orOptMoves = 0, dropped = 0, kicks = 0, evaluated = 0, slices = 0,
   }
@@ -1157,10 +1173,10 @@ function RouteImprove.job(db, steps, start, opts, sliced)
     stats.tried = budget.evaluated - budget.heavy
     stats.largestSlice, stats.longestSliceMs, stats.usedMs = budget.largest, budget.longestMs, budget.used
     stats.states = #ctx.pool
-    local resultLen = RouteImprove.length(db, result, start)
+    local resultLen = travel(result)
     -- safety net: never return a longer route (one that starts beside the start, nearFirst, may be
     -- up to Tuning.ROUTE_FIRST_GAIN_S longer than the free order, itself never longer)
-    local allowed = stats.nearFirst and T.ROUTE_FIRST_GAIN_S * (opts.speed or T.JOURNEY.WALK_YDS) or 0
+    local allowed = stats.nearFirst and T.ROUTE_FIRST_GAIN_S or 0
     if resultLen > before + allowed + 1e-6 then
       stats.reverted = true
       result = {}

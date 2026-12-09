@@ -95,7 +95,8 @@ end
 
 -- Quests of this zone that fail eligibility only with `prereq` and would pass
 -- once their missing prerequisites are done, and that fit the player's level
--- (an orange follow-up waits in Later, unless it has nothing to fight: Candidates.fitsQuest).
+-- (an orange follow-up waits in Later, unless it has nothing to fight: Candidates.fitsQuest)
+-- and that are not skipped (Candidates.skipped: repeatables, plain escorts).
 -- Independent of the route.
 local function chainCandidates(db, state, mapID, entries)
   local out = {}
@@ -105,7 +106,7 @@ local function chainCandidates(db, state, mapID, entries)
   for _, id in ipairs(ids) do
     local q = not entries[id] and db:quest(id) or nil
     if q and not q.dungeonQuest and q.giver and q.giver.mapID == mapID
-        and not (eliteOff and ns.Candidates.isGroupQuest(q)) then
+        and not (eliteOff and ns.Candidates.isGroupQuest(q)) and not ns.Candidates.skipped(db, q) then
       local status, reason = ns.Eligibility.check(db, q, state)
       if status == nil and reason == "prereq" then
         local all, any = {}, nil
@@ -217,6 +218,98 @@ local function routeQuests(db, state, mapID, candidates, opts)
   return entries
 end
 
+---------------------------------------------------------------------------
+-- Scattered objectives (1.7.0, the owner's Un'Goro report: the route walked to one spot for
+-- Crystals of Power, whose crystals lie all over the crater). An objective gathered from objects
+-- that stand all over this map (Along.wideIn, the rule of the section's "All the time:" line) gets
+-- no stop of its own: it is collected on the way. So that the quest is taken before the tour and
+-- handed in after it, its stops are the other quests' objective stops instead ("ride" points: the
+-- same places, no walk of their own; entry.stops), except those of quests that wait for its turn-in. The steps
+-- Route.forZone returns do not list the ride actions (strip). With no other objective stop on the
+-- map to ride on, the quest keeps its data points.
+---------------------------------------------------------------------------
+
+-- Whether entry e waits for quest id's turn-in, directly or through its chain.
+local function waitsFor(entries, e, id, seen)
+  local deps = e.deps
+  if not deps then return false end
+  seen = seen or {}
+  if seen[e] then return false end
+  seen[e] = true
+  for pass = 1, 2 do
+    for _, p in ipairs((pass == 1 and deps.all or deps.any) or EMPTY) do
+      if p == id or (entries[p] and waitsFor(entries, entries[p], id, seen)) then return true end
+    end
+  end
+  return false
+end
+
+local function ride(db, entries, mapID)
+  local wide = {}
+  for _, e in pairs(entries) do e.stops = nil end
+  if not (ns.Along and ns.Along.wideIn) then return end
+  for id, e in pairs(entries) do
+    for _, p in ipairs(e.objectives) do
+      if p.objective and ns.Along.wideIn(db, p.objective, mapID) then wide[id] = true; break end
+    end
+  end
+  if not next(wide) then return end
+  local ids = {}
+  for id in pairs(entries) do ids[#ids + 1] = id end
+  table.sort(ids)
+  local own = {}
+  for id in pairs(wide) do
+    local list = {}
+    for _, p in ipairs(entries[id].objectives) do
+      if not (p.objective and ns.Along.wideIn(db, p.objective, mapID)) then list[#list + 1] = p end
+    end
+    own[id] = list
+  end
+  for id in pairs(wide) do
+    local list, hosts = own[id], 0
+    for _, other in ipairs(ids) do
+      local h = entries[other]
+      if other ~= id and not waitsFor(entries, h, id) then
+        for _, p in ipairs(wide[other] and own[other] or h.objectives) do
+          list[#list + 1] = { mapID = p.mapID, x = p.x, y = p.y, ride = true }
+          hosts = hosts + 1
+        end
+      end
+    end
+    if hosts > 0 or #own[id] > 0 then entries[id].stops = list end
+  end
+end
+
+-- The steps without the ride actions: a step left with none is dropped, the others are the same
+-- tables unless they held one.
+local function strip(steps)
+  local out, changed = {}, false
+  for _, s in ipairs(steps) do
+    local kept
+    for i, a in ipairs(s.actions) do
+      if a.ride then
+        if not kept then
+          kept = {}
+          for j = 1, i - 1 do kept[j] = s.actions[j] end
+        end
+      elseif kept then kept[#kept + 1] = a end
+    end
+    if not kept then out[#out + 1] = s
+    else
+      changed = true
+      if kept[1] then
+        local copy = {}
+        for k, v in pairs(s) do copy[k] = v end
+        copy.actions = kept
+        copy.counts = { pickup = s.counts.pickup, turnin = s.counts.turnin,
+          objective = s.counts.objective - (#s.actions - #kept) }
+        out[#out + 1] = copy
+      end
+    end
+  end
+  return changed and out or steps
+end
+
 -- All actions of the route, in deterministic order (questID, then kind). An objective
 -- action carries its point's objective index (nil when the point names none). Each action's
 -- weight in the next-stop choice (nextHub) is set here once: Tuning.ROUTE_WEIGHT of its kind.
@@ -230,13 +323,13 @@ local function buildActions(entries)
     actions[#actions + 1] = {
       questID = e.quest.id, kind = kind, mapID = p.mapID, x = p.x, y = p.y,
       entry = e, objectiveIndex = kind == "objective" and indexOf(p) or nil,
-      weight = weights[kind] or 0,
+      weight = p.ride and 0 or weights[kind] or 0, ride = p.ride,
     }
   end
   for _, id in ipairs(qids) do
     local e = entries[id]
     if e.pickup then add(e, "pickup", e.pickup) end
-    for _, p in ipairs(e.objectives) do add(e, "objective", p) end
+    for _, p in ipairs(e.stops or e.objectives) do add(e, "objective", p) end
     if e.turnin then add(e, "turnin", e.turnin) end
   end
   return actions
@@ -384,7 +477,7 @@ local function performHub(state, prog, hub)
     for _, a in ipairs(hub.members) do
       if ready(prog, a) then
         perform(prog, a)
-        step.actions[#step.actions + 1] = { a.questID, a.kind, a.objectiveIndex }
+        step.actions[#step.actions + 1] = { a.questID, a.kind, a.objectiveIndex, ride = a.ride }
         step.counts[a.kind] = step.counts[a.kind] + 1
         if a.kind == "turnin" then
           step.xp = step.xp + (ns.XP.estimate(a.entry.quest, state.level, state.recordedXP) or 0)
@@ -620,28 +713,181 @@ function Route.quick(db, steps, start, priced, from)
   return steps
 end
 
+---------------------------------------------------------------------------
+-- The value check (1.7.0, the owner: "redoslijed i odabir questova su bili bas cudni"; in
+-- Stranglethorn a Booty Bay chain with its work in the north cost four walks across the zone). A
+-- quest the route would pick up is left out when it is not worth its travel: its unit (the quest
+-- and the route's quests that wait for its turn-in) is judged by its XP over the seconds the route
+-- saves without it (the legs between the steps left, and Tuning.ROUTE_ACTION_S per action), and
+-- goes when that is below Tuning.ROUTE_VALUE_MIN_SHARE of the whole route's XP per second; the
+-- worst unit first, then again on what is left. Judged on the greedy route, so the plan and its
+-- optimizer's order have the same quests, and taken only when the greedy route without them pays
+-- more XP per second than with them. Never a quest of the log, the kept target's quest, or a
+-- unit with a quest the route does not hand in (a pickup for another zone or a dungeon). A quest
+-- left out stays in the zone's lists, and comes back into the route once what is left there is no
+-- better than it.
+-- steps: the greedy route without the ride actions; start: the point before step 1 (nil: none);
+-- leg: Route.legs' function. -> { [questID] = true } to leave out, or nil.
+---------------------------------------------------------------------------
+local function lowValue(db, state, entries, steps, start, leg, keep)
+  local share = ns.Tuning.ROUTE_VALUE_MIN_SHARE
+  local per = ns.RouteImprove.actionSeconds()
+  local out
+  local function seconds(skip)
+    local total, prev = 0, start
+    for _, s in ipairs(steps) do
+      local n = 0
+      for _, a in ipairs(s.actions) do
+        if not ((skip and skip[a[1]]) or (out and out[a[1]])) then n = n + 1 end
+      end
+      if n > 0 then
+        if prev then total = total + leg(prev, s) end
+        total, prev = total + n * per, s
+      end
+    end
+    return total
+  end
+  local ids = {}
+  for id in pairs(entries) do ids[#ids + 1] = id end
+  table.sort(ids)
+  local function judged(e)
+    return e.status == "eligible" and e.turnin ~= nil and not (keep and keep.questID == e.quest.id)
+  end
+  while true do
+    local all, xp = seconds(nil), 0
+    for _, id in ipairs(ids) do
+      if not (out and out[id]) and entries[id].turnin then xp = xp + xpOf(state, entries[id]) end
+    end
+    if not (all > 0 and xp > 0) then return out end
+    local floor = share * xp / all
+    local worst, worstRate
+    for _, id in ipairs(ids) do
+      local e = entries[id]
+      if not (out and out[id]) and judged(e) then
+        local unit, unitXP, ok = { [id] = true }, xpOf(state, e), true
+        for _, other in ipairs(ids) do
+          local o = entries[other]
+          if other ~= id and not (out and out[other]) and waitsFor(entries, o, id) then
+            if not judged(o) then ok = false; break end
+            unit[other], unitXP = true, unitXP + xpOf(state, o)
+          end
+        end
+        local cost = ok and all - seconds(unit) or 0
+        if cost > 0 then
+          local rate = unitXP / cost
+          if rate < floor and (not worstRate or rate < worstRate) then worst, worstRate = unit, rate end
+        end
+      end
+    end
+    if not worst then return out end
+    out = out or {}
+    for id in pairs(worst) do out[id] = true end
+  end
+end
+
+-- The XP per second of a route (its steps, ride actions not counted): the turn-ins' XP over the
+-- legs and Tuning.ROUTE_ACTION_S per action. 0 for a route without time.
+local function rateOf(db, state, steps, start, leg)
+  local per = ns.RouteImprove.actionSeconds()
+  local total, xp, prev = 0, 0, start
+  for _, s in ipairs(strip(steps)) do
+    if prev then total = total + leg(prev, s) end
+    total, xp, prev = total + #s.actions * per, xp + (s.xp or 0), s
+  end
+  return total > 0 and xp / total or 0
+end
+
+---------------------------------------------------------------------------
+-- Timed legs (1.7.0, the owner: "mount 60% or 100% vs walking to gadzetan and taking a flight
+-- path that should be accounted for"). Route.legs(db, travel) -> fn(a, b): the seconds from point
+-- a to point b, the cheaper of
+--   * the straight line at travel.speed (yd/s: the player's, mounted; Tuning.JOURNEY.WALK_YDS
+--     without one);
+--   * a walk to a known flight point (travel.flights: TravelMemory.flights' list), the flight to
+--     another (the Turn-in journey's price: yards * FLIGHT_DETOUR / FLIGHT_YDS +
+--     FLIGHT_OVERHEAD_S) and the walk from there.
+-- The guide shows such a leg as its flight (Core/PlanLegs.lua: hop).
+---------------------------------------------------------------------------
+function Route.legs(db, travel)
+  local J = ns.Tuning.JOURNEY
+  local speed = type(travel.speed) == "number" and travel.speed > 0 and travel.speed or J.WALK_YDS
+  local flights = type(travel.flights) == "table" and travel.flights or EMPTY
+  local n, distance = #flights, ns.Geo.distance
+  local air = {} -- [i * (n + 1) + j]: seconds of the flight from i to j, false without one
+  local function fly(i, j)
+    local key = i * (n + 1) + j
+    local v = air[key]
+    if v == nil then
+      local yd = distance(db, flights[i], flights[j])
+      v = yd and yd * J.FLIGHT_DETOUR / J.FLIGHT_YDS + J.FLIGHT_OVERHEAD_S or false
+      air[key] = v
+    end
+    return v
+  end
+  return function(a, b)
+    local best = (distance(db, a, b) or 0) / speed
+    if n < 2 or best <= J.FLIGHT_OVERHEAD_S then return best end
+    for i = 1, n do
+      local up = distance(db, a, flights[i])
+      up = up and up / speed
+      if up and up + J.FLIGHT_OVERHEAD_S < best then
+        for j = 1, n do
+          local f = j ~= i and fly(i, j)
+          if f and up + f < best then
+            local down = distance(db, flights[j], b)
+            if down and up + f + down / speed < best then best = up + f + down / speed end
+          end
+        end
+      end
+    end
+    return best
+  end
+end
+
+-- opts.travel (else state.travel; in game Core/Advisor.lua sets it from TravelMemory): { speed,
+-- flights }, what the legs are timed with (Route.legs); without one, the straight line at run speed.
 function Route.forZone(db, state, mapID, candidates, opts)
   opts = opts or {}
   local entries = routeQuests(db, state, mapID, candidates, opts)
-  local actions = buildActions(entries)
-  if #actions == 0 then return {} end
-
-  -- Cluster every action point once, in a deterministic order.
-  local points = {}
-  for i, a in ipairs(actions) do points[i] = { a.mapID, a.x, a.y, a } end
-  local hubs = ns.Hubs.cluster(db, points, ns.Tuning.HUB_RADIUS_YD)
-
+  local travel = opts.travel or state.travel
+  local leg = travel and Route.legs(db, travel) or nil
   -- Greedy: from the start, the best-scoring hub with something ready, until nothing is.
-  local prog = newProgress(actions)
-  local pos, start = chooseStart(state, mapID, hubs)
-  local steps, live = {}, {}
-  for i, hub in ipairs(hubs) do live[i] = hub end
-  -- opts.keep (a re-plan's current target) is the first stop while it is ready (`kept`)
-  local target, kept = nextHub(db, live, prog, pos, opts.keep)
-  while target do
-    steps[#steps + 1] = performHub(state, prog, target)
-    pos = { target.mapID, target.x, target.y }
-    target = nextHub(db, live, prog, pos)
+  -- opts.keep (a re-plan's current target) is the first stop while it is ready (`kept`).
+  local function greedy()
+    ride(db, entries, mapID)
+    local actions = buildActions(entries)
+    if #actions == 0 then return nil end
+    -- Cluster every action point once, in a deterministic order.
+    local points = {}
+    for i, a in ipairs(actions) do points[i] = { a.mapID, a.x, a.y, a } end
+    local hubs = ns.Hubs.cluster(db, points, ns.Tuning.HUB_RADIUS_YD)
+    local prog = newProgress(actions)
+    local pos, start = chooseStart(state, mapID, hubs)
+    local steps, live = {}, {}
+    for i, hub in ipairs(hubs) do live[i] = hub end
+    local target, kept = nextHub(db, live, prog, pos, opts.keep)
+    while target do
+      steps[#steps + 1] = performHub(state, prog, target)
+      pos = { target.mapID, target.x, target.y }
+      target = nextHub(db, live, prog, pos)
+    end
+    return steps, kept, start
+  end
+  local steps, kept, start = greedy()
+  if not steps then return {} end
+  -- the value check: the route again without the quests not worth their travel
+  local legFn = leg or Route.legs(db, EMPTY)
+  local dropped = lowValue(db, state, entries, strip(steps), start, legFn, opts.keep)
+  if dropped then
+    local saved = {}
+    for id in pairs(dropped) do saved[id], entries[id] = entries[id], nil end
+    local steps2, kept2, start2 = greedy()
+    -- taken only when the route without them pays more XP per second
+    if steps2 and rateOf(db, state, steps2, start2, legFn) > rateOf(db, state, steps, start, legFn) then
+      steps, kept, start = steps2, kept2, start2
+    else
+      for id, e in pairs(saved) do entries[id] = e end
+    end
   end
   -- A timed quest of the log goes first, after the kept step (Route.timed); the optimizer holds
   -- its block and orders the rest.
@@ -651,7 +897,7 @@ function Route.forZone(db, state, mapID, candidates, opts)
   -- quick quests after the timed blocks, on the greedy route and on the optimizer's (opts.post)
   local quickFrom = held + 1
   steps = Route.quick(db, steps, start, state, quickFrom)
-  if opts.improve == false then return steps end
+  if opts.improve == false then return strip(steps) end
   -- Dependency data the greedy used, so the improver's rule matches it, and each quest's
   -- turn-in XP, for the steps' xp after the improver regroups actions.
   local deps, xpOf = {}, {}
@@ -663,9 +909,10 @@ function Route.forZone(db, state, mapID, candidates, opts)
   -- away from the zone (no start: the legs there lead to the greedy's step 1, Core/Plan.lua); a
   -- timed quest's block stays where it is too (held)
   local improveOpts = { clock = opts.clock, deps = deps, xpOf = xpOf,
+    speed = travel and travel.speed, leg = leg,
     fixed = math.max((kept or not start) and 1 or 0, held),
-    post = function(result) return Route.quick(db, result, start, state, quickFrom) end }
+    post = function(result) return strip(Route.quick(db, result, start, state, quickFrom)) end }
   -- opts.sliced (in game): the greedy route now, and the job that optimizes it in slices
-  if opts.sliced then return steps, ns.RouteImprove.job(db, steps, start, improveOpts, true) end
+  if opts.sliced then return strip(steps), ns.RouteImprove.job(db, steps, start, improveOpts, true) end
   return (ns.RouteImprove.improve(db, steps, start, improveOpts))
 end

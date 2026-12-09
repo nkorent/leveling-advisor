@@ -316,6 +316,11 @@ local function forward(db)
   return f
 end
 
+-- The quests that list `id` as a prerequisite (the list is shared: not to be changed).
+function Unlock.followers(db, id)
+  return forward(db).followers[id] or NONE
+end
+
 -- Steps on the longest chain of followers after `id`, at most MAX_STEPS. A follower still
 -- being measured (a cycle) adds nothing. A value measured inside a cycle is cached like any
 -- other, so in a prerequisite cycle (rare in the data) the length can depend on which of its

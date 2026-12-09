@@ -58,6 +58,7 @@ local function decode(id, r)
     elite = hasFlag(flags, 1), classQuest = hasFlag(flags, 2),
     newInForever = hasFlag(flags, 4), unverified = hasFlag(flags, 8),
     repeatable = hasFlag(flags, 16), dungeonQuest = hasFlag(flags, 32),
+    escort = hasFlag(flags, 64), rareReward = hasFlag(flags, 128),
     groupSize = r[10], giver = decodePlace(r[11]), turnIn = decodePlace(r[12]),
     points = points, objectiveText = r[14], items = r[15], rewards = r[16],
     xp = r[17], xpSource = r[18],

@@ -68,6 +68,8 @@ Plan.route = route
 --   finishing    it keeps only the steps of the quests in the log (PlanRoute: finish)
 --   improving    its optimizer job is queued
 --   refs         WEAK table of the results it knows by identity: made, checked, legsFor
+--   hopFor       the step its in-zone flight was looked for (PlanLegs hop, 1.7.0): in the zone
+--                `legs` are then that flight's, nil for a walk
 --   legs, leg    the rides that lead to its zone from away (Journey.legs; {} for a walk, nil in the
 --   legFrom, legSpot, inTo, boarded, boardedAt   zone or without a way) and the one under way;
 --                where they were planned from, whether the player stands in the leg's zone, which leg
@@ -217,6 +219,8 @@ local function checkPlan(plan, last)
     -- in its zone, where the player walks never makes it again (1.0.0); a result here ends a run
     -- of results away
     plan.strikes = 0
+    -- a flight to the current step when that is faster (1.7.0: PlanLegs hop)
+    Legs.hop(plan, state, db, plan.steps[current])
     return
   end
   -- away from its zone, the route's plan while the guide does not run it (paused, behind a

@@ -63,7 +63,11 @@ describe("Quests the player cannot get", function()
 
     it("leaves out a follow-up that is one level too high ('soon')", function()
       local d = H.dbWith(ns, function(data) data.quests[4763][5] = 19 end) -- requiredLevel 19 at level 18
+      -- without the value check (1.7.0): 4762 alone is not worth its walk in this small route
+      local share = ns.Tuning.ROUTE_VALUE_MIN_SHARE
+      ns.Tuning.ROUTE_VALUE_MIN_SHARE = 0
       local steps = route(d, s)
+      ns.Tuning.ROUTE_VALUE_MIN_SHARE = share
       assert.is_not_nil(stepOf(steps, 4762, "pickup"))
       assert.is_nil(stepOf(steps, 4763, "pickup"))
     end)

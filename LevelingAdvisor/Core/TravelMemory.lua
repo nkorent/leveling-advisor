@@ -9,7 +9,9 @@ local _, ns = ...
 --   * The bind spot: the client gives only its name (GetBindLocation), so its position is the
 --     player's when HEARTHSTONE_BOUND fires (beside the innkeeper), or where the player lands
 --     after a Hearthstone or Astral Recall (LevelingAdvisorCharDB.bind = { name, mapID, x, y }).
---   * The run speed: the fastest readable one seen this session (mounted counts).
+--   * The run speed: the fastest readable one seen (mounted counts), kept for the character
+--     (LevelingAdvisorCharDB.speed, 1.7.0: after a /reload the routes are still timed at the
+--     mount's speed before the player mounts again).
 --   * The swim speed: the client's now (a swim speed buff ends), when readable.
 -- Every client API is optional, and a value the client keeps secret is never compared:
 -- without an answer flights() is empty, hearth() nil, speed() the walking speed and
@@ -24,6 +26,7 @@ local HEARTHSTONE_ITEM = 6948
 local BIND_SPELLS = { [8690] = true, [556] = true } -- the Hearthstone, Astral Recall
 local GCD_S = 1.5   -- a cooldown this short is the global cooldown, not the stone's
 local LANDING_S = 70 -- the landing after a bind spell comes within this many seconds
+local SAVED_SPEED_MAX = 14 -- yd/s: a 100 % mount (twice the run speed of 7)
 local NONE = {}      -- flights() without a known flight point: shared, read only
 
 local taxiOpen = false -- a flight master's map is open
@@ -239,15 +242,24 @@ end
 local function sampleSpeed()
   local _, run = call(GetUnitSpeed, "player")
   run = number(run)
-  if run and run > fastest then fastest = run end
+  if run and run > fastest then
+    fastest = run
+    local c = ns.chardb
+    -- saved up to the epic mount's speed: a short burst above it (a potion) is not the character's
+    local keep = math.min(run, SAVED_SPEED_MAX)
+    if type(c) == "table" and not (type(c.speed) == "number" and c.speed >= keep) then c.speed = keep end
+  end
 end
 
 -- Yards per second: the fastest readable run speed (GetUnitSpeed's second return, mounted
--- included) seen this session, never below Tuning.JOURNEY.WALK_YDS.
+-- included) seen this session or saved for the character, never below Tuning.JOURNEY.WALK_YDS.
 function TravelMemory.speed()
   sampleSpeed()
   local walk = ns.Tuning.JOURNEY.WALK_YDS
-  return fastest > walk and fastest or walk
+  local c = ns.chardb
+  local saved = type(c) == "table" and type(c.speed) == "number" and c.speed or 0
+  local best = fastest > saved and fastest or saved
+  return best > walk and best or walk
 end
 
 -- Yards per second in the water: GetUnitSpeed's fourth return when it is a readable speed,

@@ -58,6 +58,12 @@ function Advisor.compute(route)
   local state = ns.Adapter.snapshot(api, ns.db, ns.chardb, Advisor.db)
   local Plan = ns.Plan
   if type(state) == "table" and Plan then state.travelTo = Plan.travelTo(state) end
+  -- what the zone routes time their legs with (Route.legs, 1.7.0): the player's speed, mounted,
+  -- and the known flight points
+  local TM = ns.TravelMemory
+  if type(state) == "table" and TM then
+    state.travel = { speed = ns.Util.call(TM.speed), flights = ns.Util.call(TM.flights, Advisor.db) }
+  end
   local rec = ns.Engine.compute(Advisor.db, state)
   local t1 = now()
   Advisor.last = { state = state, rec = rec, ms = (t0 and t1) and (t1 - t0) or nil }

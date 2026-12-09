@@ -76,6 +76,10 @@ ns.Tuning = {
   -- the cost model tools/route-eval.lua replays. A re-plan's kept step 1 (the step the player is
   -- doing, 0.9.0 Task 2f) stays; without one step 1 is free too.
   ROUTE_ACTION_S = 30,
+  -- The route's value check (Route lowValue, 1.7.0): a quest the route would pick up is left out
+  -- when its XP per second of the travel and actions it adds is below this share of the whole
+  -- route's XP per second.
+  ROUTE_VALUE_MIN_SHARE = 0.5,
   -- The XP to go from a level to the next: XP_TO_LEVEL[L] takes level L to L + 1, and 60, one
   -- past the table, is the cap. The Classic (patch 1.x) 1-60 table, from warcraft.wiki.gg
   -- "Experience to level" (its Vanilla / Classic table), read 2026-11-30. WoW Forever's own table

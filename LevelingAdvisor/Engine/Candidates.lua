@@ -1,6 +1,7 @@
 local _, ns = ...
 
--- Builds the candidate quest list: every eligible or soon quest plus every
+-- Builds the candidate quest list: every eligible or soon quest that is not skipped
+-- (Candidates.skipped: repeatables, plain escorts) plus every
 -- logged quest the DB knows, except an ignored one (0.9.1: ignoring a quest of the log, as
 -- "Skip this step" does, takes its objectives and turn-in out of the route too; the Turn-in
 -- route reads the log itself and still hands it in). Entries: { quest, status, baseStatus,
@@ -77,6 +78,36 @@ function Candidates.recommendable(c)
   return false
 end
 
+-- An escort (the data's flag, pipeline/escorts.py) without a rare reward (an item of blue quality
+-- or better).
+local function plainEscort(q)
+  return q.escort and not q.rareReward
+end
+
+-- Whether quest q is never recommended (1.7.0, the owner: "to su repeatable questovi i ne treba ih
+-- raditi", "escort questovi se preskacu osim ako nemaju znacajnu nagradu"): not offered by the
+-- sections, the routes, Later or as a chain follow-up. One already in the log keeps its handling.
+--   * a repeatable quest without XP in the data (the owner, 2026-12-09: "repeatable quest could
+--     yield XP first time - so if 0xp then def skip"): one with XP is recommended like any quest;
+--   * an escort without a rare reward;
+--   * a quest that only leads to such escorts (Lost! to A Little Help From My Friends): it has
+--     nothing to do but find its turn-in NPC, and every quest that needs it is such an escort
+--     given by that NPC.
+function Candidates.skipped(db, q)
+  if (q.repeatable and (q.xp or 0) <= 0) or plainEscort(q) then return true end
+  local turnIn = q.turnIn
+  if not (turnIn and turnIn.id) or (q.points and q.points[1]) or (q.objectives and q.objectives[1]) then
+    return false
+  end
+  -- without Engine/Unlock.lua (an update and /reload only) no lead-in is known
+  local followers = ns.Unlock and ns.Unlock.followers and ns.Unlock.followers(db, q.id) or EMPTY
+  for _, id in ipairs(followers) do
+    local f = db:quest(id)
+    if not (f and plainEscort(f) and f.giver and f.giver.id == turnIn.id) then return false end
+  end
+  return followers[1] ~= nil
+end
+
 function Candidates.build(db, state)
   local out = {}
   local eliteOff = state.settings and state.settings.elite == false
@@ -92,7 +123,8 @@ function Candidates.build(db, state)
       local quest = db:quest(id)
       if not status then
         status = ns.Eligibility.check(db, quest, state)
-        if status and eliteOff and isGroupQuest(quest) and not quest.dungeonQuest then
+        if status and ((eliteOff and isGroupQuest(quest) and not quest.dungeonQuest)
+            or Candidates.skipped(db, quest)) then
           status = nil
         end
       end

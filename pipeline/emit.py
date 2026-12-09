@@ -37,7 +37,7 @@ XP_SOURCE = {**SOURCE, "questiedb": SOURCE["game"]}
 # Contract A field 9: bit per merged boolean flag. class_quest (bit 2) is already narrowed by the
 # merge to masks allowing 1 or 2 of the 9 classes; the class mask itself is emitted in full.
 FLAG_BITS = (("elite", 1), ("class_quest", 2), ("new_in_forever", 4), ("unverified", 8),
-             ("repeatable", 16), ("dungeon_quest", 32))
+             ("repeatable", 16), ("dungeon_quest", 32), ("escort", 64), ("rare_reward", 128))
 BLOCK_SIZE = 200   # records per function (well under LuaJIT's 65536 constants)
 
 _IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")

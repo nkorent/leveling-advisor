@@ -71,7 +71,7 @@ place ``kind`` "npc" | "object" | "item"; ``level_source`` "game" | "estimate" |
 ``xp_source`` "game" | "questiedb". The flag bits of Contract A field 9 are separate booleans
 (``elite``, ``class_quest`` (set only when the class mask allows 1 or 2 of the 9 classes; the mask
 itself is always kept, so eligibility still bars the other classes), ``new_in_forever``, ``unverified``, ``repeatable``,
-``dungeon_quest``). Extra fields: ``id``, ``changed_in_forever``, ``required_max_level``
+``dungeon_quest``, ``escort`` (pipeline/escorts.py), ``rare_reward`` (a reward item of RARE_QUALITY or better)). Extra fields: ``id``, ``changed_in_forever``, ``required_max_level``
 (Questie, for eligibility), ``recorded_xp`` (recorder), ``source_url`` and ``provenance``
 ({field: "outofgames" | "questie" | "questiedb" | "recorder" | "giver" | "tag"} for every
 filled field).
@@ -172,6 +172,7 @@ import math
 import re
 from collections import Counter, defaultdict
 
+from pipeline.escorts import ESCORT_IDS
 from pipeline.objectives import Names, build_objectives, norm_text, rows_from_ids
 from pipeline.outofgames import is_finish_any_label
 
@@ -204,6 +205,7 @@ SPAWN_MATCH_DISTANCE = 3.0     # map units: a QuestieDB spawn this close to an o
 TRUST_MIN_NPCS = 3             # comparable NPCs a uiMapID needs before it can be trusted
 TRUST_MIN_RATE = 0.8           # share of them that must match
 GIVER_SPREAD = 5.0             # map units: a candidate's trusted spawns must all lie this close to their mean
+RARE_QUALITY = 3               # item quality: rare (blue) or better is a "rare reward" (flag bit 128)
 XP_TOLERANCE = 0.05            # oog and QuestieDB XP at the same level agree within 5 %
 XP_MIN_AGREEMENT = 0.9         # below this agreement QuestieDB XP is not used
 
@@ -751,6 +753,9 @@ def _merge_one(qid: int, o: dict, z: dict | None, rec: dict | None,
         "new_in_forever": new,
         "unverified": new and rec is None,
         "repeatable": oog_repeatable or questie_repeatable,
+        "escort": qid in ESCORT_IDS,
+        "rare_reward": any((e.get("quality") or 0) >= RARE_QUALITY
+                           for key in ("choice", "fixed", "other") for e in rw.get(key) or []),
         "dungeon_quest": dungeon,
         "group_size": group_size,
         "giver": giver,

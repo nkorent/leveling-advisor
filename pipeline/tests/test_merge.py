@@ -632,6 +632,16 @@ def test_fixture_4763_merged_with_questie():
 
 # ---------------------------------------------------------------- flags (ruling)
 
+def test_escort_and_rare_reward_flags():
+    blue = {"choice": [{"item_id": 1, "count": 1, "quality": 2}], "rep": [], "other": [],
+            "fixed": [{"item_id": 2, "count": 1, "quality": 3}]}
+    green = {"choice": [{"item_id": 1, "count": 1, "quality": 2}], "fixed": [], "rep": [], "other": []}
+    quests, _ = run([oq(4491, rewards=green), oq(2, rewards=blue), oq(3)], [])
+    assert quests[4491]["escort"] is True and quests[2]["escort"] is False
+    assert quests[2]["rare_reward"] is True
+    assert quests[4491]["rare_reward"] is False and quests[3]["rare_reward"] is False
+
+
 def test_flags():
     oogs = [oq(1, elite=True), oq(2, tags=["Alliance", "Dungeon"]), oq(3, repeatable=True), oq(4),
             oq(5, requirements={"Class": "Mage"})]

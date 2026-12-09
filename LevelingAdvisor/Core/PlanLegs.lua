@@ -22,7 +22,7 @@ local function clock() return ns.Util.readableNumber(ns.Util.call(GetTime)) end
 -- without a way there. A planner that breaks is reported, and the plan has none.
 local function setLegs(plan, state, db, step)
   plan.legs, plan.leg, plan.legFrom, plan.inTo, plan.boarded = nil, 1, state.mapID, false, nil
-  plan.refs.legsFor = state
+  plan.refs.legsFor, plan.hopFor = state, nil
   if not step or state.mapID == plan.mapID then return end
   plan.legSpot = { mapID = state.mapID, x = state.x, y = state.y }
   local TM = ns.TravelMemory
@@ -30,6 +30,37 @@ local function setLegs(plan, state, db, step)
   local legs = ns.Util.safe(ns.Journey.legs, db, state, state, step, opts)
   if type(legs) ~= "table" then return end
   plan.legs, plan.inTo = legs, legs[1] ~= nil and legs[1].to == state.mapID
+end
+
+-- In the plan's zone (1.7.0, the owner: flying can beat walking through the whole zone): when the
+-- way from where the player stands to `step` (the plan's current step, once per step) is faster by
+-- flight (Journey.legs with the known flight points and the player's speed, no Hearthstone), its
+-- flights are the plan's legs, shown and followed as the legs from away are ("Go to the flight
+-- master in ..., fly to ..."); a way with any other ride, or on foot, gives none.
+local function hopLegs(plan, state, db, step)
+  if plan.hopFor ~= step then
+    plan.hopFor = step
+    plan.legs, plan.leg, plan.boarded = nil, 1, nil
+    local TM = ns.TravelMemory
+    local opts = type(TM) == "table" and ns.Util.call(TM.opts, db) or nil
+    if step and type(opts) == "table" and type(opts.flights) == "table" and opts.flights[2] then
+      opts.hearth = nil
+      local legs = ns.Util.safe(ns.Journey.legs, db, state, state, step, opts)
+      local flying = type(legs) == "table" and legs[1] ~= nil
+      for i = 1, flying and #legs or 0 do
+        if legs[i].kind ~= "flight" then flying = false end
+      end
+      if flying then
+        plan.legs, plan.legFrom, plan.inTo = legs, state.mapID, legs[1].to == state.mapID
+        plan.legSpot = { mapID = state.mapID, x = state.x, y = state.y }
+      end
+    end
+  end
+  if plan.legs then
+    Legs.follow(plan, state, db)
+    -- landed from the last one: the step is the target again
+    if not plan.legs[plan.leg] then plan.legs = nil end
+  end
 end
 
 -- The rides the player boards at their start (offPath: riding one is on the way). A
@@ -176,4 +207,4 @@ function Advisor.boarded(plan)
   return type(plan) == "table" and plan.legs ~= nil and plan.boarded ~= nil and plan.boarded == plan.leg
 end
 
-Legs.set, Legs.follow, Legs.offPath, Legs.resume = setLegs, followLegs, offPath, resumeLegs
+Legs.set, Legs.follow, Legs.offPath, Legs.resume, Legs.hop = setLegs, followLegs, offPath, resumeLegs, hopLegs

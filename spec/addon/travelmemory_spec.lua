@@ -517,6 +517,31 @@ describe("TravelMemory: the run speed", function()
   end)
 end)
 
+describe("TravelMemory: the run speed kept for the character (1.7.0)", function()
+  it("saves the fastest speed seen, up to the epic mount's, and reads it back after a reload", function()
+    local ns, c = setup({ run = 11.2 })
+    assert.equals(11.2, ns.TravelMemory.speed())
+    assert.equals(11.2, ns.chardb.speed)
+    c.run = 7
+    ns.TravelMemory.speed()
+    assert.equals(11.2, ns.chardb.speed)
+    -- a new session: nothing seen yet, the saved speed is the floor
+    local again = setup({ run = 7 })
+    again.chardb.speed = 11.2
+    assert.equals(11.2, again.TravelMemory.speed())
+    -- a burst above the epic mount's speed is not saved as it is
+    local fast = setup({ run = 20 })
+    assert.equals(20, fast.TravelMemory.speed())
+    assert.equals(14, fast.chardb.speed)
+  end)
+
+  it("ignores a saved value that is no number", function()
+    local ns = setup({ run = 0 })
+    ns.chardb.speed = "fast"
+    assert.equals(7, ns.TravelMemory.speed())
+  end)
+end)
+
 describe("TravelMemory: the swim speed", function()
   it("is GetUnitSpeed's fourth return when it is a readable speed, else nil", function()
     local ns, c, env = setup({ run = 14 })

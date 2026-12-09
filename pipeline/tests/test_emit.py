@@ -219,14 +219,16 @@ def test_field_26_nil_without_objectives(tmp_path):
 
 
 @pytest.mark.parametrize("flag, bit", [("elite", 1), ("class_quest", 2), ("new_in_forever", 4),
-                                       ("unverified", 8), ("repeatable", 16), ("dungeon_quest", 32)])
+                                       ("unverified", 8), ("repeatable", 16), ("dungeon_quest", 32),
+                                       ("escort", 64), ("rare_reward", 128)])
 def test_flags_bitfield_each_flag(tmp_path, flag, bit):
     assert emit_one(tmp_path, mq(**{flag: True}))[9] == bit
 
 
 def test_flags_bitfield_all_and_none(tmp_path):
-    flags = ("elite", "class_quest", "new_in_forever", "unverified", "repeatable", "dungeon_quest")
-    assert emit_one(tmp_path, mq(**{f: True for f in flags}))[9] == 63
+    flags = ("elite", "class_quest", "new_in_forever", "unverified", "repeatable", "dungeon_quest",
+             "escort", "rare_reward")
+    assert emit_one(tmp_path, mq(**{f: True for f in flags}))[9] == 255
     assert emit_one(tmp_path, mq())[9] == 0
 
 

@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.7.0 — 9 December 2026 · Release
+*Better routes: no pointless quests, items collected along the way, and legs timed with your mount and flight paths.*
+
+### New
+- **Repeatable quests without XP are never recommended.** Un'Goro's Crystal Restore, Crystal Force, Crystal Ward, Crystal Yield, Crystal Charge and Crystal Spire, Dadanga is Hungry! and the like are gone from the route, the lists and "Later". A repeatable quest that gives XP is still recommended.
+- **Escort quests are skipped.** A quest where you walk an NPC somewhere and keep it alive is no longer recommended, and neither is a quest that only sends you to that NPC ("Lost!" in Un'Goro). An escort with a rare (blue) or better reward would still be recommended; the game data has none right now.
+- **Items found all over a zone are collected along the way.** A quest like Crystals of Power no longer gets its own walk to one spot. The route picks it up before the tour of the zone and hands it in after it, and the quests it unlocks follow. The section's "All the time:" line names the items meanwhile, as before.
+- **Quests not worth their walk are left out.** When a quest adds much more travel than its XP is worth next to the rest of the route, the route leaves it out, for example Excelsior in Stranglethorn (handed in at Booty Bay, done in the far north). It stays in the zone's lists, and comes back into the route when what is left is no better.
+- **Legs are timed with your mount and your flight paths.** The route now orders its steps by time at your speed, mounted, and knows the flight points you know. Where "walk to the flight master, fly, walk on" beats walking across the zone (Grom'gol to Booty Bay, or out by Gadgetzan and back to Marshal's Refuge), the guide shows that leg as "Go to the flight master in A, fly to B", just as it does on the way to another zone.
+
+### Changed
+- Your fastest speed is remembered for the character, so after a /reload the routes are still timed at your mount's speed before you mount again.
+
+### Good to know
+- No restart is needed: a /reload is enough.
+- A quest you already have in your log is never dropped by these rules: its steps and its turn-in stay.
+- Flights are used only between flight points the addon has seen you know. Open a flight master's map once on each continent so it learns them.
+- The escort list is checked by hand, 60 quests. If the guide still offers an escort, or skips a quest that is none, tell us the quest's name.
+
+### Under the hood
+- The owner (9 December 2026): "un goro zona bas i nije dobro poslozena ruta", "crystal restore i crystal pylon ... su repeatable questovi", "escort questovi se preskacu osim ako nemaju znacajnu nagradu", "mount 60% or 100% vs walking to gadzetan and taking a flight path that should be accounted for"; and the same day: a repeatable "could yield XP first time - so if 0xp then def skip".
+- Data: quest flag bits 64 `escort` (`pipeline/escorts.py`, a hand-verified list: QuestieDB's flags also mark talks and discoveries) and 128 `rare_reward` (a reward item of quality 3 or better on outof.games).
+- `Candidates.skipped` (used by `Candidates.build` and the route's chain follow-ups); `Route` ride points for scattered objectives (`Along.wideIn`), the value check (`Tuning.ROUTE_VALUE_MIN_SHARE` 0.5, judged on the greedy route) and `Route.legs` (the improver's `opts.leg`); `PlanLegs` hop makes a flight inside the zone the plan's legs; `LevelingAdvisorCharDB.speed`.
+- Measured on the shipped data, straight-line yards: Un'Goro at 51 from Torwa 20,400 → 15,367 yd for the same 73,675 XP; Stranglethorn at 37 from Grom'gol 34,000 → 35,900 XP/h on foot and 47,100 XP/h with a 60 % mount and the two flight points.
+
 ## 1.6.3 — 9 December 2026 · Release
 *The item a quest needs you to use now sits beside its "Next:" card too.*
 
