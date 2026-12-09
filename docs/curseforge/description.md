@@ -65,6 +65,10 @@ The dungeon that fits your level, chosen by its level range and the dungeon ques
   - Two clear modes, the same in the book, the minimap button's menu and the section's menu: **"Turn in finished quests"** (the Turn-in route) and **"Resume leveling guide"** (stops a running route, turns the guide on if it is off, and resumes it if it is paused).
   - "Guide: On/Off" is on the book's heading line, and `/advisor guide` works too.
   - Every button, menu item and setting has a tooltip that says what it does.
+- **The Advisor Leveling Guide page.** "Leveling Guide" on the book's main page opens the guide's own page: its switch, your next step ("Now"), your class training and the zones ahead.
+  - **Trainer stops.** When new skills wait for you and a trainer of your class is on your way (in the city you stand in, or close by in any zone), the guide leads you to the trainer first, then goes on with your route. You can turn the stops off in the settings.
+  - **"Ahead"** lists the next five zones the guide expects to lead you through, each with the level you reach there. It is worked out from your character as it is now, never from a fixed path, so a dungeon run or a skipped quest changes nothing for the worse.
+- **Errands on your way.** Quests finished in one zone and handed in in another are part of the guide: a city, or a zone where you only hand quests in, becomes a stop "On your way — 3 quests to turn in or pick up" when the detour is worth it.
 - **The Leveling Advisor section.** A section next to the game's quest tracker, left of "All Objectives" with the top edges level, in the tracker's own look. It says what to do at your waypoint, with live counts: "Talk to …", "Turn in to …", "Kill Bloodtusk Raider 3/10", "Collect … — drops from …", "Look for Wanted Poster". Under the step it names the zone and, while the guide runs, the next steps (up to 10, set by "Steps shown", several actions at one place on one line).
   - Hover a line or the title to light it up, then click to open the world map at that place. A pulsing gold ring shows the spot and goes away when the map closes. An objective line opens its own place, and your waypoint stays as it is. A quest in your log opens in the Map & Quest Log too.
   - **The quest item buttons.** When your step's quest, or a quest in a "Next:" card, has an item to use, a button with that item sits left of the step or the card's number. Click it to use the item; it shows the item's count and cooldown, and it keeps working in combat.
@@ -132,7 +136,7 @@ Finished quests scattered all over the world? Press **"Turn in finished quests"*
 
 ## Settings
 
-Include elite and group quests · Steps shown (1 to 10) · Recommend dungeons · Map pins for all recommended quest givers · Minimap button · "Recommended — take it" at quest givers · The guide (per character) · The Leveling Advisor section · The compass · The way on the world map · The way on the minimap · The Shift+click marker icon · The local quest recorder · Map icon size · Text size · Window size.
+Include elite and group quests · Steps shown (1 to 10) · Recommend dungeons · Map pins for all recommended quest givers · Minimap button · "Recommended — take it" at quest givers · The guide (per character) · Trainer stops · The Leveling Advisor section · The compass · The way on the world map · The way on the minimap · The Shift+click marker icon · The local quest recorder · Map icon size · Text size · Window size.
 
 ---
 

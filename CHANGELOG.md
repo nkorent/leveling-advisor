@@ -1,5 +1,35 @@
 # Changelog
 
+## 1.8.0 — 9 December 2026 · Release
+*The Advisor Leveling Guide: trainer stops, the zones ahead, errands to cities, and half the memory.*
+
+### New
+- **The "Advisor Leveling Guide" page.** The main page has a new "Leveling Guide" button beside "Recommended Zones". Its page has the guide's switch, "Now" (your next step, with a button that shows it on the map), "Training" and "Ahead".
+- **Trainer stops.** When new skills wait for you and a trainer of your class is on your way, the waypoint and the section lead to the trainer first ("Visit your class trainer, ..."), and your route's own step is the first "Next:" card. "On your way" means: in the city you stand in, within 250 yards in any zone, or anywhere in your zone once 4 levels of skills wait. The stop goes when you open the trainer's window. A new checkbox in the settings turns it off.
+- **"Training" on the page** says since which level skills wait and names your nearest trainer, or says at which level the next skills come.
+- **"Ahead": the next five zones.** The page lists the zones the guide expects to lead you through next, each with the level you reach there, or how many quests you hand in or pick up in a city. It is worked out from your character as it is now, and made again as you play.
+- **Errands to cities and other zones.** A quest finished in one zone and handed in in another is now part of the guide. A city, or a zone where you only hand quests in, becomes a stop "On your way — 3 quests to turn in or pick up". It comes up when the detour is worth it, and the quests it unlocks count for it.
+
+### Changed
+- **The data takes about half the memory.** Before: quests and NPCs took 11.5 MB. Now: 5.5 MB. Each record is kept packed and unpacked when it is read.
+- **A quest counts where you do it next.** Before: a quest counted in its own zone, so a zone could rank first with nothing left to do there. Now: it counts in the zone of its next step: the turn-in, the quest giver or the next objective.
+- **Fewer changes of zone.** Before: the guide hopped to a zone for one to four steps and back. Now: a trip to another zone weighs four times as much against that zone's XP.
+- **Boats and zeppelins are priced from anywhere on the continent.** Before: a trip to another continent cost the same from every zone unless you stood where the ride leaves. Now: the walk to the ride counts.
+
+### Fixed
+- **A new human was sent to Stormwind first.** Before: at level 1, with one quest at hand, three delivery quests in Stormwind ranked above Elwynn Forest. Now: a city where quests are only picked up never comes before the zone you stand in while that has a quest.
+
+### Good to know
+- **Restart the game** after updating: this version adds new files, and a /reload is not enough.
+- The training levels are Classic's: every even level from 4. A character the addon sees for the first time counts as trained at its level, so the first stop comes at the next training level.
+- The guide never sends you to another zone only for training. The page names the nearest trainer instead.
+- "Ahead" counts as much XP from creatures as from quests, so its levels can differ from the zone cards, which count quests alone. It is an estimate.
+
+### Under the hood
+- The owner (9 December 2026): "dodamo jos jednu sekciju u nas guide a to je 'Advisor Leveling Guide' i kad ga ukljucis onda te on prakticki vodi korak po korak na autopilot", "treba uzet u obzir i training skillova i kad to pokupiti", and on fixed paths per race and class against the live guide: "moze zivi autopilot".
+- `tools/playthrough.lua` plays a character from level 1 to 60 on the shipped data. All 56 race and class pairs: 90.7 model hours with 1.7.0's rules, 77.4 with these (the model walks everywhere and takes no flight paths, so the hours compare rules and promise nothing). A fixed order of zones, tested on one character, lost 7 hours when the character leveled 20 % slower than the run it was recorded on, so the guide stays live.
+- New: `Engine/Training.lua`, `Engine/Forecast.lua`, `Core/Ahead.lua`, `UI/GuideView.lua`, `Data/Trainers.lua` (234 class trainers from QuestieDB, `python -m pipeline trainers`). `LevelingAdvisorCharDB.trained` is the level last trained at, written at TRAINER_SHOW. `Tuning.ZONE_TRAVEL_WEIGHT` 4, `TRAIN_NEAR_YARDS` 250, `TRAIN_OVERDUE_LEVELS` 4, `FORECAST_KILL_SHARE` 1.
+
 ## 1.7.0 — 9 December 2026 · Release
 *Better routes: no pointless quests, items collected along the way, and legs timed with your mount and flight paths.*
 

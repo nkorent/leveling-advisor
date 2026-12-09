@@ -304,7 +304,7 @@ describe("a tooltip on every button", function()
     local kinds = {}
     for w in pairs(checked) do kinds[w.kind] = (kinds[w.kind] or 0) + 1 end
     -- the buttons: the 8 marker icons and Show the tour (1.2.0)
-    assert.same({ CheckButton = 11, Button = 9, Slider = 5 }, kinds)
+    assert.same({ CheckButton = 12, Button = 9, Slider = 5 }, kinds)
     assert.is_truthy(control(checked, "Show the tour"))
     assert.same({}, env.errors)
   end)

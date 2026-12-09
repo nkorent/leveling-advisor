@@ -342,6 +342,15 @@ function Adapter.spot(api, questDB)
   return mapID, positionOn(api, mapID)
 end
 
+-- The level the character last trained at (LevelingAdvisorCharDB.trained, 1.8.0: Advisor.atTrainer
+-- writes it at a class trainer of theirs). A character seen for the first time counts as trained
+-- at their level: the guide never sends one to a trainer on a guess.
+local function trainedAt(chardb, level)
+  if type(chardb) ~= "table" then return nil end
+  if type(chardb.trained) ~= "number" and type(level) == "number" then chardb.trained = level end
+  return type(chardb.trained) == "number" and chardb.trained or nil
+end
+
 -- Returns a NEW PlayerState table on every call (Engine.route reuses
 -- candidates only for the same state table plus fingerprint). saved: the account's saved
 -- variables (LevelingAdvisorDB), chardb the character's; questDB (optional): the quest DB, for
@@ -355,6 +364,7 @@ function Adapter.snapshot(api, saved, chardb, questDB)
   local classFile, classID = api.class()
 
   local mapID, x, y = Adapter.spot(api, questDB)
+  local level = api.level()
 
   local completed = {}
   local list = api.completed()
@@ -367,7 +377,8 @@ function Adapter.snapshot(api, saved, chardb, questDB)
     raceMask = raceMaskOf(raceID),
     classMask = maskOf(classID),
     classFile = classFile,
-    level = api.level(),
+    level = level,
+    trained = trainedAt(chardb, level),
     xp = api.xp(),
     xpMax = api.xpMax(),
     mapID = mapID,

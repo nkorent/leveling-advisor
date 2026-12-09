@@ -72,6 +72,11 @@ Locale.ENGLISH_PLURALS = {
   ["Catch up — %d quests you skipped at your level"] = {
     one = "Catch up — %d quest you skipped at your level", other = "Catch up — %d quests you skipped at your level",
   },
+  ["On your way — %d quests to turn in or pick up"] = {
+    one = "On your way — %d quest to turn in or pick up", other = "On your way — %d quests to turn in or pick up",
+  },
+  ["hand in %d quests"] = { one = "hand in %d quest", other = "hand in %d quests" },
+  ["pick up %d quests"] = { one = "pick up %d quest", other = "pick up %d quests" },
   ["Done together with %d other quests there."] = {
     one = "Done together with %d other quest there.", other = "Done together with %d other quests there.",
   },

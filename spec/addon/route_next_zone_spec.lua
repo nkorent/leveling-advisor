@@ -32,6 +32,8 @@ describe("The route goes on past the zone (0.9.0 Task 3)", function()
   local function load(opts)
     opts = opts or {}
     opts.state = opts.state or ui.g18()
+    -- the fixture's zones are a few hundred XP apart: ranked with a trip at Travel's own cost
+    opts.tuning = opts.tuning or { ZONE_TRAVEL_WEIGHT = 1 }
     ns, env, fake = ui.load(opts)
     fake.flush()
     A, Guide = ns.Advisor, ns.UI.Guide

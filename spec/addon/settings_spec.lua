@@ -51,7 +51,7 @@ describe("Settings", function()
   it("returns defaults when unset", function()
     local ns = setup()
     for _, k in ipairs({ "elite", "dungeons", "pinsAll", "recorder", "minimap", "giverRibbon", "guide", "taskBox",
-        "compass", "wayMap", "wayMinimap" }) do
+        "compass", "wayMap", "wayMinimap", "trainerStops" }) do
       assert.is_true(ns.Settings.get(k))
     end
     assert.equal(7, ns.Settings.get("markerIcon"))
@@ -61,7 +61,7 @@ describe("Settings", function()
     assert.same({ elite = true, dungeons = true, pinsAll = true, recorder = true, minimap = true,
       giverRibbon = true, guide = true, markerIcon = 7, taskBox = true, sectionCollapsed = false,
       compass = true, pinScale = 1, fontScale = 1, windowScale = 1, compassScale = 1, sectionSteps = 5,
-      wayMap = true, wayMinimap = true }, ns.Settings.DEFAULTS)
+      wayMap = true, wayMinimap = true, trainerStops = true }, ns.Settings.DEFAULTS)
     assert.is_nil(ns.Settings.PER_CHARACTER.markerIcon) -- per account
     assert.is_nil(ns.Settings.PER_CHARACTER.taskBox)
     assert.is_nil(ns.Settings.PER_CHARACTER.sectionPos)
@@ -130,10 +130,10 @@ describe("Settings", function()
 
   it("aboutLine with and without data meta", function()
     local ns = setup()
-    assert.equals("Leveling Advisor 1.7.0 — GPL-3.0 — " .. SOURCES .. " Game data not built.",
+    assert.equals("Leveling Advisor 1.8.0 — GPL-3.0 — " .. SOURCES .. " Game data not built.",
       ns.Settings.aboutLine())
     ns.Data = { meta = { gameData = "1.60.1" } }
-    assert.equals("Leveling Advisor 1.7.0 — GPL-3.0 — " .. SOURCES .. " Game data 1.60.1.",
+    assert.equals("Leveling Advisor 1.8.0 — GPL-3.0 — " .. SOURCES .. " Game data 1.60.1.",
       ns.Settings.aboutLine())
   end)
 
@@ -157,13 +157,14 @@ describe("Settings", function()
       "Show minimap button",
       "Mark recommended quests at quest givers",
       "Guide: set a waypoint to the next step automatically",
+      "Guide: stop at your class trainer when new skills are due",
       "Show the Leveling Advisor section next to the quest tracker",
       "Show the compass",
       "Show the way on the world map",
       "Show the way on the minimap",
     }
 
-    it("uses Settings when present and builds eleven labelled checkboxes", function()
+    it("uses Settings when present and builds twelve labelled checkboxes", function()
       local registered = {}
       local cat = { GetID = function() return 42 end }
       local ns, _, _, created = setup({
@@ -178,7 +179,7 @@ describe("Settings", function()
       assert.equals(cat, registered.cat)
       assert.equals("Leveling Advisor", registered.name)
       local boxes = checkboxes(created)
-      assert.equals(11, #boxes)
+      assert.equals(12, #boxes)
       for i, b in ipairs(boxes) do assert.equals(LABELS[i], b.Text.text) end
       -- OnShow reflects settings
       registered.frame.scripts.OnShow(registered.frame)
@@ -257,7 +258,7 @@ describe("Settings", function()
         if f.name == "Leveling Advisor" then panels = panels + 1 end
       end
       assert.equals(1, panels)
-      assert.equals(11, #checkboxes(created))
+      assert.equals(12, #checkboxes(created))
     end)
 
     it("registers its panel once", function()
@@ -274,7 +275,7 @@ describe("Settings", function()
       ns.Settings.open()
       assert.equals(cat, ns.Settings.registerPanel())
       assert.equals(1, registered)
-      assert.equals(11, #checkboxes(created))
+      assert.equals(12, #checkboxes(created))
     end)
 
     it("falls back to the legacy opener", function()

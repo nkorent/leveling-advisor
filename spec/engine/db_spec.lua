@@ -91,30 +91,29 @@ describe("DB", function()
     collectgarbage(); collectgarbage()
     assert.equals(held, db:quest(965))
   end)
-  -- Memory: the engine decodes every quest on a compute, but only the candidates stay in use;
-  -- the rest is garbage, not a permanent copy of the data.
-  it("lets go of decoded quests nothing holds", function()
-    local probe = setmetatable({}, { __mode = "v" })
-    probe[1] = db:quest(965)
-    collectgarbage(); collectgarbage()
-    assert.is_nil(probe[1])
-    assert.equals(965, db:quest(965).id) -- decoded again on demand
+  -- Memory (1.7.1): the quests decoded stay (a compute does not unpack those in reach again), up
+  -- to a cap; then the cache starts again.
+  it("keeps the decoded quests, and starts again at the cap", function()
+    local d = ns.DB.new(H.data())
+    local q = d:quest(965)
+    assert.equals(q, d:quest(965))
+    assert.equals(1, d.cached)
+    d.cached = 1000 -- CACHE_MAX
+    local other = d:quest(4763)
+    assert.equals(1, d.cached)
+    assert.equals(other, d:quest(4763))
+    assert.are_not.equal(q, d:quest(965)) -- decoded again on demand
   end)
   it("reads a quest's level without decoding it", function()
-    assert.equals(18, db:questLevel(4763))
-    assert.is_nil(db:questLevel(123456))
-    local probe = setmetatable({}, { __mode = "v" })
-    probe[1] = db:quest(4763)
-    collectgarbage(); collectgarbage()
-    db:questLevel(4763)
-    assert.is_nil(probe[1]) -- nothing was cached by the read
+    local d = ns.DB.new(H.data())
+    assert.equals(18, d:questLevel(4763))
+    assert.is_nil(d:questLevel(123456))
+    assert.equals(0, d.cached) -- nothing was cached by the read
   end)
   -- Raw reads: a screen or an index over thousands of quests reads fields straight from the
   -- data, never decoding a quest it only filters.
   it("reads a quest's name, gate and prerequisites without decoding it", function()
-    local probe = setmetatable({}, { __mode = "v" })
-    probe[1] = db:quest(4763)
-    collectgarbage(); collectgarbage()
+    local db = ns.DB.new(H.data())
     assert.equals("The Blackwood Corrupted", db:questName(4763))
     local faction, raceMask, classMask, prereq = db:gate(4763)
     local q = H.data().quests[4763]
@@ -127,7 +126,42 @@ describe("DB", function()
     assert.is_nil(db:questName(123456))
     assert.is_nil(db:gate(123456))
     assert.is_nil(db:questPrereqs(123456))
-    assert.is_nil(probe[1]) -- nothing was cached by the reads
+    assert.equals(0, db.cached) -- nothing was cached by the reads
+  end)
+  -- 1.7.1: a quest shipped as its packed record (pipeline/emit.py pack_quest) reads as its record does
+  it("reads a packed quest: its head without unpacking, the quest on demand", function()
+    local data = H.data()
+    local rec = data.quests[4763]
+    data.quests[4763] = "18,1439,1,,,4762|;The Blackwood Corrupted\t1, nil, nil, 15, 18, 1, 1439, 0, nil, "
+      .. "{1, 3649, 1439, 37.0, 40.0}, {1, 3649, 1439, 37.0, 40.0}, {{1439, 50.5, 34.5}}, \"Do \\\"it\\\".\", nil, nil, "
+      .. "1350, 1, {all = {4762}}"
+    local d = ns.DB.new(data)
+    assert.equals(18, d:questLevel(4763))
+    assert.equals("The Blackwood Corrupted", d:questName(4763))
+    assert.same({ { 4762 } }, { d:questPrereqs(4763) })
+    assert.same({ 1, nil, nil, { all = { 4762 } } }, { d:gate(4763) })
+    assert.equals(0, d.cached)
+    local found = false
+    for _, id in ipairs(d:questsInZone(1439)) do found = found or id == 4763 end
+    assert.is_true(found)
+    local q = d:quest(4763)
+    assert.same({ "The Blackwood Corrupted", 18, 15, 1350, 'Do "it".' }, { q.name, q.level, q.requiredLevel, q.xp, q.objectiveText })
+    assert.same({ 4762 }, q.prereq.all)
+    assert.equals("The Blackwood Corrupted", d:record(4763)[1])
+    assert.is_table(rec)
+  end)
+  it("reads a class's trainers from their packed string (1.8.0)", function()
+    local data = H.data()
+    data.trainers = { format = 1, WARRIOR = "911\t1\t1429\t50.2\t42.3\tLlane Beshere\n3353\t2\t1454\t80\t32.5\tGrezz Ragefist" }
+    local d = ns.DB.new(data)
+    assert.same({
+      { id = 911, faction = 1, mapID = 1429, x = 50.2, y = 42.3, name = "Llane Beshere" },
+      { id = 3353, faction = 2, mapID = 1454, x = 80, y = 32.5, name = "Grezz Ragefist" },
+    }, d:trainers("WARRIOR"))
+    assert.same({}, d:trainers("MAGE"))
+    assert.same({}, d:trainers(nil))
+    data.trainers = nil
+    assert.same({}, ns.DB.new(data):trainers("WARRIOR"))
   end)
   it("reads a stub's prerequisites raw", function()
     local data = H.data()

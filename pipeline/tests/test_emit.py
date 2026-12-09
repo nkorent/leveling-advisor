@@ -8,7 +8,7 @@ from pathlib import Path
 import lupa.lua51 as lua51
 import pytest
 
-from pipeline.emit import (_place, encode_stub, HEADER, emit_dungeons, emit_meta, emit_npcs, emit_quests, emit_zones,
+from pipeline.emit import (UNPACK_LUA, _place, encode_stub, HEADER, emit_dungeons, emit_meta, emit_npcs, emit_quests, emit_zones,
                            encode_quest, lua_literal)
 from pipeline.merge import merge
 from pipeline.outofgames import parse_npc
@@ -29,6 +29,7 @@ def load_lua(*paths):
     ns = lua.table()
     for p in paths:
         run(Path(p).read_text(encoding="utf-8"), "@" + str(p), ns)
+    lua.eval(UNPACK_LUA)(ns.Data)      # packed quests (pack_quest) read as their records
     return ns
 
 
@@ -561,7 +562,7 @@ def test_forever_race_mask_is_an_exact_integer_literal(tmp_path):
     assert db.quest(db, 1).raceMask == mask
     script = tmp_path / "check.lua"
     script.write_text("local ns = {}\nassert(loadfile(arg[1]))('LevelingAdvisor', ns)\n"
-                      "local m = ns.Data.quests[1][3]\n"
+                      "local m = loadstring('return {0,' .. ns.Data.quests[1]:match('\\t(.*)$') .. '}')()[3]\n"
                       "assert(m == 2^32 + 8, 'exact')\n"
                       "assert(math.floor(m / 2^32) % 2 == 1 and math.floor(m / 8) % 2 == 1, 'bits')\n"
                       "assert(math.floor(m / 1) % 2 == 0, 'human bit clear')\n", encoding="utf-8")

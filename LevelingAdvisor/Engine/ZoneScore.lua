@@ -28,6 +28,66 @@ local function usableZone(z, factionID)
   return not ns.Eligibility.otherFaction(z.faction, factionID)
 end
 
+-- What the trip to `point` costs a zone's score: Travel's cost in XP, at Tuning.ZONE_TRAVEL_WEIGHT.
+local function tripCost(db, reach, state, point)
+  return ns.Travel.costTo(db, reach, state, point) * ns.Tuning.ZONE_TRAVEL_WEIGHT
+end
+
+-- A city the player can hand quests in at (1.8.0): their own faction's, or a neutral one.
+local function ownCity(z, factionID)
+  return z ~= nil and z.live and z.kind == "city" and not ns.Eligibility.otherFaction(z.faction, factionID)
+end
+
+-- Where a counted quest is done next (1.8.0): the point the zone route acts on it at (Route's
+-- entries): a finished quest's turn-in, a quest to take's giver, a quest in progress's first
+-- objective point not done yet. nil with no such point in a zone of the data: the quest counts in
+-- its own zone (data field 8).
+local function nextPoint(db, state, c)
+  local q = c.quest
+  local p
+  if c.status == "complete" then
+    p = q.turnIn or q.giver
+  elseif c.status == "eligible" then
+    p = q.giver
+  else
+    for _, point in ipairs(q.points or {}) do
+      local o = point.objective
+      if not ns.Eligibility.objectiveDone(state, q.id, type(o) == "table" and o.index or nil) then
+        p = point
+        break
+      end
+    end
+  end
+  if p and p.mapID and p.x and p.y and db:zone(p.mapID) then return p end
+  return nil
+end
+
+-- What handing in quest q unlocks (1.8.0): the XP of the quests that wait only for it and that the
+-- player would be recommended once it is done (level fit, not skipped), each at its fit's weight.
+-- One link of the chain: what those unlock in turn is not counted.
+local function unlocks(db, state, q)
+  local U = ns.Unlock
+  if not (U and U.followers) then return 0 end
+  local eliteOff = state.settings and state.settings.elite == false
+  local sum, after = 0, nil
+  for _, id in ipairs(U.followers(db, q.id)) do
+    local f = db:quest(id)
+    if f and not f.dungeonQuest and not (eliteOff and ns.Candidates.isGroupQuest(f))
+        and not ns.Candidates.skipped(db, f) and ns.Eligibility.check(db, f, state) == nil then
+      if not after then
+        after = {}
+        for k, v in pairs(state) do after[k] = v end
+        after.completed = setmetatable({ [q.id] = true }, { __index = state.completed or {} })
+      end
+      local fit = ns.Candidates.fitOf(f, state)
+      if ns.Eligibility.check(db, f, after) == "eligible" and ns.Candidates.fitsQuest(fit, f) then
+        sum = sum + (ns.XP.estimate(f, state.level, state.recordedXP) or 0) * (ns.Tuning.FIT_WEIGHT[fit] or 1)
+      end
+    end
+  end
+  return sum
+end
+
 -- The reason that names a link. The pipeline labels a walk link "walk <direction>" and
 -- a transport "<kind> to <zone name>"; those read as whole keys, the zone name in its
 -- slot. Any other label (curated text) is shown as it is.
@@ -74,8 +134,9 @@ end
 
 -- green: how many of the zone's counted quests are eligible green ones (not logged); total: all of them.
 -- Returns the reason and, for a transport to the zone, its kind (linkReason).
-local function reasonFor(db, state, zone, isHere, green, total)
+local function reasonFor(db, state, zone, isHere, green, total, errand)
   if isHere then return ns.L["You are here — finish before you leave"] end
+  if errand then return ns.Locale.plural(total, "On your way — %d quests to turn in or pick up") end
   if green * 2 > total then
     return ns.Locale.plural(green, "Catch up — %d quests you skipped at your level")
   end
@@ -100,19 +161,33 @@ function ZoneScore.rank(db, state, candidates, reach)
   local factionID = ns.Eligibility.FACTION_ID[state.faction]
   reach = reach or ns.Travel.fromPlayer(db, state)
 
-  -- group counted candidates by zone (the candidates are in ascending quest ID order); the
-  -- lowest level a later quest of the player's zone turns yellow at, within MORE_AT_LEVELS
-  local byZone, zoneOrder = {}, {}
+  -- group counted candidates by the zone they are done in next (nextPoint; the candidates are in
+  -- ascending quest ID order): a leveling zone, or a city of the player's (an errand, below). The lowest level a later quest of the player's zone turns yellow at,
+  -- within MORE_AT_LEVELS
+  local byZone, zoneOrder, at, turnins = {}, {}, {}, {}
   local moreAt, moreMax = nil, state.level and state.level + T.MORE_AT_LEVELS
   for _, c in ipairs(candidates) do
-    local m = c.quest.zone
-    if countable(c) and m and usableZone(db:zone(m), factionID) then
-      if not byZone[m] then byZone[m] = {}; zoneOrder[#zoneOrder + 1] = m end
-      local list = byZone[m]
-      list[#list + 1] = c
-    elseif c.status == "later" and m == state.mapID and moreMax and not c.quest.dungeonQuest then
-      local at = ns.Difficulty.goodAt(c.quest)
-      if at > state.level and at <= moreMax and (moreAt == nil or at < moreAt) then moreAt = at end
+    local own = c.quest.zone
+    if countable(c) then
+      local p = nextPoint(db, state, c)
+      local m = p and p.mapID or own
+      local z = m and db:zone(m)
+      if not usableZone(z, factionID) and not (p and ownCity(z, factionID)) then
+        -- no place the route goes to: it counts in its own zone, as before 1.8.0
+        m, p = own, nil
+        z = m and db:zone(m)
+        if not usableZone(z, factionID) then m = nil end
+      end
+      if m then
+        if not byZone[m] then byZone[m] = {}; zoneOrder[#zoneOrder + 1] = m end
+        local list = byZone[m]
+        list[#list + 1] = c
+        if p and (at[m] == nil or (c.status == "complete" and not turnins[m])) then at[m] = p end
+        turnins[m] = turnins[m] or c.status == "complete" or nil
+      end
+    elseif c.status == "later" and own == state.mapID and moreMax and not c.quest.dungeonQuest then
+      local level = ns.Difficulty.goodAt(c.quest)
+      if level > state.level and level <= moreMax and (moreAt == nil or level < moreAt) then moreAt = level end
     end
   end
 
@@ -129,8 +204,28 @@ function ZoneScore.rank(db, state, candidates, reach)
   local travelling = pin ~= nil and pin == state.travelTo and pin ~= state.mapID
   -- the expiring value weighs only on a choice made now: not while a zone is pinned
   local urgency = pin and 0 or T.ZONE_GREEN_URGENCY
-  local zones = {}
+  -- Errands (1.8.0, the owner: a quest taken in one zone and handed in in another belongs in the
+  -- guide where it fits, "sa nekim errand runom ili usput"): a trip to hand quests in and take
+  -- the ones waiting there. A city of the player's is one (finished quests handed in there, quests
+  -- it gives), and so is a zone that counts only finished quests. Its cost is the detour it makes
+  -- on the way to the zone the route would go on in (`onward`: the best other zone that is not the
+  -- player's), and its value also counts what the turn-ins unlock. One that pays for its detour
+  -- goes before the zones the route goes on in; the others wait at their score (more quests for
+  -- the same place, or a route that passes nearer, make them pay).
+  local errand = {}
   for _, mapID in ipairs(zoneOrder) do
+    local only = true
+    if db:zone(mapID).kind == nil then
+      for _, c in ipairs(byZone[mapID]) do
+        if c.status ~= "complete" then only = false; break end
+      end
+    end
+    errand[mapID] = only and mapID ~= pin and mapID ~= state.mapID and at[mapID] or nil
+  end
+  local zones, onward = {}, nil
+  for pass = 1, 2 do -- the zones to go on in first: the errands are priced against the best of them
+  for _, mapID in ipairs(zoneOrder) do
+    if (errand[mapID] ~= nil) == (pass == 2) then
     local list = byZone[mapID]
     local points = {}
     for i, c in ipairs(list) do
@@ -161,26 +256,63 @@ function ZoneScore.rank(db, state, candidates, reach)
 
     score = score + urgency * expiring
     local isHere = (mapID == state.mapID)
-    if not isHere then
-      score = score - ns.Travel.costTo(db, reach, state, { mapID, 50, 50 })
+    local stop = errand[mapID]
+    if stop then
+      for _, c in ipairs(list) do
+        if c.status == "complete" then score = score + unlocks(db, state, c.quest) end
+      end
+      local there = tripCost(db, reach, state, stop)
+      if onward then
+        local to = { onward.mapID, 50, 50 }
+        local from = { faction = state.faction, mapID = stop.mapID, x = stop.x, y = stop.y }
+        local back = tripCost(db, ns.Travel.fromPlayer(db, from), from, to)
+        there = math.max(0, there + back - tripCost(db, reach, state, to))
+      end
+      score = score - there
+    elseif not isHere then
+      score = score - tripCost(db, reach, state, { mapID, 50, 50 })
     end
     local z = db:zone(mapID)
-    local reason, via = reasonFor(db, state, mapID, isHere and not travelling, green, #list)
-    zones[#zones + 1] = {
+    local reason, via = reasonFor(db, state, mapID, isHere and not travelling, green, #list, stop ~= nil)
+    local zone = {
       mapID = mapID, name = z.name, minLevel = z.minLevel, maxLevel = z.maxLevel,
       questCount = #list, xp = xp, chains = chains, isHere = isHere, score = score, expiring = expiring,
-      reason = reason, reasonVia = via,
+      reason = reason, reasonVia = via, errand = stop ~= nil or nil,
+      turnins = stop ~= nil and turnins[mapID] or nil,
     }
+    zones[#zones + 1] = zone
+    if not stop and not isHere and (onward == nil or score > onward.score) then onward = zone end
+    end
+  end
   end
 
   -- the pinned zone comes first: the player's only with enough quests that fit their level
+  -- then the errands with a quest to hand in that pay for their detour, the best first; any other
+  -- errand (one that does not pay, a city with only quests to take) ranks by its score with the rest
   local function pinned(z) return z.mapID == pin end
+  local function pays(z) return z.turnins ~= nil and z.score > 0 end
+  for i = #zones, 1, -1 do -- a city with only quests to take that is not worth its trip is no zone
+    local z = zones[i]
+    if z.errand and not z.turnins and z.score <= 0 then table.remove(zones, i) end
+  end
   table.sort(zones, function(a, b)
     local pa, pb = pinned(a), pinned(b)
+    if pa ~= pb then return pa end
+    pa, pb = pays(a), pays(b)
     if pa ~= pb then return pa end
     if a.score ~= b.score then return a.score > b.score end
     return a.mapID < b.mapID
   end)
+  -- a city with only quests to take never comes before the player's own zone while that has a quest
+  -- (a new character with one quest at hand is not sent off to the city for its deliveries)
+  for i, z in ipairs(zones) do
+    if z.errand and not z.turnins then
+      for j = i + 1, #zones do
+        if zones[j].isHere then table.insert(zones, i, table.remove(zones, j)); break end
+      end
+      break
+    end
+  end
   for i = #zones, T.MAX_ZONES + 1, -1 do zones[i] = nil end
   return zones, yours
 end

@@ -37,6 +37,8 @@ local _, ns = ...; ns.UI = ns.UI or {}; ns.UI.Guide = ns.UI.Guide or {}
 --   * While a Turn-in journey runs (UI/Journey.lua) its current step is the target instead of
 --     the route's, and the route's progress asks wait (the journey moves the waypoint itself);
 --     when it stops, a progress ask brings the plan's current step back.
+--   * A trainer stop (1.8.0) goes before the route's step while class training is due and a
+--     trainer is on the way (trainTarget).
 --   * The two modes (0.8.0): "Turn in finished quests" starts a Turn-in journey (paused while
 --     one runs, the entry is "Continue turn-in route": Guide.continue, the journey kept; greyed
 --     out when there is nothing to turn in, 0.8.1); "Resume leveling guide"
@@ -237,10 +239,35 @@ local function routeTarget()
     questID = questID, kind = kind, objectiveIndex = index, label = label or step.title, actions = open }
 end
 
--- A running Turn-in journey's step goes first.
+-- The trainer stop (1.8.0, the owner 2026-12-09: "treba uzet u obzir i training skillova i kad to
+-- pokupiti"): while class training is due and a trainer of the character's is on the way
+-- (Engine/Training.lua's rule, on the last result's state), that trainer goes before the route's
+-- step. A ride-shaped target (kind "travel", travel.kind "train": the task box's "Visit your class
+-- trainer"), gone once they stand at the trainer's window (Advisor.atTrainer) or walk on out of
+-- reach. Off with the setting "trainerStops".
+local function trainTarget()
+  local A, Training = ns.Advisor, ns.Training
+  local last = A and A.last
+  if not (last and A.db and type(Training) == "table") or ns.Settings.get("trainerStops") == false then return nil end
+  local t = Training.stop(A.db, last.state)
+  if not t then return nil end
+  local travel = { kind = "train", to = t.mapID, label = ns.Util.name("npc", t.id, t.name) }
+  local m = ns.UI.TaskBox.model({ travel = travel }, A.db, nil, nil, ns.Util.name)
+  return { mapID = t.mapID, x = t.x, y = t.y, kind = "travel", travel = travel,
+    label = type(m) == "table" and (m.words or m.title) or travel.label }
+end
+
+-- A running Turn-in journey's step goes first, then a trainer stop.
 local function findTarget()
   if journeying() then return ns.UI.Journey.target() end
-  return routeTarget()
+  return trainTarget() or routeTarget()
+end
+
+-- Whether the guide's target is a trainer stop: the route's own current step then comes after it
+-- (the section's "Next:" starts with it).
+function Guide.trainStop()
+  if journeying() then return false end
+  return ns.Util.safe(trainTarget) ~= nil
 end
 
 -- The next step of the route: { mapID, x, y, questID, kind, objectiveIndex, label, actions }

@@ -185,11 +185,11 @@ local function indexOf(a)
 end
 TaskBox.actionIndex = indexOf
 
--- A Turn-in journey's ride: the name of where it leads. A flight's end point and the
--- Hearthstone's bind are the client's own names (the label); otherwise the zone `to`'s name
+-- A Turn-in journey's ride: the name of where it leads. A flight's end point, the Hearthstone's
+-- bind and a trainer stop's trainer (1.8.0) are the client's own names (the label); otherwise the zone `to`'s name
 -- through the resolver, else the label, else its map ID.
 local function travelName(t, db, names)
-  if t.kind == "flight" or t.kind == "hearth" then
+  if t.kind == "flight" or t.kind == "hearth" or t.kind == "train" then
     local own = nonEmpty(t.label)
     if own then return own end
   end
@@ -214,6 +214,11 @@ local function travelModel(t, db, names)
     return { title = Locale.format("Go to the flight master in %s", t.departure),
       lines = { { text = Locale.format("Fly to %s", name), done = false } },
       words = Locale.format("Go to the flight master in %s, fly to %s", firstPart(t.departure), firstPart(name)) }
+  elseif k == "train" then
+    -- the guide's trainer stop (1.8.0, UI/Guide.lua): no ride, the class trainer on the way
+    return { title = Locale.format("Visit your class trainer, %s", name),
+      lines = { { text = L["Learn your new skills"], done = false } },
+      words = Locale.format("Learn your new skills from %s", name) }
   elseif k == "boat" then
     title = Locale.format("Take the boat to %s", name)
   elseif k == "zeppelin" then

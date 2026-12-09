@@ -743,13 +743,16 @@ local function guideNext()
   local last = A.last
   local plan = last and type(A.routePlan) == "function" and A.routePlan()
   if not plan then return nil end
+  -- a trainer stop (1.8.0) is the guide's target: the route's own current leg and step come next
+  local train = type(G.trainStop) == "function" and G.trainStop() == true
   if readFor.last ~= last or readFor.plan ~= plan or readFor.steps ~= plan.steps or readFor.leg ~= plan.leg
-      or readFor.names ~= namesSeen then
-    readFor.last, readFor.plan, readFor.steps, readFor.leg, readFor.names = last, plan, plan.steps, plan.leg,
-      namesSeen
+      or readFor.names ~= namesSeen or readFor.train ~= train then
+    readFor.last, readFor.plan, readFor.steps, readFor.leg, readFor.names, readFor.train = last, plan, plan.steps,
+      plan.leg, namesSeen, train
     local route = Model.yourRoute(plan, last.state, A.db, NEXT_MAX + 1) -- the target and NEXT_MAX after it
     local steps = route and route.steps or EMPTY
-    local leg, step = 2, A.leg(plan) and 1 or 2 -- the next leg left and "Your route" step to show
+    -- the next leg left and "Your route" step to show
+    local leg, step = train and 1 or 2, (train or A.leg(plan)) and 1 or 2
     -- 1.5.0 (the owner: "Next" should be clearer, a rough overview of the quests): one card per
     -- step, numbered from the current step (1): its place, then each quest in gold with what to do
     -- there, the item's icon and the count (stepCard)

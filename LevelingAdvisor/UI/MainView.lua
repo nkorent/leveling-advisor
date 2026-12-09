@@ -374,6 +374,16 @@ local function build(leftParent, rightParent)
 
   view.zonesHeading = Style.heading(left, L["Recommended Zones"])
   view.zonesHeading:SetPoint("TOPLEFT", left, "TOPLEFT", 0, -46)
+  -- the Leveling Guide page (1.8.0, UI/GuideView.lua): at the heading's right end
+  if UI.GuideView then
+    view.guidePage = Style.button(left, L["Leveling Guide"], 130)
+    view.guidePage:SetPoint("BOTTOMRIGHT", view.zonesHeading.rule, "TOPRIGHT", 0, 2)
+    view.guidePage:SetScript("OnClick", UI.GuideView.open)
+    Style.tooltip(view.guidePage, L["Advisor Leveling Guide"],
+      L["Opens the guide's page: your next step, your class training and the zones ahead."])
+    view.zonesHeading:SetWidth(W - 138)
+    view.zonesHeading:SetWordWrap(false)
+  end
   view.cards = {}
   for i = 1, ZONE_CARDS do
     local c = MainView.card(left, "zone")

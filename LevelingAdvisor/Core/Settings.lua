@@ -13,13 +13,14 @@ local PANEL_NAME = "Leveling Advisor"
 -- compass: the on-screen compass to the guide's waypoint (UI/Compass.lua); its dragged spot is
 -- compassPos (default nil). wayMap, wayMinimap: the way to the guide's waypoint on the world map
 -- and on the minimap (0.10.0; Core/Way.lua looks for it while either is on).
+-- trainerStops: the guide's stop at the class trainer when new skills are due (1.8.0, UI/Guide.lua).
 -- pinScale, fontScale, windowScale, compassScale: the map icon, text, window and compass sizes
 -- (Settings_.RANGES). sectionSteps: how many next steps the section shows (0.9.0); it changes no
 -- route, so it is not an engine setting.
 Settings_.DEFAULTS = { elite = true, dungeons = true, pinsAll = true, recorder = true, minimap = true,
   giverRibbon = true, guide = true, markerIcon = 7, taskBox = true, sectionCollapsed = false,
   compass = true, pinScale = 1, fontScale = 1, windowScale = 1,
-  compassScale = 1, sectionSteps = 5, wayMap = true, wayMinimap = true }
+  compassScale = 1, sectionSteps = 5, wayMap = true, wayMinimap = true, trainerStops = true }
 
 -- The sizes, each a factor of the normal size: the world map's pins (UI/MapPins.lua), the
 -- addon's text (UI/Style.lua font objects), the book window (UI/Window.lua) and the compass
@@ -47,6 +48,7 @@ local TIPS = {
   minimap = L["Shows the Leveling Advisor button on the minimap."],
   giverRibbon = L["When checked, a quest giver's window says when the advisor recommends the quest."],
   guide = L["When checked, the waypoint moves to your next step on its own."],
+  trainerStops = L["When checked, the guide leads you to your class trainer first when new skills are due and one is on your way."],
   taskBox = L["Shows what to do at the waypoint next to the quest tracker."],
   compass = L["Shows an arrow at the top of the screen that points to your waypoint."],
   wayMap = L["When checked, the world map shows gold dots along the walking way to your waypoint: along roads, round cliffs and water. Where the addon does not know the ground, it shows none."],
@@ -78,6 +80,7 @@ local OPTIONS = {
   { key = "minimap", label = L["Show minimap button"] },
   { key = "giverRibbon", label = L["Mark recommended quests at quest givers"] },
   { key = "guide", label = L["Guide: set a waypoint to the next step automatically"] },
+  { key = "trainerStops", label = L["Guide: stop at your class trainer when new skills are due"] },
   { key = "taskBox", label = L["Show the Leveling Advisor section next to the quest tracker"] },
   { key = "compass", label = L["Show the compass"] },
   { key = "wayMap", label = L["Show the way on the world map"] },

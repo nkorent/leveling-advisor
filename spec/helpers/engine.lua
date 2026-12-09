@@ -26,7 +26,7 @@ local FILES = {
   "Engine/Travel.lua", "Engine/Passes.lua", "Engine/Journey.lua", "Engine/JourneyOrder.lua", "Engine/Candidates.lua",
   "Engine/ZoneScore.lua", "Engine/Sections.lua", "Engine/Dungeons.lua", "Engine/Route.lua",
   "Engine/RouteImprove.lua", "Engine/WalkGraph.lua", "Engine/WalkRoute.lua", "Engine/Estimate.lua",
-  "Engine/Along.lua", "Engine/Engine.lua",
+  "Engine/Along.lua", "Engine/Training.lua", "Engine/Engine.lua", "Engine/Forecast.lua",
 }
 
 local function exists(path)
@@ -38,7 +38,7 @@ end
 local M = {}
 
 M.exists = exists
-M.DATA_FILES = { "Meta", "Zones", "NPCs", "Dungeons", "Quests", "Spawns" }
+M.DATA_FILES = { "Meta", "Zones", "NPCs", "Dungeons", "Quests", "Spawns", "Trainers" }
 
 -- The seconds to play steps from start (nil: from the first step) in the route cost model
 -- (RouteImprove.legSeconds and actionSeconds): what the specs compare routes by.

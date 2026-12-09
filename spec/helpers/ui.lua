@@ -1679,6 +1679,8 @@ function ui.load(opts)
     chunk("LevelingAdvisor", ns)
   end
   if opts.patch then opts.patch(ns.Data) end
+  -- opts.tuning: Tuning values for this load ({ KEY = value })
+  for k, v in pairs(opts.tuning or {}) do ns.Tuning[k] = v end
 
   ns.Events.dispatch("ADDON_LOADED", "LevelingAdvisor")
   ns.Events.dispatch("PLAYER_LOGIN")

@@ -59,7 +59,8 @@ local H = require("spec.helpers.engine")
         same = same + 1
       end
     end
-    assert.is_true(same >= 240, same .. " the same")
+    -- (the cases start in each character's top zone: 211 of them since 1.8.0's zone ranking)
+    assert.is_true(same >= 200, same .. " the same")
   end)
 
   it("sliced (a slice of 500 moves) gives the unsliced plan, for the exact order and for the search", function()

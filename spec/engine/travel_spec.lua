@@ -48,9 +48,23 @@ describe("Travel", function()
     local d2 = ns.DB.new((function()
       local data = H.data()
       data.zones[1440].links = { { to = 1411, kind = "walk", x = 90, y = 50, label = "walk east" } }
+      data.zones[1439].links = {} -- nor Darkshore's boat, which Durotar could walk to (1.8.0)
       return data
     end)())
     assert.equals(4000, Travel.costTo(d2, Travel.fromPlayer(d2, H20), H20, { 1432, 50, 50 }))
+  end)
+
+  -- 1.8.0: the data's links are rides, and a ride that leaves from another zone of the continent is
+  -- walked to (before, Loch Modan cost Durotar the flat 4000)
+  it("walks to a ride that leaves from another zone of the continent", function()
+    local d2 = H.dbWith(ns, function(data)
+      data.zones[1440].links = { { to = 1411, kind = "walk", x = 90, y = 50, label = "walk east" } }
+    end)
+    local r = Travel.fromPlayer(d2, H20)
+    local boat = ns.Geo.distance(d2, { H20.mapID, H20.x, H20.y }, { 1439, d2:zone(1439).links[2].x, d2:zone(1439).links[2].y })
+    assert.equals("boat", d2:zone(1439).links[2].kind)
+    assert.is_true(r[1432].xp <= boat * 0.2 + 500 + 0.1) -- the straight walk to the boat, or a cheaper way to it
+    assert.is_true(Travel.costTo(d2, r, H20, { 1432, 50, 50 }) < 4000)
   end)
 
   it("returns an empty reach when the player's map is unknown", function()
@@ -63,12 +77,13 @@ describe("Travel", function()
 
   it("falls back to the straight line on the same continent when no path leads there", function()
     -- with the Ashenvale-Darkshore border cut, Durotar cannot reach Darkshore but both are on Kalimdor:
-    -- 9882.1 yd * 0.2 XP per yard
+    -- at most 9882.1 yd * 0.2 XP per yard (1.8.0: or less, walking on from where a link lands)
     local d2 = H.dbWith(ns, function(data)
       data.zones[1440].links = { { to = 1411, kind = "walk", x = 90, y = 50, label = "walk east" } }
     end)
     local r = Travel.fromPlayer(d2, H20)
-    assert.near(1976.4, Travel.costTo(d2, r, H20, { 1439, 50, 50 }), 0.1)
+    local cost = Travel.costTo(d2, r, H20, { 1439, 50, 50 })
+    assert.is_true(cost > 0 and cost <= 1976.5)
   end)
 
   it("keeps the cheaper of two routes to a zone", function()

@@ -125,7 +125,8 @@ FIELDS = {
               "nextQuestInChain",
               # the reward factions (merge.faction_ids: Contract A field 16), never gating
               "reputationReward"),
-    "Npc": ("name", "minLevel", "maxLevel", "rank", "spawns", "zoneID", "friendlyToFaction"),
+    "Npc": ("name", "minLevel", "maxLevel", "rank", "spawns", "zoneID", "friendlyToFaction",
+            "subName"),                                 # the title: a class trainer (pipeline/trainers.py)
     "Object": ("name", "spawns"),
     "Item": ("name", "npcDrops", "objectDrops"),     # an item objective's name and sources
 }
@@ -150,7 +151,8 @@ class QuestieDBData:
     plus "new_in_forever": created by a Forever layer (generated, traces, authored), not Era data,
     and "faction_fixes": None, or {"Alliance": {field: value}, "Horde": {field: value}} for the
     gating fields whose Dynamic Corrections differ by faction (output field names).
-    npcs: {id: {"name", "friendly": "A" | "H" | "AH" | None, "level": minLevel, "faction_known",
+    npcs: {id: {"name", "sub_name" (the NPC's title, e.g. "Warrior Trainer", or None),
+    "friendly": "A" | "H" | "AH" | None, "level": minLevel, "faction_known",
     "max_level": maxLevel, "rank": 0 normal | 1 elite | 2 rare elite | 3 boss | 4 rare, "areas"}};
     friendly None is "hostile to both" when faction_known (Era data, or a layer set it) and
     "unknown" otherwise (an NPC a Forever layer created without friendlyToFaction). areas: {QuestieDB
@@ -841,6 +843,7 @@ class _Loader:
                       "faction_known": nid in self.faction_stated,
                       "max_level": _int_or_none(e.get("maxLevel")),
                       "rank": _int_or_none(e.get("rank")),
+                      "sub_name": e.get("subName") if isinstance(e.get("subName"), str) else None,
                       "areas": _npc_areas(e)}
                 for nid, e in sorted(self.ents["Npc"].items())}
         objects = {oid: {"name": e.get("name") if isinstance(e.get("name"), str) else None}

@@ -115,7 +115,7 @@ end
     local quests, withObjectives, points, indexed, counts = 0, 0, 0, 0, 0
     for _, id in ipairs(db:questIDs()) do
       local q = db:quest(id)
-      local r = ns.Data.quests[id]
+      local r = db:record(id)
       quests = quests + 1
       if #q.objectives > 0 then withObjectives = withObjectives + 1 end
       for i, p in ipairs(q.points) do

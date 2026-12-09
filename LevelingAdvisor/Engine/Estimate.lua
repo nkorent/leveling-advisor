@@ -71,11 +71,14 @@ end
 -- (the trip to the zone, added to the time). The first leg counts only from a player standing on
 -- the first step's map; any other way there is startSeconds. A turn-in pays XP.estimate at the
 -- level reached by then, so a level-up lowers what the grey quests after it pay.
+-- opts.killShare (the forecast's): each quest XP point brings that many more from the creatures on
+-- the way.
 function Estimate.replay(db, state, actions, opts)
   opts = opts or {}
   local RI, need = ns.RouteImprove, ns.Tuning.XP_TO_LEVEL
   local cap = #need + 1
   local per = RI.actionSeconds(opts)
+  local kill = 1 + (opts.killShare or 0)
   local seconds, xp = opts.startSeconds or 0, 0
   local level, into = state.level, state.xp or 0
   local size = state.xpMax or need[level]
@@ -88,7 +91,7 @@ function Estimate.replay(db, state, actions, opts)
       local id = a[1] or a.questID
       local q = (a[2] or a.kind) == "turnin" and level < cap and db:quest(id) or nil
       if q then
-        local gain = ns.XP.estimate(q, level, state.recordedXP) or 0
+        local gain = (ns.XP.estimate(q, level, state.recordedXP) or 0) * kill
         xp, into = xp + gain, into + gain
         while level < cap and size and into >= size do
           into = into - size

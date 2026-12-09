@@ -49,7 +49,7 @@ describe("TOC", function()
       local n = f:match("^Core\\(.+)%.lua$")
       if n and n ~= "DB" then got[#got + 1] = n end
     end
-    assert.same({ "Locale", "Util", "Init", "Settings", "Adapter", "TravelMemory", "Recorder", "Scheduler", "Export", "Advisor", "PlanRules", "PlanLegs", "Plan", "PlanRoute", "Slash", "Way", "JourneyWalks" }, got)
+    assert.same({ "Locale", "Util", "Init", "Settings", "Adapter", "TravelMemory", "Recorder", "Scheduler", "Export", "Advisor", "Ahead", "PlanRules", "PlanLegs", "Plan", "PlanRoute", "Slash", "Way", "JourneyWalks" }, got)
   end)
 
   it("files exist", function()

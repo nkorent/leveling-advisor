@@ -322,16 +322,70 @@ def _block_file(path: Path, var: str, entries: list[tuple], extra: tuple | None 
     _write(path, lines)
 
 
+def pack_quest(rec: list) -> str:
+    """A quest's positional record -> its packed form (1.7.1: the addon keeps every quest as one
+    string and unpacks a record only when it is read, Core/DB.lua; a string costs about a quarter
+    of the memory of the record's tables):
+
+        "<level>,<giver map>,<prerequisite ids, space separated>;<name>\t<fields 2-26>"
+
+    The head (up to the tab) is what the addon reads of every quest without unpacking it: the quest
+    level (field 6), the giver's map (field 11), the gate (fields 2-4: faction, race mask, class mask),
+    the prerequisites (field 19: all, then any) and the name (field 1; a name holds no tab). The rest is the Lua source of fields 2-26, comma
+    separated (trailing nils dropped): unpacked with loadstring("return {0," .. rest .. "}").
+    UNPACK_LUA is the reader the pipeline and its tests use."""
+    name, level, giver, prereq = rec[0], rec[5], rec[10], rec[18] or {}
+    if name is not None and "\t" in name:
+        raise ValueError(f"a quest name with a tab cannot be packed: {name!r}")
+    def part(v):
+        return "" if v is None else str(v)
+
+    def ids(key):
+        return " ".join(str(i) for i in prereq.get(key) or [])
+
+    head = (f"{part(level)},{part(giver[2] if giver else None)},{part(rec[1])},{part(rec[2])},{part(rec[3])},"
+            f"{ids('all')}|{ids('any')};{name or ''}\t")
+    return head + lua_literal(rec[1:])[1:-1]
+
+
+def pack_npc(rec: list) -> str:
+    """An NPC's positional record -> the Lua source of its fields, comma separated (1.7.1: kept as
+    one string, unpacked by Core/DB.lua npc with loadstring("return {" .. packed .. "}"))."""
+    return lua_literal(rec)[1:-1]
+
+
+# Lua source of a function(data): every packed NPC of data.npcs (pack_npc) and every packed quest of data.quests (pack_quest) becomes its
+# positional record again, in place. For the pipeline's own readers of Data/Quests.lua and the tests.
+UNPACK_LUA = """
+function(data)
+  local compile = loadstring or load
+  for id, s in pairs(data and data.npcs or {}) do
+    if type(s) == "string" then data.npcs[id] = compile("return {" .. s .. "}")() end
+  end
+  for id, s in pairs(data and data.quests or {}) do
+    if type(s) == "string" then
+      local name, rest = s:match("^[^;]*;([^\t]*)\t(.*)$")
+      local r = compile("return {0," .. rest .. "}")()
+      r[1] = name ~= "" and name or nil
+      data.quests[id] = r
+    end
+  end
+  return data
+end
+"""
+
+
 def emit_quests(quests: dict[int, dict], path: Path, stubs: dict[int, dict] | None = None) -> None:
-    """Data/Quests.lua: ns.Data.quests = { [questID] = { positional fields 1-26 } } and
+    """Data/Quests.lua: ns.Data.quests = { [questID] = packed positional fields 1-26 (pack_quest) } and
     ns.Data.questStubs = { [questID] = { positional fields 1-9 } } (always present, maybe empty)."""
-    _block_file(path, "quests", [(int(qid), encode_quest(quests[qid])) for qid in sorted(quests)],
+    _block_file(path, "quests", [(int(qid), pack_quest(encode_quest(quests[qid]))) for qid in sorted(quests)],
                 extra=("questStubs", [(int(qid), encode_stub(stubs[qid])) for qid in sorted(stubs or {})]))
 
 
 def emit_npcs(npcs: dict[int, dict], path: Path) -> None:
-    """Data/NPCs.lua from outof.games NPC dicts: { [npcID] = { name, faction, level, spawns } }."""
-    _block_file(path, "npcs", [(int(nid), encode_npc(npcs[nid])) for nid in sorted(npcs)])
+    """Data/NPCs.lua from outof.games NPC dicts: { [npcID] = packed { name, faction, level, spawns }
+    (pack_npc) }."""
+    _block_file(path, "npcs", [(int(nid), pack_npc(encode_npc(npcs[nid]))) for nid in sorted(npcs)])
 
 
 def emit_zones(zones: dict[int, dict], continents: dict[int, dict], path: Path) -> None:

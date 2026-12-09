@@ -53,6 +53,7 @@ import lupa
 
 from pipeline import spf
 from pipeline.common import write_json_atomic, write_text_atomic
+from pipeline.emit import UNPACK_LUA
 from pipeline.poi import CONTINENT_BOUNDS, check_bounds, world_to_continent
 
 FORMAT = 1
@@ -873,7 +874,7 @@ function(src, name)
   local f, err = load(src, "=" .. name, "t", {})
   if not f then error(err, 0) end
   f(nil, ns)
-  return ns.Data
+  return UNPACK(ns.Data)
 end
 """
 
@@ -881,6 +882,7 @@ end
 def _data_file(path: Path):
     lua = lupa.LuaRuntime(register_eval=False, register_builtins=False)
     try:
+        lua.globals().UNPACK = lua.eval(UNPACK_LUA)     # packed quests (emit.pack_quest) read as records
         return lua.eval(_DATA_LUA)(Path(path).read_text(encoding="utf-8"), Path(path).name)
     except lupa.LuaError as e:
         raise WalkError(f"cannot read {path}: {e}") from e

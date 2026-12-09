@@ -47,14 +47,16 @@ describe("Candidates and ZoneScore", function()
     assert.equals("Most XP for your level", found.reason)
   end)
 
-  it("S18 scores: 6825.0, 3932.3 and 144.1 (hub bonus, fit weight, no travel at home, travel elsewhere)", function()
+  it("S18 scores: 6825.0, 1629.3 and -1583.6 (hub bonus, fit weight, no travel at home, travel elsewhere)", function()
     local z = ZoneScore.rank(db, S18, Candidates.build(db, S18))
+    local W = ns.Tuning.ZONE_TRAVEL_WEIGHT
+    assert.equals(4, W)
     assert.near(6825.0, z[1].score, 0.05)
     -- Ashenvale: 991 (orange) is not counted, so 1010 and 1007 share a hub of two:
-    -- (1450 + 1350) x 1.25 + 1200 - 767.7 travel
-    assert.near(3932.3, z[2].score, 0.05)
-    -- Loch Modan: 1081 is green, weighted 0.8: 900 x 0.8 - 575.9 travel
-    assert.near(144.1, z[3].score, 0.05)
+    -- (1450 + 1350) x 1.25 + 1200 - 767.7 travel x 4 (1.8.0: ZONE_TRAVEL_WEIGHT)
+    assert.near(4700 - W * 767.67, z[2].score, 0.2)
+    -- Loch Modan: 1081 is green, weighted 0.8: 900 x 0.8 - 575.9 travel x 4
+    assert.near(720 - W * 575.9, z[3].score, 0.4)
   end)
 
   it("never lists the other faction's zone", function()
@@ -78,6 +80,8 @@ describe("Candidates and ZoneScore", function()
     assert.equals("eligible", H.candidateFor(c, 8000).status)
     assert.same({ 1439, 1440, 1432 }, mapIDs(ZoneScore.rank(hordeDb, S18, c)))
     -- control: the same quest in a contested Durotar does rank, so only the faction rule hides it
+    -- (at Travel's own cost: at 4 times it the far zone is not among the three listed)
+    ns.Tuning.ZONE_TRAVEL_WEIGHT = 1
     local openDb = patched(3)
     local ranked = mapIDs(ZoneScore.rank(openDb, S18, Candidates.build(openDb, S18)))
     assert.is_truthy(table.concat(ranked, ","):find("1411", 1, true), table.concat(ranked, ","))
@@ -170,9 +174,9 @@ describe("Candidates and ZoneScore", function()
 
     it("subtracts travel for a zone the player is not in", function()
       local z = ZoneScore.rank(db, S18, { cand(1, 1440, 50, 50, 1000), cand(2, 1439, 10, 10, 100), cand(3, 1439, 90, 90, 100) })
-      -- Ashenvale: 1000 minus the walk there (767.7 to its centre)
+      -- Ashenvale: 1000 minus the walk there (767.7 to its centre) at ZONE_TRAVEL_WEIGHT
       assert.same({ 1439, 1440 }, mapIDs(z))
-      assert.near(232.3, z[2].score, 0.1)
+      assert.near(1000 - ns.Tuning.ZONE_TRAVEL_WEIGHT * 767.67, z[2].score, 0.2)
     end)
   end)
 
@@ -350,20 +354,92 @@ describe("ZoneScore zone kind", function()
     return ZoneScore.rank(db, state, Candidates.build(db, state))
   end
 
-  it("never recommends a city, even when the player stands in it", function()
+  -- 1.8.0: a city ranks for the quests handed in and taken there; away from it, as an errand
+  local function cityOf(zones)
+    for _, z in ipairs(zones) do
+      if z.mapID == 1439 then return z end
+    end
+  end
+  it("ranks a city the player stands in as their zone, never as an errand", function()
     local zones = rank(1439, "city", H.states.S18)
-    assert.is_true(#zones > 0) -- the other zones still rank
-    for _, z in ipairs(zones) do assert.not_equals(1439, z.mapID) end
+    assert.is_true(#zones > 1) -- the other zones still rank
+    local city = cityOf(zones)
+    assert.is_true(city.isHere)
+    assert.is_nil(city.errand)
   end)
   it("never recommends a battleground", function()
     local zones = rank(1439, "battleground", H.states.S18)
     assert.is_true(#zones > 0)
     for _, z in ipairs(zones) do assert.not_equals(1439, z.mapID) end
   end)
-  it("skips a city with the most XP", function()
+  it("a city away from the player is an errand, never a zone to level in", function()
     local s = H.with(H.states.S18, { mapID = 1440, x = 40, y = 10 })
-    for _, z in ipairs(rank(1439, "city", s)) do assert.not_equals(1439, z.mapID) end
+    local city = cityOf(rank(1439, "city", s))
+    assert.is_true(city == nil or city.errand == true)
     assert.is_truthy(rank(1439, nil, s)[1])
+  end)
+  -- 1.8.0, errands: finished quests handed in elsewhere. The player stands in 1440; S18's 4730 is
+  -- finished and handed in in 1439.
+  describe("errands", function()
+    local away = { mapID = 1440, x = 40, y = 10 }
+    -- the city's quests are worth 1 XP each, so only what a case sets pays for the trip
+    local function ranked(edit, state)
+      local db = H.dbWith(ns, function(data)
+        data.zones[1439].kind = "city"
+        for _, r in pairs(data.quests) do
+          if r[8] == 1439 then r[17] = 1 end
+        end
+        if edit then edit(data) end
+      end)
+      state = state or H.with(H.states.S18, away)
+      return ZoneScore.rank(db, state, Candidates.build(db, state))
+    end
+    it("one that pays for its detour goes right after the pinned zone, with its reason", function()
+      local zones = ranked(function(data) data.quests[4730][17] = 50000 end)
+      assert.equals(1440, zones[1].mapID) -- the player's zone, pinned
+      assert.equals(1439, zones[2].mapID)
+      assert.is_true(zones[2].errand)
+      assert.equals("On your way — " .. zones[2].questCount .. " quests to turn in or pick up", zones[2].reason)
+    end)
+    it("one that does not pay ranks by its score", function()
+      local zones = ranked()
+      local city = cityOf(zones)
+      assert.equals(1440, zones[1].mapID)
+      if city then
+        assert.is_true(city.score <= 0) -- ranked by its score, like any zone
+      end
+    end)
+    it("counts what its turn-ins unlock", function()
+      local function follower(data)
+        local r = H.copyRec(data.quests[1010])
+        r[17], r[19] = 50000, { all = { 4730 } }
+        data.quests[9500] = r
+      end
+      local zones = ranked(follower)
+      assert.equals(1439, zones[2].mapID)
+      assert.is_true(zones[2].score > 0)
+      -- not a follower the player has no use for: one of the other faction
+      local city = cityOf(ranked(function(data)
+        follower(data)
+        data.quests[9500][2] = 2
+      end))
+      assert.is_true(city == nil or city.score <= 0)
+    end)
+    it("a zone that also has quests to take is no errand", function()
+      for _, z in ipairs(ranked(function(data) data.zones[1439].kind = nil end)) do assert.is_nil(z.errand) end
+    end)
+  end)
+  it("counts a finished quest where it is handed in, a quest to take where it is given", function()
+    local function counts(edit)
+      local db = H.dbWith(ns, edit or function() end)
+      local n = {}
+      for _, z in ipairs(ZoneScore.rank(db, H.states.S18, Candidates.build(db, H.states.S18))) do n[z.mapID] = z.questCount end
+      return n
+    end
+    local before = counts()
+    local after = counts(function(data) data.quests[4730][12] = { 1, 3371, 1440, 36.0, 50.0 } end)
+    assert.equals(before[1439] - 1, after[1439])
+    assert.equals(before[1440] + 1, after[1440])
   end)
   it("an unknown kind is a leveling zone", function()
     assert.equals(1439, rank(1439, "dungeon", H.states.S18)[1].mapID)

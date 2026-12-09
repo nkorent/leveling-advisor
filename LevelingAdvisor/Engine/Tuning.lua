@@ -11,6 +11,23 @@ ns.Tuning = {
   HUB_BONUS_CAP = 1.0,
   TRAVEL_XP_PER_YD = 0.2,
   CONTINENT_CHANGE_XP = 4000,
+  -- A zone's score counts its trip at this many times Travel's cost (1.8.0). The playthroughs of
+  -- every race and class (tools/playthrough.lua, docs: playthrough-2026-12-09) reach level 60
+  -- sooner the dearer a change of zone is, with little more to gain above 6: 1 gives 87.6 model
+  -- hours, 2 83.9, 4 77.4, 8 73.7. The model walks everywhere, so its trips are slower than a
+  -- player's with flight paths: 4, not the model's best.
+  ZONE_TRAVEL_WEIGHT = 4,
+  -- Class training (1.8.0, Engine/Training.lua): new skills come every TRAIN_EVERY_LEVELS levels from
+  -- TRAIN_FIRST_LEVEL (Classic's even levels; Forever's own are not checked in game). A trainer
+  -- within TRAIN_NEAR_YARDS is visited when training is due (a city's from anywhere in the city);
+  -- once TRAIN_OVERDUE_LEVELS levels of skills wait, any trainer of the zone.
+  TRAIN_FIRST_LEVEL = 4,
+  TRAIN_EVERY_LEVELS = 2,
+  TRAIN_NEAR_YARDS = 250,
+  TRAIN_OVERDUE_LEVELS = 4,
+  -- The forecast of the zones ahead (Engine/Forecast.lua) counts this much XP from creatures for
+  -- each quest XP point: quests are about half of a character's XP (the playthroughs' model).
+  FORECAST_KILL_SHARE = 1,
   ELITE_SOLO_FACTOR = 0.5,
   MAX_ZONES = 3,
   HERE_MIN_QUESTS = 2,

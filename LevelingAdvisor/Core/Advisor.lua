@@ -186,6 +186,35 @@ function Advisor.questDropped(db, questID, state, gone)
   return dropped(db, questID, state, 0, gone)
 end
 
+-- The character stands at a trainer's window (TRAINER_SHOW, 1.8.0). At a class trainer of theirs
+-- they have trained at their level (LevelingAdvisorCharDB.trained: Engine/Training.lua's rule, the
+-- guide's trainer stop), and a fresh result moves the guide on. The trainer is known by the NPC's
+-- ID (npcID: the "npc" unit's, read here when not given), or, when the client hides it, by standing
+-- within TRAINER_AT_YARDS of one. A profession or riding trainer is none of them.
+local TRAINER_AT_YARDS = 30
+function Advisor.atTrainer(npcID)
+  local db, chardb, Training = Advisor.db, ns.chardb, ns.Training
+  if not (db and type(chardb) == "table" and Training) then return false end
+  local api = Advisor.api or ns.Adapter.realApi()
+  local mapID, x, y = ns.Adapter.spot(api, db)
+  local who = { faction = api.faction(), classFile = (api.class()), level = api.level(), mapID = mapID, x = x, y = y }
+  if type(who.level) ~= "number" then return false end
+  if npcID == nil and type(UnitGUID) == "function" then
+    npcID = ns.Util.npcIDFromGUID(ns.Util.readable(ns.Util.call(UnitGUID, "npc")))
+  end
+  local theirs
+  if npcID ~= nil then
+    theirs = Training.isTrainer(db, who, npcID)
+  else
+    local _, yards = Training.nearest(db, who)
+    theirs = yards ~= nil and yards <= TRAINER_AT_YARDS
+  end
+  if not theirs then return false end
+  chardb.trained = who.level
+  if Advisor.scheduler then Advisor.scheduler:request("open") end
+  return true
+end
+
 -- deps (optional, for tests): api, after, inCombat
 function Advisor.init(deps)
   if inited then return end
@@ -220,6 +249,7 @@ function Advisor.init(deps)
   ns.Events.on("PLAYER_LEVEL_UP", request("level"))
   ns.Events.on("ZONE_CHANGED_NEW_AREA", request("zone"))
   ns.Events.on("PLAYER_REGEN_ENABLED", function() Advisor.scheduler:onCombatEnd() end)
+  ns.Events.on("TRAINER_SHOW", function() Advisor.atTrainer() end)
   -- only a setting the engine reads changes the result; every other one's listener redraws
   -- from the last result itself (the guide, turned on, asks for its own)
   local settingsChanged = request("settings")

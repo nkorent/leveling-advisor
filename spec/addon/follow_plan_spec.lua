@@ -60,6 +60,8 @@ describe("Following the plan (0.9.0 Task 2c)", function()
     opts = opts or {}
     if opts.state == nil then opts.state = g18() end
     if not opts.guide then opts.chardb = { settings = { guide = false } } end
+    -- the fixture's zones are a few hundred XP apart: ranked with a trip at Travel's own cost
+    opts.tuning = opts.tuning or { ZONE_TRAVEL_WEIGHT = 1 }
     ns, env, fake, out = ui.load(opts)
     A = ns.Advisor
   end
