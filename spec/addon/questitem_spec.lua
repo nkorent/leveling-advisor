@@ -359,4 +359,117 @@ describe("the quest item button", function()
     assert.is_nil(button(fake))
     assert.same({}, env.errors)
   end)
+
+  -- 1.6.3 (the owner: "the item I have to use in a quest, left of the part where that quest is
+  -- numbered"): each "Next:" card whose quests have an item to use gets its own button left of the
+  -- card's number, at the card's top: card "2." LevelingAdvisorQuestItemButton2, and so on.
+  describe("on the \"Next:\" cards (1.6.3)", function()
+    local CARD = "2. Here\n    Quest\n        Do it"
+    local function cards(ns, fake, steps)
+      local lines = {}
+      for i = 1, #steps do lines[i] = CARD:gsub("^2", tostring(i + 1)) end
+      ns.UI.Section.setNext(lines, nil, steps)
+      fake.flush()
+    end
+    local function cardTop(ns, i) return select(5, ns.UI.Section.frame.next[i]:GetPoint(1)) end
+    local function beside(ns, y) return { "TOPRIGHT", ns.UI.Section.frame.block, "TOPLEFT", -GAP, y } end
+
+    it("a card's quest item sits left of the card's number, on its own secure item button", function()
+      local ns, env, fake = load()
+      setLog(env, fake, { { id = 966, item = BOWL }, { id = 967, item = TALISMAN, charges = 4 }, { id = 1000 } })
+      step(ns, fake, { { 966, "objective" } })
+      cards(ns, fake, { { kind = "step", quests = { 1000, 967 } }, { kind = "step", quests = { 1000 } },
+        { kind = "travel" } })
+      local b = fake.named(NAME .. "2")
+      assert.is_true(b:IsShown())
+      assert.equal(SECURE, b.template)
+      assert.equal(env.UIParent, b:GetParent())
+      assert.equal("item", b:GetAttribute("type"))
+      assert.equal("item:12355", b:GetAttribute("item")) -- the card's first quest with an item
+      assert.equal(TALISMAN.icon, b.icon:GetTexture())
+      assert.equal("4", b.Count:GetText())
+      assert.is_true(cardTop(ns, 1) < 0)
+      assert.same(beside(ns, cardTop(ns, 1)), { b:GetPoint(1) })
+      -- the block's own button stays the block's
+      assert.equal("item:12346", button(fake):GetAttribute("item"))
+      assert.same(besideBlock(ns, button(fake)), { button(fake):GetPoint(1) })
+      -- cards without an item to use (or a ride) get none
+      assert.is_nil(fake.named(NAME .. "3"))
+      assert.is_nil(fake.named(NAME .. "4"))
+      -- its tooltip is the log entry's item (log index 2)
+      local asked
+      fake.tooltip.SetQuestLogSpecialItem = function(_, index) asked = index end
+      fake.enter(b)
+      assert.equal(2, asked)
+      fake.leave(b)
+      assert.same({}, fake.blocked)
+      assert.same({}, env.errors)
+    end)
+
+    it("a card's button shows without one on the block, and one that would overlap the button above goes under it", function()
+      local ns, env, fake = load()
+      setLog(env, fake, { { id = 966, item = BOWL }, { id = 967, item = TALISMAN }, { id = 1000 } })
+      step(ns, fake, { { 1000, "objective" } })
+      cards(ns, fake, { { kind = "step", quests = { 966 } }, { kind = "step", quests = { 967 } } })
+      assert.is_nil(button(fake))
+      local b2, b3 = fake.named(NAME .. "2"), fake.named(NAME .. "3")
+      assert.same(beside(ns, cardTop(ns, 1)), { b2:GetPoint(1) })
+      -- the cards are shorter than a button here: the second goes under the first
+      local y3 = math.min(cardTop(ns, 2), cardTop(ns, 1) - 26 - GAP)
+      assert.same(beside(ns, y3), { b3:GetPoint(1) })
+      assert.equal("item:12355", b3:GetAttribute("item"))
+      assert.same({}, env.errors)
+    end)
+
+    it("follows the cards: gone with its card or its item, hidden while folded, and waits out a fight", function()
+      local ns, env, fake = load()
+      setLog(env, fake, { { id = 966, item = BOWL }, { id = 967, item = TALISMAN }, { id = 1000 } })
+      step(ns, fake, { { 1000, "objective" } })
+      cards(ns, fake, { { kind = "step", quests = { 967 } } })
+      local b = fake.named(NAME .. "2")
+      assert.is_true(b:IsShown())
+      -- the card's quest has no item now
+      cards(ns, fake, { { kind = "step", quests = { 1000 } } })
+      assert.is_false(b:IsShown())
+      assert.equal(0, b:GetNumPoints())
+      -- back, then no card at all
+      cards(ns, fake, { { kind = "step", quests = { 967 } } })
+      assert.is_true(b:IsShown())
+      cards(ns, fake, {})
+      assert.is_false(b:IsShown())
+      -- folded: none; unfolded: back
+      cards(ns, fake, { { kind = "step", quests = { 967 } } })
+      ns.Settings.set("sectionCollapsed", true)
+      fake.flush()
+      assert.is_false(b:IsShown())
+      ns.Settings.set("sectionCollapsed", false)
+      fake.flush()
+      assert.is_true(b:IsShown())
+      -- a fight: it lets go of the block and stays; the cards change, it waits
+      placed(b, 880, 560)
+      ns.Events.dispatch("PLAYER_REGEN_DISABLED")
+      assert.same({ "TOPLEFT", env.UIParent, "BOTTOMLEFT", 880, 560 }, { b:GetPoint(1) })
+      fake.combat(true)
+      cards(ns, fake, { { kind = "step", quests = { 966 } } })
+      assert.is_true(b:IsShown())
+      assert.equal("item:12355", b:GetAttribute("item"))
+      fake.combat(false)
+      ns.Events.dispatch("PLAYER_REGEN_ENABLED")
+      assert.equal("item:12346", b:GetAttribute("item"))
+      assert.same(beside(ns, cardTop(ns, 1)), { b:GetPoint(1) })
+      assert.same({}, fake.blocked)
+      assert.same({}, env.errors)
+    end)
+
+    it("a card past the shown steps (Settings sectionSteps) gets no button", function()
+      local ns, env, fake = load()
+      setLog(env, fake, { { id = 966, item = BOWL }, { id = 967, item = TALISMAN }, { id = 1000 } })
+      ns.Settings.set("sectionSteps", 1)
+      step(ns, fake, { { 1000, "objective" } })
+      cards(ns, fake, { { kind = "step", quests = { 966 } }, { kind = "step", quests = { 967 } } })
+      assert.is_true(fake.named(NAME .. "2"):IsShown())
+      assert.is_nil(fake.named(NAME .. "3"))
+      assert.same({}, env.errors)
+    end)
+  end)
 end)

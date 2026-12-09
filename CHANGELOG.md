@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.6.3 — 9 December 2026 · Release
+*The item a quest needs you to use now sits beside its "Next:" card too.*
+
+### New
+- **Quest items beside the "Next:" cards.** When a quest in a "Next:" card has an item to use, that item's button now sits left of the card's number, at the card's top, just like the one beside the current step. Click it to use the item; hover it for the item's tooltip. It shows the item's count and cooldown and keeps working in combat. Cards without such a quest get no button.
+
+### Good to know
+- No restart is needed: a /reload is enough.
+- In a fight the buttons stay where they are. They catch up with the cards when the fight ends, as the step's button always has.
+- For a macro: card "2."'s button is `LevelingAdvisorQuestItemButton2`, card "3."'s is `...Button3`, and so on. The step's button is still `LevelingAdvisorQuestItemButton`.
+
+### Under the hood
+- The owner (9 December 2026): "da se item koji moram iskoristiti u questu, pojavi lijevo ispred dijela gdje je numeriran taj quest".
+- `UI/QuestItem.lua` keeps one secure button per slot: the block, then each card. Each button is made at its slot's first item, out of combat. `QuestItem.follow(block, task, cards)` gets each shown card's top and quests from the section. A card button that would overlap the button above it goes under it. No new strings.
+
 ## 1.6.2 — 8 December 2026 · Release
 *A turn-in's card shows the quest's rewards, and the cards count up as you go.*
 

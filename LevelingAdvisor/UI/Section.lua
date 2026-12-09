@@ -18,7 +18,8 @@ local Mark = ns.UI.Mark
 --   * One plain insecure frame on UIParent, never protected: it shows, hides and lays its lines
 --     out in combat too. Only its place on the screen and the [✖] covers (Mark.cover) wait for
 --     the end of combat. The step's quest item (1.1.0) is UI/QuestItem.lua's own secure button
---     on UIParent beside the block, never a child of the section (each update: followItem).
+--     on UIParent beside the block, never a child of the section (each update: followItem); a
+--     "Next:" card's (1.6.3) is one more beside the card's number (itemCards).
 --   * The quest tracker (ObjectiveTrackerFrame) is only read: its corners give the default spot
 --     (Section.defaultSpot). Nothing is added to it, hooked, moved or anchored on it.
 --   * Blizzard's tracker header and line templates, fonts and colours are used where the client
@@ -603,6 +604,9 @@ local guideTitles, guideTips = {}, {} -- each line's tooltip: its quest's name a
 -- each card's rewards (1.6.2): { { line, ids }, ... } a "Rewards" line's place in the card and its items
 local guideRewards = {}
 local layoutRewards -- below: a card's reward icons
+-- each shown card's top and quests for its quest item button (1.6.3, UI/QuestItem.lua):
+-- { y = below the block's top, quests = its step's quest IDs or nil }, reused
+local itemCards = {}
 
 -- An item's icon (a file ID or path), or nil (no API, an unknown item).
 local function itemIcon(id)
@@ -871,6 +875,8 @@ local function layoutNext(y)
       break
     end
     layoutRewards(i, not nextLines and guideRewards[i] or nil, text, x, y, y - below - LINE_GAP)
+    local card, step = itemCards[i] or {}, type(steps) == "table" and steps[i] or nil
+    itemCards[i], card.y, card.quests = card, y, type(step) == "table" and step.quests or nil
     y = below
     -- its click area only with a place to show (a click) or a step (Ctrl+Right-click)
     local hit = frame.nextHits[i]
@@ -894,6 +900,7 @@ local function layoutNext(y)
     frame.next[i]:Hide()
     frame.nextHits[i]:Hide()
     layoutRewards(i, nil)
+    if itemCards[i] then itemCards[i].quests = nil end
   end
   return y
 end
@@ -1318,11 +1325,12 @@ end
 ---------------------------------------------------------------------------
 -- Refresh.
 ---------------------------------------------------------------------------
--- The step's quest item button left of the block (UI/QuestItem.lua, its own secure frame; an
--- update loaded with a /reload only lacks it): the block while it shows, else nil, and the task.
+-- The quest item buttons left of the block and of the "Next:" cards (UI/QuestItem.lua, its own
+-- secure frames; an update loaded with a /reload only lacks it): the block while it shows, else
+-- nil, the task and the cards (itemCards).
 local function followItem(block, task)
   local Q = ns.UI.QuestItem
-  if type(Q) == "table" then ns.Util.safe(Q.follow, block, task) end
+  if type(Q) == "table" then ns.Util.safe(Q.follow, block, task, itemCards) end
 end
 
 local function update()

@@ -212,6 +212,25 @@ describe("Section: more steps", function()
       assert.same({}, env.errors)
     end)
 
+    it("a card whose quest has an item to use gets the item's button left of its number (1.6.3)", function()
+      load()
+      fake.setLog(966, { complete = false })
+      env.C_QuestLog.GetLogIndexForQuestID = function(id) return id == 966 and 1 or nil end
+      env.GetQuestLogSpecialItemInfo = function(i)
+        if i == 1 then return "|cffffffff|Hitem:12346::::::::18:::::::::|h[Empty Cleansing Bowl]|h|r", 135003, 1, false end
+      end
+      longPlan(3, function(steps)
+        steps[2] = { mapID = 1439, x = 50, y = 50, actions = { { 966, "objective", 1 } } }
+      end)
+      local b = fake.named("LevelingAdvisorQuestItemButton2")
+      assert.is_true(b:IsShown())
+      assert.equal("item:12346", b:GetAttribute("item"))
+      assert.same({ "TOPRIGHT", f.block, "TOPLEFT", -4, select(5, f.next[1]:GetPoint(1)) }, { b:GetPoint(1) })
+      -- the next card has no such quest
+      assert.is_nil(fake.named("LevelingAdvisorQuestItemButton3"))
+      assert.same({}, env.errors)
+    end)
+
     it("an objective step with no index lists its objectives; a single action stays as it was", function()
       load()
       local words = ns.UI.Model.boxWords({ { 966, "objective", 1 } }, ns.Advisor.last.state, ns.Advisor.db)
