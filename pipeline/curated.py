@@ -30,6 +30,23 @@ def read_toml(path: Path) -> dict:
         raise ValueError(f"{path}: invalid TOML: {e}") from e
 
 
+NOT_OFFERED_FILE = "quests_not_offered.toml"
+
+
+def load_not_offered(path: Path) -> frozenset[int]:
+    """The quest ids of quests_not_offered.toml ([[quest]] rows with an int `id`); empty when the file
+    does not exist. ValueError on a row without one."""
+    if not Path(path).is_file():
+        return frozenset()
+    ids = set()
+    for i, row in enumerate(read_toml(path).get("quest", [])):
+        qid = row.get("id") if isinstance(row, dict) else None
+        if type(qid) is not int:
+            raise ValueError(f"{path}: quest row {i + 1} needs an integer id")
+        ids.add(qid)
+    return frozenset(ids)
+
+
 def _coord(v, where: str) -> None:
     if not is_number(v) or not 0 <= v <= 100:
         raise ValueError(f"{where}: coordinate {v!r} outside 0-100")

@@ -48,8 +48,8 @@ from pathlib import Path
 from pipeline.adjacency import adjacency_gaps, dry_landmasses, landmasses
 from pipeline.common import write_json_atomic
 from pipeline.census import read_census_json
-from pipeline.curated import (GENERATED_SOURCES, load_dungeons_with_problems, load_generated_links,
-                              load_zones_with_problems)
+from pipeline.curated import (GENERATED_SOURCES, NOT_OFFERED_FILE, load_dungeons_with_problems,
+                              load_generated_links, load_not_offered, load_zones_with_problems)
 from pipeline.dungeon_mobs import RUNS_FILE, encounters_by_name, estimate_dungeons, load_runs
 from pipeline.emit import emit_dungeons, emit_meta, emit_npcs, emit_quests, emit_zones
 from pipeline.poi import OPENMAP_COMMIT, load_openmap_levels, load_openmap_places
@@ -352,7 +352,7 @@ def build(oog_quests: dict[int, dict], oog_npcs: dict[int, dict], out_dir: Path,
           without=frozenset(), recorder: dict | None = None, questie_tag: str | None = None,
           built: str | None = None, notes=(), curated_dir: Path | None = None, questiedb=None,
           map_levels: dict | None = None, dungeon_runs: dict | None = None,
-          encounters: dict | None = None) -> dict:
+          encounters: dict | None = None, not_offered=frozenset()) -> dict:
     """Merge, emit the five Data files into out_dir, write report_path; return the report.
 
     oog_quests / oog_npcs: outof.games parse_quest / parse_npc dicts by id.
@@ -370,6 +370,7 @@ def build(oog_quests: dict[int, dict], oog_npcs: dict[int, dict], out_dir: Path,
     there its `run` and, from the QuestieDB NPCs (none under ``--without questie``), its `mobs`
     (report: dungeons.estimates). encounters: {name_key(instance name): encounter names}
     (dungeon_mobs.encounters_by_name), the bosses that count once.
+    not_offered: quest ids the game does not offer (curated.load_not_offered); the merge excludes them.
     """
     if not provisional:
         missing = [label for label, value in (("census", census), ("curated zones", zones),
@@ -397,7 +398,7 @@ def build(oog_quests: dict[int, dict], oog_npcs: dict[int, dict], out_dir: Path,
     check = spawn_check(oog_npcs, questiedb.npc_spawns) if questiedb is not None else None
     trusted = set(check["trusted"]) if check else set()
     quests, report = merge(oog_quests, questie, live_maps, recorder=recorder, without=without, npcs=npcs,
-                           questiedb=questiedb, trusted_maps=trusted)
+                           questiedb=questiedb, trusted_maps=trusted, not_offered=not_offered)
     stubs = report.pop("stubs")
     _name_stub_starts(stubs, oog_npcs, questie_npcs, getattr(questiedb, "objects", None) or {})
     report["counts"]["stubs"] = len(stubs)
@@ -701,6 +702,10 @@ def run(args, log=print) -> int:
                 recorder, recorder_notes = _load_recorder(Path(args.recorder))
                 notes.extend(recorder_notes)
         census = zones = dungeons = runs = encounters = None
+        try:
+            not_offered = load_not_offered(Path(args.curated) / NOT_OFFERED_FILE)
+        except ValueError as e:
+            raise BuildInputError(f"curated data rejected: {e}") from e
         if not args.provisional:
             census = read_census(Path(args.census))
             zones, dungeons = load_curated(Path(args.curated), census, notes, without)
@@ -715,7 +720,8 @@ def run(args, log=print) -> int:
                        provisional=args.provisional, census=census, zones=zones, dungeons=dungeons,
                        without=without, recorder=recorder, questie_tag=tag, notes=notes,
                        curated_dir=Path(args.curated) if args.provisional else None, questiedb=questiedb,
-                       map_levels=map_levels, dungeon_runs=runs, encounters=encounters)
+                       map_levels=map_levels, dungeon_runs=runs, encounters=encounters,
+                       not_offered=not_offered)
     except BuildInputError as e:
         print(f"build: {e}", file=sys.stderr)
         return 2

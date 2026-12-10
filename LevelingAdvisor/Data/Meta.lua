@@ -2,4 +2,4 @@
 local _, ns = ...
 ns.Data = ns.Data or {}
 
-ns.Data.meta = {built = "2026-12-09", gameData = "1.60.1", sources = {"outof.games (game data 1.60.1)", "QuestieDB 6c9c712 Forever (GPL-3.0)", "OpenMap 6c2299f (MIT)", "in-game census (map sizes and rects)", "Blizzard client tables via wago.tools (build 1.60.1.71139)", "Shortest Path Forever c7a1e42 walking maps (Cillian Berragan, GPL-3.0-or-later; from the client's terrain with TrinityCore's tools, GPL-2.0-or-later; road textures reviewed by Polestar's Fitz, GPL-3.0-or-later)"}, counts = {quests = 3876, npcs = 2197}}
+ns.Data.meta = {built = "2026-12-10", gameData = "1.60.1", sources = {"outof.games (game data 1.60.1)", "QuestieDB 6c9c712 Forever (GPL-3.0)", "OpenMap 6c2299f (MIT)", "in-game census (map sizes and rects)", "Blizzard client tables via wago.tools (build 1.60.1.71139)", "Shortest Path Forever c7a1e42 walking maps (Cillian Berragan, GPL-3.0-or-later; from the client's terrain with TrinityCore's tools, GPL-2.0-or-later; road textures reviewed by Polestar's Fitz, GPL-3.0-or-later)"}, counts = {quests = 3874, npcs = 2197}}

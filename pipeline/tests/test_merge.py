@@ -191,6 +191,11 @@ def test_without_rejects_unknown_source():
 
 # ---------------------------------------------------------------- exclusion reasons (ruling)
 
+def test_excludes_not_offered():
+    _, report = run([oq()], [qq()], not_offered=frozenset({100}))
+    assert report["excluded"] == {100: "not-offered"}
+
+
 def test_excludes_questie_hidden():
     _, report = run([oq()], [qq(hidden=True)])
     assert report["excluded"] == {100: "questie-hidden"}

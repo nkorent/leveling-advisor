@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.8.2 — 10 December 2026 · Release
+*Two quests the game does not offer are gone.*
+
+### Fixed
+- **"Poisoned Water" and "Stormers and Rumblers" are no longer recommended.** The addon sent level 55 characters to Duke Hydraxis in Azshara for them, but he offers neither on Forever. Both are out of the data.
+
+### Notes
+- **Updating:** a /reload is enough (no new files).
+
 ## 1.8.1 — 10 December 2026 · Release
 *The compass says what to do with a quest.*
 

@@ -1,4 +1,4 @@
-![Leveling Advisor: which quests to do next, where to go, and what to do when you get there](../images/banner.png)
+![Leveling Advisor: which quests to do next, where to go, and what to do when you get there](https://media.forgecdn.net/attachments/2374/139/banner-png.png)
 
 > **For WoW: Forever only.** Leveling Advisor is built for the WoW: Forever client (1.60.x) and its quest data. It does not work on Classic Era, Hardcore, Anniversary or the retail (Midnight) game.
 
@@ -12,7 +12,7 @@ Leveling Advisor reads your character's level, race, class, zone and quest log, 
 
 ## What it recommends
 
-![The best zone for your level: zone cards with the time each takes and the level you reach](../images/zones.png)
+![The best zone for your level: zone cards with the time each takes and the level you reach](https://media.forgecdn.net/attachments/2374/138/zones-png.png)
 
 ### Quests that fit your level
 - **Only yellow and green quests are recommended,** the ones that are worth your time right now.
@@ -62,9 +62,9 @@ The dungeon that fits your level, chosen by its level range and the dungeon ques
 
 ## How it helps you in the game
 
-![The compass and the Leveling Advisor section show your next step](../images/guide.png)
+![The compass and the Leveling Advisor section show your next step](https://media.forgecdn.net/attachments/2374/137/guide-png.png)
 
-![Gold dots on the map lead you along the roads to your next step](../images/way.png)
+![Gold dots on the map lead you along the roads to your next step](https://media.forgecdn.net/attachments/2374/136/way-png.png)
 
 - **A welcome window and a guided tour.** The first time you log in with the addon, an 8-step tour shows you the real interface, a gold ring round each part: the minimap button, the book, the section, the menus, the way on the map, the compass and the zone prompt. Start it again any time with "Show the tour" in the right-click menus, the settings, or `/advisor tour`.
 - **The book.** A two-page window with your zones and dungeon on the left and the quests on the right. Open it with `/advisor`, a key binding, the minimap button, or the Leveling Advisor bookmark on the Map & Quest Log. Drag the grip at its corner to make it bigger or smaller.
@@ -113,7 +113,7 @@ The dungeon that fits your level, chosen by its level range and the dungeon ques
 
 ## The Turn-in route
 
-![The Turn-in route: the fastest trip to hand in every finished quest](../images/turnin.png)
+![The Turn-in route: the fastest trip to hand in every finished quest](https://media.forgecdn.net/attachments/2374/135/turnin-png.png)
 
 Finished quests scattered all over the world? Press **"Turn in finished quests"** in the book or in the minimap button's right-click menu, or type `/advisor journey`. Leveling Advisor plans the fastest trip over the whole world, from where you stand, to hand in every completed quest (exact up to 10 stops, Hearthstone choice included), and the guide takes you there step by step.
 - **Every way to travel:** walking or riding at your own speed, boats, zeppelins, the Deeprun Tram, the portal between Rut'theran Village and Darnassus, the flight paths your character knows, and your Hearthstone when it is ready and saves time. It swims only when that is clearly faster.

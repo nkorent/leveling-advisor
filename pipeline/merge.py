@@ -109,6 +109,8 @@ accepted by the controller):
   test-name          name matches TEST_NAME_RE (placeholder, deprecated or test quest)
   questie-hidden     the Questie quest blacklist (Forever client) hides the quest id, whether or not
                      QuestieDB has the quest
+  not-offered        listed in data/curated/quests_not_offered.toml: seen in game, the giver does not
+                     offer it
   correction-skipped a QuestieDB correction row for this id was skipped (no such quest, no name)
   correction-unclear a QuestieDB correction to a gating field of this quest could not be applied
                      (unresolved or rejected value), or a Dynamic Correction creates it for one faction only
@@ -244,7 +246,7 @@ QUESTIE_DISABLED_WARNING = "questie-disabled: skill/rep/race restrictions from Q
 
 # Exclusion reasons in the order they are checked (see the module docstring).
 EXCLUSION_ORDER = (
-    "test-name", "questie-hidden", "correction-skipped", "correction-unclear", "questie-giver-ambiguous",
+    "test-name", "questie-hidden", "not-offered", "correction-skipped", "correction-unclear", "questie-giver-ambiguous",
     "no-giver-coords", "no-faction", "faction-conflict", "giver-faction-unknown", "faction-fix-unclear", "no-data",
     "prereq-unclear", "race-unclear", "class-unclear", "exclusive-unclear", "gate-unclear", "parent-quest",
     "needs-skill", "needs-rep", "needs-spell", "needs-rank", "raid", "pvp", "seasonal", "event", "zone-not-live")
@@ -786,7 +788,7 @@ def _merge_one(qid: int, o: dict, z: dict | None, rec: dict | None,
 
 
 def _exclusion(o: dict, zs: list, m: dict, info: dict, live_maps, hidden_ids=frozenset(),
-               problems=None) -> str | None:
+               problems=None, not_offered=frozenset()) -> str | None:
     """First exclusion reason for a merged quest, or None. zs: the QuestieDB quest as stored and, for a
     quest of one faction with Dynamic Corrections, as that faction sees it; a gate in either excludes."""
     tags = _tag_keys(o.get("tags") or [])
@@ -799,6 +801,7 @@ def _exclusion(o: dict, zs: list, m: dict, info: dict, live_maps, hidden_ids=fro
     checks = {
         "test-name": lambda: bool(m["name"]) and TEST_NAME_RE.search(m["name"]) is not None,
         "questie-hidden": lambda: has("hidden") or m["id"] in hidden_ids,
+        "not-offered": lambda: m["id"] in not_offered,
         "correction-skipped": lambda: problem == "correction-skipped",
         "correction-unclear": lambda: problem == "correction-unclear",
         "questie-giver-ambiguous": lambda: info["giver_fill"] == "ambiguous",
@@ -996,7 +999,7 @@ def _objective_counts(quests: dict) -> dict:
 def merge(oog: dict[int, dict], questie: dict[int, dict], live_maps: set[int] | None,
           recorder: dict[int, dict] | None = None, without: set[str] = frozenset(),
           npcs: dict[int, str | None] | None = None, questiedb=None,
-          trusted_maps=None) -> tuple[dict[int, dict], dict]:
+          trusted_maps=None, not_offered=frozenset()) -> tuple[dict[int, dict], dict]:
     """Merge the sources; return (kept quests by id, report).
 
     live_maps: uiMapIDs of live zones, or None for provisional mode (zone filter off).
@@ -1009,6 +1012,7 @@ def merge(oog: dict[int, dict], questie: dict[int, dict], live_maps: set[int] | 
           fill, plus its ``hidden_ids`` and ``quest_problems`` for the exclusions; trusted_maps: the
           uiMapIDs spawn_check() trusts (no others are used). Both are ignored when building without
           questie.
+    not_offered: quest ids the game was seen not to offer (curated.load_not_offered).
     report = {"conflicts": {id: [reasons]}, "excluded": {id: reason}, "counts": {...},
               "live_filter": "on" | "off", "unknown_names": {"race": {...}, "class": {...}},
               "unknown_tags": {tag: n}, "unknown_requirements": {label: n}, "warnings": [...]},
@@ -1089,7 +1093,7 @@ def merge(oog: dict[int, dict], questie: dict[int, dict], live_maps: set[int] | 
                  "xp_from_questiedb": int(m["xp_source"] == "questiedb"),
                  "skyborne_race_mask": int(bool((m["race_mask"] or 0) & SKYBORNE_BITS))}
         totals.update(tally)
-        reason = _exclusion(o, views, m, info, live_maps, hidden_ids, problems)
+        reason = _exclusion(o, views, m, info, live_maps, hidden_ids, problems, not_offered)
         if reason is not None:
             excluded[qid] = reason
             excluded_merged[qid] = m

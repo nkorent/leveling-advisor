@@ -1,0 +1,10 @@
+# Hand-maintained: quests every source lists for Forever but the game does not offer.
+# The build excludes them (reason "not-offered"). One row per quest, with who saw it and when.
+
+[[quest]]
+id = 6804
+note = "Poisoned Water: Duke Hydraxis offers nothing at level 55, quest not done (owner, 2026-12-10)"
+
+[[quest]]
+id = 6805
+note = "Stormers and Rumblers: Duke Hydraxis offers nothing at level 55, quest not done (owner, 2026-12-10)"
