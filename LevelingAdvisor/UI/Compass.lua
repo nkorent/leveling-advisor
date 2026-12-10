@@ -346,12 +346,21 @@ local function superTracked()
   return type(ST) == "table" and readable(call(ST.IsSuperTrackingUserWaypoint)) == true
 end
 
--- The step's words: the section's first line for the task ("Kill Young Panther",
--- Model.boxWords), else the title of the box's model (a journey ride's "Take the boat to
+-- The step's words: a pickup's or a turn-in's are "Pick up: <quest>" and "Turn in: <quest>" (the
+-- owner, 2026-12-10: the quest's name alone, or a line that names no quest, says too little;
+-- "3 quests" for several at one place; "Pick up 3 quests from X" stays); else the section's first
+-- line for the task ("Kill Young Panther", Model.boxWords), else the title of the box's model (a journey ride's "Take the boat to
 -- Wetlands", or the quest's name when the data says nothing better), else the waypoint's zone.
 -- One model at most: boxWords gives the one it read.
 -- The second value: the words at an objective's area ("Kill Young Panther around this area 3/10",
 -- 1.5.0), for a task whose first action is an objective with words; else nil.
+-- The step's first open action, as the box reads it (TaskBox.model), or nil.
+local function firstOpen(actions, state)
+  for _, a in ipairs(actions) do
+    if type(a) == "table" and not ns.Advisor.actionDone(a[1], a[2], state, ns.UI.TaskBox.actionIndex(a)) then return a end
+  end
+end
+
 local function stepWords()
   local task = call(ns.MapPins.task)
   local A = ns.Advisor
@@ -362,8 +371,15 @@ local function stepWords()
   elseif type(task) == "table" then
     m = ns.Util.safe(ns.UI.TaskBox.model, task, db, state, nil, ns.Util.name)
   end
+  local first = type(task) == "table" and type(task.actions) == "table" and firstOpen(task.actions, state)
+  if first and type(m) == "table" and not m.words and type(m.title) == "string" then
+    if first[2] == "pickup" then
+      words = Locale.format("Pick up: %s", m.title)
+    elseif first[2] == "turnin" then
+      words = Locale.format("Turn in: %s", m.title)
+    end
+  end
   local here
-  local first = type(task) == "table" and type(task.actions) == "table" and task.actions[1]
   if words and type(first) == "table" and first[2] == "objective" then
     local line = type(m) == "table" and type(m.lines) == "table" and m.lines[1]
     local count = type(line) == "table" and line.progress

@@ -285,6 +285,8 @@ ns.Locale.register("deDE", {
   ["Pick a quest to see its details."] = "Wählt eine Quest, um ihre Details zu sehen.",
   ["Pick up %d"] = "Annehmen %d",
   ["Pick up %s from %s"] = "%s von %s annehmen",
+  ["Pick up: %s"] = "Annehmen: %s",
+  ["Turn in: %s"] = "Abgeben: %s",
   ["Pick up %d quests from %s"] = { one = "%d Quest von %s annehmen", other = "%d Quests von %s annehmen" },
   ["Pick up %d quests here"] = { one = "%d Quest hier annehmen", other = "%d Quests hier annehmen" },
   ["Turn in %d quests here"] = { one = "%d Quest hier abgeben", other = "%d Quests hier abgeben" },

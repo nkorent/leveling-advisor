@@ -274,6 +274,8 @@ ns.Locale.register("zhCN", {
   ["Pick a quest to see its details."] = "选择一个任务以查看详情。",
   ["Pick up %d"] = "接取 %d",
   ["Pick up %s from %s"] = "从%2$s处接取%1$s",
+  ["Pick up: %s"] = "接取：%s",
+  ["Turn in: %s"] = "交还：%s",
   ["Pick up %d quests from %s"] = { other = "从%2$s处接取%1$d个任务" },
   ["Pick up %d quests here"] = { other = "在此接取%d个任务" },
   ["Turn in %d quests here"] = { other = "在此交付%d个任务" },

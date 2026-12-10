@@ -290,6 +290,8 @@ ns.Locale.register("frFR", {
   ["Pick a quest to see its details."] = "Choisissez une quête pour voir ses détails.",
   ["Pick up %d"] = "Accepter %d",
   ["Pick up %s from %s"] = "Acceptez %s auprès de %s",
+  ["Pick up: %s"] = "Acceptez : %s",
+  ["Turn in: %s"] = "Rendez : %s",
   ["Pick up %d quests from %s"] = { one = "Acceptez %d quête auprès de %s", other = "Acceptez %d quêtes auprès de %s" },
   ["Pick up %d quests here"] = { one = "Acceptez %d quête ici", other = "Acceptez %d quêtes ici" },
   ["Turn in %d quests here"] = { one = "Rendez %d quête ici", other = "Rendez %d quêtes ici" },

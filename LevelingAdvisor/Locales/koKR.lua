@@ -277,6 +277,8 @@ ns.Locale.register("koKR", {
   ["Pick a quest to see its details."] = "퀘스트를 선택하면 상세 정보가 표시됩니다.",
   ["Pick up %d"] = "수락 %d",
   ["Pick up %s from %s"] = "%2$s에서 %1$s 수락",
+  ["Pick up: %s"] = "수락: %s",
+  ["Turn in: %s"] = "제출: %s",
   ["Pick up %d quests from %s"] = { other = "%2$s에서 퀘스트 %1$d개 수락" },
   ["Pick up %d quests here"] = { other = "여기서 퀘스트 %d개 수락" },
   ["Turn in %d quests here"] = { other = "여기서 퀘스트 %d개 완료" },

@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.8.1 — 10 December 2026 · Release
+*The compass says what to do with a quest.*
+
+### Changed
+- **The compass names what to do with a quest.** Under the arrow a pickup now reads "Pick up: <quest>" and a turn-in "Turn in: <quest>". Before, it could show the quest's name alone, or "Turn in at ..." with no quest named.
+
+### Notes
+- **Updating:** a /reload is enough (no new files).
+
 ## 1.8.0 — 9 December 2026 · Release
 *The Advisor Leveling Guide: trainer stops, the zones ahead, errands to cities, and half the memory.*
 

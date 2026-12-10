@@ -330,6 +330,8 @@ ns.Locale.register("ruRU", {
   ["Pick a quest to see its details."] = "Выберите задание, чтобы увидеть подробности.",
   ["Pick up %d"] = "Взять: %d",
   ["Pick up %s from %s"] = "Возьмите %s у: %s",
+  ["Pick up: %s"] = "Возьмите: %s",
+  ["Turn in: %s"] = "Сдайте: %s",
   ["Pick up %d quests from %s"] = { one = "Возьмите %d задание у: %s", few = "Возьмите %d задания у: %s", many = "Возьмите %d заданий у: %s" },
   ["Pick up %d quests here"] = { one = "Возьмите %d задание здесь", few = "Возьмите %d задания здесь", many = "Возьмите %d заданий здесь" },
   ["Turn in %d quests here"] = { one = "Сдайте %d задание здесь", few = "Сдайте %d задания здесь", many = "Сдайте %d заданий здесь" },

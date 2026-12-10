@@ -309,6 +309,8 @@ ns.Locale.register("ptBR", {
   ["Pick a quest to see its details."] = "Escolha uma missão para ver os detalhes.",
   ["Pick up %d"] = "Aceitar %d",
   ["Pick up %s from %s"] = "Aceite %s de %s",
+  ["Pick up: %s"] = "Aceite: %s",
+  ["Turn in: %s"] = "Entregue: %s",
   ["Pick up %d quests from %s"] = { one = "Aceite %d missão de %s", other = "Aceite %d missões de %s" },
   ["Pick up %d quests here"] = { one = "Aceite %d missão aqui", other = "Aceite %d missões aqui" },
   ["Turn in %d quests here"] = { one = "Entregue %d missão aqui", other = "Entregue %d missões aqui" },
