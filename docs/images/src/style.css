@@ -1,0 +1,17 @@
+*{box-sizing:border-box;margin:0;padding:0}
+body{width:1200px;height:520px;overflow:hidden;font-family:Georgia,"Times New Roman",serif;color:#efe6d0;
+ background:radial-gradient(ellipse at 30% 20%,#1f4a4d 0%,#12292c 55%,#0b1a1c 100%)}
+body.banner{height:360px}
+.gold{color:#ffd100}.dim{color:#9aa8a4}
+h1{font-size:64px;color:#ffd100;letter-spacing:1px;text-shadow:0 3px 0 #3a2a05,0 0 24px rgba(255,209,0,.25)}
+h2{font-size:38px;color:#ffd100;text-shadow:0 2px 0 #3a2a05}
+p.lead{font-size:21px;line-height:1.45;color:#d9d2bf;margin-top:14px}
+.left{position:absolute;left:56px;top:56px;width:440px}
+.right{position:absolute;left:540px;top:44px;width:610px;height:432px}
+.tag{display:inline-block;margin-top:22px;font:600 13px/1 Helvetica,Arial,sans-serif;letter-spacing:2px;text-transform:uppercase;color:#12292c;background:#ffd100;padding:7px 10px;border-radius:3px}
+.note{position:absolute;right:20px;bottom:12px;font:12px Helvetica,Arial,sans-serif;color:#6f807c}
+.panel{background:linear-gradient(#2a2118,#1b150f);border:2px solid #7a5a1e;border-radius:8px;box-shadow:0 10px 30px rgba(0,0,0,.5), inset 0 0 0 1px #3d2f17}
+.card{background:#241c13;border:1px solid #5b4420;border-radius:6px;padding:12px 14px;margin-bottom:10px}
+.card b{color:#ffd100;font-size:19px}.card span{display:block;font:14px/1.4 Helvetica,Arial,sans-serif;color:#cfc6b0;margin-top:4px}
+.card.top{border-color:#ffd100;box-shadow:0 0 0 1px rgba(255,209,0,.35)}
+.sans{font-family:Helvetica,Arial,sans-serif}

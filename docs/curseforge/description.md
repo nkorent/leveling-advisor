@@ -1,3 +1,5 @@
+![Leveling Advisor: which quests to do next, where to go, and what to do when you get there](../images/banner.png)
+
 > **For WoW: Forever only.** Leveling Advisor is built for the WoW: Forever client (1.60.x) and its quest data. It does not work on Classic Era, Hardcore, Anniversary or the retail (Midnight) game.
 
 # Leveling Advisor
@@ -9,6 +11,8 @@ Leveling Advisor reads your character's level, race, class, zone and quest log, 
 ---
 
 ## What it recommends
+
+![The best zone for your level: zone cards with the time each takes and the level you reach](../images/zones.png)
 
 ### Quests that fit your level
 - **Only yellow and green quests are recommended,** the ones that are worth your time right now.
@@ -58,6 +62,10 @@ The dungeon that fits your level, chosen by its level range and the dungeon ques
 
 ## How it helps you in the game
 
+![The compass and the Leveling Advisor section show your next step](../images/guide.png)
+
+![Gold dots on the map lead you along the roads to your next step](../images/way.png)
+
 - **A welcome window and a guided tour.** The first time you log in with the addon, an 8-step tour shows you the real interface, a gold ring round each part: the minimap button, the book, the section, the menus, the way on the map, the compass and the zone prompt. Start it again any time with "Show the tour" in the right-click menus, the settings, or `/advisor tour`.
 - **The book.** A two-page window with your zones and dungeon on the left and the quests on the right. Open it with `/advisor`, a key binding, the minimap button, or the Leveling Advisor bookmark on the Map & Quest Log. Drag the grip at its corner to make it bigger or smaller.
 - **The guide (automatic waypoint).** The game's waypoint arrow always points at your next step: the next quest giver, objective area or turn-in. It moves on by itself as you quest, even with the book closed: finish one objective and it points at the next. The book's "Your route" always starts where the guide points.
@@ -80,7 +88,7 @@ The dungeon that fits your level, chosen by its level range and the dungeon ques
   - **Skip or abandon from the section.** Ctrl+Right-click a step (the block, a line or a "Next:" line) for "Skip this step" (the guide stops recommending its quests; undo with `/advisor unignore <id>` or the book's menu), "Abandon <quest>" (our own confirm; abandoning also skips it) and, on a Turn-in route stop, "Skip this turn-in". After an abandon the addon offers to destroy the quest's leftover items, one at a time: only items the quest gave you or quest items, never one a quest still in your log needs, never without your click, never in combat.
   - **Its top stays where it is:** the lines fill downwards, so the section never jumps up and down as your steps or the quest tracker change. Drag it and it keeps its top edge there.
   - It finds its spot again after Edit Mode; `/advisor tracker reset` puts it back.
-- **The compass.** A small compass at the top of the screen, in the look of the game's own waypoint. It shows the distance to your next step and what to do there ("Kill Young Panther", "Take the boat to Wetlands"). Once you reach an objective's area it says "Kill Young Panther around this area 3/10" until you are done or move on. While the dots of the way show, it points along them about 40 yards ahead, round the bend of the road. Without dots it points straight at the step. It shows as soon as the guide sets a waypoint and hides when you get there. Drag it anywhere; `/advisor compass reset` puts it back, and a setting hides it.
+- **The compass.** A small compass at the top of the screen, in the look of the game's own waypoint. It shows the distance to your next step and what to do there ("Pick up: The Blackwood Corrupted", "Turn in: Either Way", "Kill Young Panther", "Take the boat to Wetlands"). Once you reach an objective's area it says "Kill Young Panther around this area 3/10" until you are done or move on. While the dots of the way show, it points along them about 40 yards ahead, round the bend of the road. Without dots it points straight at the step. It shows as soon as the guide sets a waypoint and hides when you get there. Drag it anywhere; `/advisor compass reset` puts it back, and a setting hides it.
 - **The way on the map.** Gold dots on the world map and the minimap lead you along the walking way to your next step.
   - **The ground:** the dots keep to the road as long as it doesn't go far out of the way, go round cliffs, buildings and water, cross bridges and climb the ramp to an NPC on a hill, so you never have to look for the way up.
   - **Caves:** when a quest's place is in a cave, the dots lead in through its entrance.
@@ -104,6 +112,8 @@ The dungeon that fits your level, chosen by its level range and the dungeon ques
 ---
 
 ## The Turn-in route
+
+![The Turn-in route: the fastest trip to hand in every finished quest](../images/turnin.png)
 
 Finished quests scattered all over the world? Press **"Turn in finished quests"** in the book or in the minimap button's right-click menu, or type `/advisor journey`. Leveling Advisor plans the fastest trip over the whole world, from where you stand, to hand in every completed quest (exact up to 10 stops, Hearthstone choice included), and the guide takes you there step by step.
 - **Every way to travel:** walking or riding at your own speed, boats, zeppelins, the Deeprun Tram, the portal between Rut'theran Village and Darnassus, the flight paths your character knows, and your Hearthstone when it is ready and saves time. It swims only when that is clearly faster.
