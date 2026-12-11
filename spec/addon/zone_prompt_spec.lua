@@ -138,7 +138,7 @@ describe("The zone prompt (1.2.0)", function()
       assert.equal(ASHENVALE, plan.mapID)
       assert.same({ ASHENVALE, 24, 70 }, { plan.origin.mapID, plan.origin.x, plan.origin.y })
       local t = Guide.target()
-      assert.same({ ASHENVALE, plan.steps[1].x, plan.steps[1].y }, { t.mapID, t.x, t.y })
+      assert.same({ ASHENVALE, Guide.pointOf(plan.steps[1]) }, { t.mapID, t.x, t.y })
       -- it holds: the next results keep it, ask nothing, pin nothing
       result(cleared(24.5, 70.5, ASHENVALE))
       result(cleared(25, 71, ASHENVALE))

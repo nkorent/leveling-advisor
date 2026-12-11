@@ -160,10 +160,12 @@ describe("Following the plan (0.9.0 Task 2c)", function()
 
     local function assertGuideAt(step, label)
       local t = ns.UI.Guide.target()
-      assert.same({ step.x, step.y, step.actions[1][1], step.actions[1][2] }, { t.x, t.y, t.questID, t.kind }, label)
+      -- at the first action's own point, not the cluster's (1.8.4)
+      local x, y = ns.UI.Guide.pointOf(step)
+      assert.same({ x, y, step.actions[1][1], step.actions[1][2] }, { t.x, t.y, t.questID, t.kind }, label)
       local wp = fake.waypoints[#fake.waypoints]
-      assert.near(step.x / 100, wp.x, 1e-9, label)
-      assert.near(step.y / 100, wp.y, 1e-9, label)
+      assert.near(x / 100, wp.x, 1e-9, label)
+      assert.near(y / 100, wp.y, 1e-9, label)
     end
 
     it("the guide's target is the plan's current step before each step but the last", function()
@@ -197,7 +199,8 @@ describe("Following the plan (0.9.0 Task 2c)", function()
       -- all done: the route goes on in Ashenvale, a walk away
       local next1 = A.routePlan().steps[1]
       local t = ns.UI.Guide.target()
-      assert.same({ ASHENVALE, next1.x, next1.y, next1.actions[1][1] }, { t.mapID, t.x, t.y, t.questID })
+      local nx, ny = ns.UI.Guide.pointOf(next1)
+      assert.same({ ASHENVALE, nx, ny, next1.actions[1][1] }, { t.mapID, t.x, t.y, t.questID })
       assert.are_not.equal(p, A.plan(DARKSHORE))
       assert.same({}, env.errors)
     end)
@@ -921,10 +924,12 @@ describe("Following the plan (0.9.0 Task 2c)", function()
       assert.equal(q, A.plan(DARKSHORE))
       assert.same({ "1000:pickup", "1000:objective", "1000:turnin" }, acts(q.steps[1]))
       local t = ns.UI.Guide.target()
-      assert.same({ 1000, "pickup", q.steps[1].x, q.steps[1].y }, { t.questID, t.kind, t.x, t.y })
+      -- the giver's own spot: the step's place is the middle of its three actions
+      assert.same({ 1000, "pickup", 60, 20 }, { t.questID, t.kind, t.x, t.y })
+      assert.same({ 60, 20 }, { ns.UI.Guide.pointOf(q.steps[1]) })
       local wp = fake.waypoints[#fake.waypoints]
-      assert.near(q.steps[1].x / 100, wp.x, 1e-9)
-      assert.near(q.steps[1].y / 100, wp.y, 1e-9)
+      assert.near(0.60, wp.x, 1e-9)
+      assert.near(0.20, wp.y, 1e-9)
       -- the new plan is followed as any: the next results keep it
       local routes = ui.spy(ns.Engine, "route")
       assert.equal(q, result(g18(60.5, 20.6)))

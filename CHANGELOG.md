@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.8.4 — 11 December 2026 · Release
+*The dots lead to what the words name.*
+
+### Fixed
+- **The waypoint stands where the named thing is.** A step of the route can hold several things to do close to each other. The words named the first of them ("Pick up: ..."), but the waypoint and the dots led to the middle of the group, which could be well away from it. Now they lead to the quest giver for a pickup, to the turn-in place for a turn-in, and to the nearest spot of the objective for an objective. When that is done, they move on to the next thing of the step.
+
+### Notes
+- **Updating:** a /reload is enough (no new files).
+
 ## 1.8.3 — 11 December 2026 · Release
 *Quests you only hand in: the item first, then the hand-in.*
 

@@ -94,9 +94,10 @@ describe("The route goes on past the zone (0.9.0 Task 3)", function()
       assert.is_nil(A.leg(plan))
       local first = plan.steps[1]
       local t = Guide.target()
-      assert.same({ ASHENVALE, first.x, first.y, first.actions[1][1], first.actions[1][2] },
+      local fx, fy = Guide.pointOf(first)
+      assert.same({ ASHENVALE, fx, fy, first.actions[1][1], first.actions[1][2] },
         { t.mapID, t.x, t.y, t.questID, t.kind })
-      waypointAt(ASHENVALE, first.x, first.y)
+      waypointAt(ASHENVALE, fx, fy)
       -- the step names its zone: the section's place line
       assert.equal("Ashenvale", ns.UI.Section.frame.place:GetText())
       -- the book's "Your route" is the same plan
@@ -601,7 +602,7 @@ describe("The route goes on past the zone (0.9.0 Task 3)", function()
       assert.equal(1, ash())
       local plan = A.routePlan()
       assert.equal(ASHENVALE, plan.mapID)
-      assert.same({ ASHENVALE, plan.steps[1].x, plan.steps[1].y }, { t.mapID, t.x, t.y })
+      assert.same({ ASHENVALE, Guide.pointOf(plan.steps[1]) }, { t.mapID, t.x, t.y })
       -- the next results: no flapping, no plan made
       for i = 1, 3 do
         assert.same(t, result(mostlyDone(55 + i, 25)))
@@ -673,7 +674,7 @@ describe("The route goes on past the zone (0.9.0 Task 3)", function()
       t = result(s)
       local ash = A.routePlan()
       assert.equal(ASHENVALE, ash.mapID)
-      assert.same({ ASHENVALE, ash.steps[1].x, ash.steps[1].y }, { t.mapID, t.x, t.y })
+      assert.same({ ASHENVALE, Guide.pointOf(ash.steps[1]) }, { t.mapID, t.x, t.y })
       -- Darkshore's plan is made again in full when it is read again
       assert.are_not.equal(p, A.plan(DARKSHORE))
       assert.same({}, env.errors)

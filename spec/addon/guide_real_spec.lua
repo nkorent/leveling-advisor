@@ -169,10 +169,11 @@ end
         assert.same({ step }, plan.steps)
       end
       local t = Guide.target()
-      assert.same({ step.x, step.y, step.actions[1][1], step.actions[1][2] }, { t.x, t.y, t.questID, t.kind },
+      local x, y = Guide.pointOf(step)
+      assert.same({ x, y, step.actions[1][1], step.actions[1][2] }, { t.x, t.y, t.questID, t.kind },
         "the target before step " .. i)
       visited[i] = string.format("%.1f,%.1f", t.x, t.y)
-      want[i] = string.format("%.1f,%.1f", step.x, step.y)
+      want[i] = string.format("%.1f,%.1f", x, y)
       walk(step)
       if i < #steps then assert.equal(plan, ns.Advisor.plan(STV), "after step " .. i) end
       if i < #steps - 1 then assert.equal(steps, plan.steps) end

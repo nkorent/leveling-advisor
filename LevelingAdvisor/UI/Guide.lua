@@ -207,6 +207,41 @@ local function routeModel(plan, last, db)
   return modelFor.route
 end
 
+-- Where an open action of a step is done (1.8.4, the owner: "pise jedno, a tockice vode drugdje"):
+-- a step is a cluster of actions up to Tuning.HUB_RADIUS_YD apart and its place is the cluster's,
+-- so the waypoint could stand away from the one thing the words name. A pickup is at the quest's
+-- giver, a turn-in at its turn-in place (else the giver), an objective at its point nearest the
+-- step's place (the points of that objective when the action names one, else any). Only a point on
+-- the step's map counts; nil when the data has none (the step's place then stands).
+local function actionPoint(db, step, questID, kind, index)
+  local q = ns.Util.method(db, "quest", questID)
+  if type(q) ~= "table" then return nil end
+  local function on(p)
+    return type(p) == "table" and p.mapID == step.mapID and hasPoint(p) and p or nil
+  end
+  if kind == "pickup" then return on(q.giver) end
+  if kind == "turnin" then return on(q.turnIn) or on(q.giver) end
+  local best, bestD
+  for _, p in ipairs(type(q.points) == "table" and q.points or {}) do
+    local o = type(p) == "table" and p.objective
+    if on(p) and (index == nil or (type(o) == "table" and o.index == index)) then
+      local dx, dy = p.x - step.x, p.y - step.y
+      local d = dx * dx + dy * dy
+      if not bestD or d < bestD then best, bestD = p, d end
+    end
+  end
+  return best
+end
+
+-- The point the guide leads to for plan step `step` while action `a` ({ questID, kind,
+-- objectiveIndex }; its first action without one) is its target -> x, y (actionPoint, else the
+-- step's own).
+function Guide.pointOf(step, a)
+  a = a or step.actions[1]
+  local p = actionPoint(ns.Advisor.db, step, a[1], a[2], a[3]) or step
+  return p.x, p.y
+end
+
 -- The route's target: the plan the route goes on with (Advisor.routePlan: the top zone's, or the
 -- next zone's once its route ran out), its current leg while it leads there from away (a ride, as
 -- a Turn-in journey's: Journey.targetOf, with `zone` the plan's; once the ride is boarded, at where
@@ -235,7 +270,9 @@ local function routeTarget()
   for _, q in ipairs(step.quests or {}) do
     if q.questID == questID then label = q.name end
   end
-  return { mapID = step.place.mapID, x = step.place.x, y = step.place.y,
+  -- the point of the action the words name, not the cluster's (actionPoint)
+  local at = questID and kind and actionPoint(A.db, step.place, questID, kind, index) or step.place
+  return { mapID = at.mapID, x = at.x, y = at.y,
     questID = questID, kind = kind, objectiveIndex = index, label = label or step.title, actions = open }
 end
 
