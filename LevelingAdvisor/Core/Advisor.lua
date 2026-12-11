@@ -50,12 +50,118 @@ function Advisor.progressed()
   progressPending = true
 end
 
+local guidedTable -- defined below
+local LOST_ASKS, LOST_ASK_S = 10, 3 -- a lost character's place is asked for again: times, seconds apart
+local lostAsks = 0
+
+-- The optimised leveling guide's saved table for the character (1.9.0, LevelingAdvisorCharDB.guided:
+-- part, the guide they are on; done, the stops visited; at, the stop they stand at), set on the
+-- state while the setting is on (Engine/Guided.lua reads state.guided); nil while it is off. A stop
+-- they stood at (Advisor.guidedArrived) and walked away from is visited.
+local STOP_LEFT_YD = 40
+guidedTable = function(state)
+  local chardb = ns.chardb
+  if not (ns.Guided and type(state) == "table" and type(chardb) == "table"
+      and type(state.settings) == "table" and state.settings.fixedGuide == true) then return nil end
+  local saved = chardb.guided
+  if type(saved) ~= "table" then
+    saved = {}
+    chardb.guided = saved
+  end
+  if type(saved.done) ~= "table" then saved.done = {} end
+  local at = saved.at
+  if type(at) == "table" then
+    local yards = ns.Geo.distance(Advisor.db, { state.mapID, state.x, state.y }, { at[2], at[3], at[4] })
+    if state.mapID ~= at[2] or (yards or 0) > STOP_LEFT_YD then
+      saved.done[at[1]], saved.at = true, nil
+    end
+  end
+  state.guided = saved
+  return saved
+end
+
+-- Whether the live recommendation `rec` has a step to lead to in one of its first two zones.
+local function liveStep(rec, state)
+  local zones = type(rec) == "table" and type(rec.zones) == "table" and rec.zones or {}
+  for i = 1, math.min(2, #zones) do
+    local steps = ns.Engine.route(Advisor.db, state, zones[i].mapID, rec)
+    if type(steps) == "table" and steps[1] ~= nil then return true end
+  end
+  return false
+end
+
+-- The stop the guide shows now (Guided.scan's special on the last result), or nil.
+function Advisor.guidedStop()
+  local last = Advisor.last
+  local res = last and Advisor.db and ns.Guided and ns.Guided.scan(Advisor.db, last.state)
+  return res and res.special or nil, res
+end
+
+-- The character reached the stop the guide led to (UI/Guide.lua: its waypoint was cleared there).
+function Advisor.guidedArrived(key)
+  local stop = Advisor.guidedStop()
+  local saved = type(ns.chardb) == "table" and ns.chardb.guided
+  if not (stop and stop.key == key and (stop.kind == "f" or stop.kind == "h") and type(saved) == "table") then
+    return
+  end
+  saved.at = { key, stop.mapID, stop.x, stop.y }
+end
+
+-- The flight map opened ("f") or the Hearthstone was bound ("h") at the stop the guide shows:
+-- it is visited, and a fresh result moves the guide on.
+local STOP_NEAR_YD = 100
+function Advisor.guidedVisited(kind)
+  local stop = Advisor.guidedStop()
+  local saved = type(ns.chardb) == "table" and ns.chardb.guided
+  local last = Advisor.last
+  if not (stop and stop.kind == kind and type(saved) == "table" and type(saved.done) == "table") then return false end
+  local state = last.state
+  local yards = ns.Geo.distance(Advisor.db, { state.mapID, state.x, state.y }, { stop.mapID, stop.x, stop.y })
+  local api = Advisor.api or ns.Adapter.realApi()
+  local mapID, x, y = ns.Adapter.spot(api, Advisor.db)
+  if mapID ~= nil then yards = ns.Geo.distance(Advisor.db, { mapID, x, y }, { stop.mapID, stop.x, stop.y }) end
+  if not yards or yards > STOP_NEAR_YD then return false end
+  saved.done[stop.key], saved.at = true, nil
+  if Advisor.scheduler then Advisor.scheduler:request("open") end
+  return true
+end
+
+-- The dungeon run under way is left out (the guide page's "Skip this dungeon"): the route goes on
+-- with the next zone, and that dungeon is not turned to again.
+function Advisor.guidedSkipDungeon()
+  local saved = type(ns.chardb) == "table" and ns.chardb.guided
+  if not (type(saved) == "table" and saved.dungeon) then return end
+  if type(saved.dungeons) ~= "table" then saved.dungeons = {} end
+  saved.dungeons[saved.dungeon], saved.dungeon = true, nil
+  if Advisor.scheduler then Advisor.scheduler:request("open") end
+end
+
+-- The optimised guide starts again from the character's level (the guide page's "Start over
+-- from my level"): the kept part and stops are forgotten.
+function Advisor.guidedRestart()
+  if type(ns.chardb) == "table" then ns.chardb.guided = nil end
+  if Advisor.scheduler then Advisor.scheduler:request("open") end
+end
+
 function Advisor.compute(route)
   if not Advisor.db then return nil, "no-data" end
   Advisor.computes = (Advisor.computes or 0) + 1
   local api = Advisor.api or ns.Adapter.realApi()
   local t0 = now()
   local state = ns.Adapter.snapshot(api, ns.db, ns.chardb, Advisor.db)
+  -- a character whose place is not known yet (Adapter.snapshot's `lost`): no recommendation is
+  -- made from nowhere; the last result stands and the place is asked for again shortly, a few
+  -- times (after that the next quest or zone event asks)
+  if type(state) == "table" and state.lost then
+    lostAsks = lostAsks + 1
+    if lostAsks <= LOST_ASKS and type(C_Timer) == "table" and type(C_Timer.After) == "function" then
+      C_Timer.After(LOST_ASK_S, function()
+        if Advisor.scheduler then Advisor.scheduler:request("zone") end
+      end)
+    end
+    return nil, "lost"
+  end
+  lostAsks = 0
   local Plan = ns.Plan
   if type(state) == "table" and Plan then state.travelTo = Plan.travelTo(state) end
   -- what the zone routes time their legs with (Route.legs, 1.7.0): the player's speed, mounted,
@@ -64,7 +170,39 @@ function Advisor.compute(route)
   if type(state) == "table" and TM then
     state.travel = { speed = ns.Util.call(TM.speed), flights = ns.Util.call(TM.flights, Advisor.db) }
   end
+  local saved = guidedTable(state)
   local rec = ns.Engine.compute(Advisor.db, state)
+  if saved then
+    -- the optimised guide's place is kept: the part the character is on, the stops passed over
+    local res = ns.Guided.scan(Advisor.db, state)
+    if res then
+      if res.part then saved.part = res.part.name end
+      for key in pairs(res.passed) do saved.done[key] = true end
+      -- a dungeon run begun or ended (Guided's dungeonRun)
+      for _, key in ipairs(res.dungeonsEnded or {}) do
+        if type(saved.dungeons) ~= "table" then saved.dungeons = {} end
+        saved.dungeons[key] = true
+      end
+      saved.dungeon = res.dungeon
+      -- the live recommendation fills a level gap (Guided's fill): kept so that what it left in
+      -- the log is finished before the guide goes on
+      saved.filling = res.fill ~= nil or nil
+      -- closing (the other quests carried are finished first) with no step the live
+      -- recommendation can lead to: the guide goes on at once
+      if res.closing and not liveStep(rec, state) then
+        saved.filling = nil
+        ns.Guided.forget(state)
+        rec = ns.Engine.compute(Advisor.db, state)
+      elseif not res.fill then
+        saved.fillWide = nil
+      elseif not res.closing and not saved.fillWide and not liveStep(rec, state) then
+        -- no quest of one zone is left to fill the gap with: the ones that lead elsewhere count too
+        saved.fillWide = true
+        ns.Guided.forget(state)
+        rec = ns.Engine.compute(Advisor.db, state)
+      end
+    end
+  end
   local t1 = now()
   Advisor.last = { state = state, rec = rec, ms = (t0 and t1) and (t1 - t0) or nil }
   if progressPending then
@@ -264,6 +402,9 @@ function Advisor.init(deps)
   ns.Events.on("ZONE_CHANGED_NEW_AREA", request("zone"))
   ns.Events.on("PLAYER_REGEN_ENABLED", function() Advisor.scheduler:onCombatEnd() end)
   ns.Events.on("TRAINER_SHOW", function() Advisor.atTrainer() end)
+  -- the optimised guide's stops (1.9.0): a flight master's map opened, the Hearthstone bound
+  ns.Events.on("TAXIMAP_OPENED", function() Advisor.guidedVisited("f") end)
+  ns.Events.on("HEARTHSTONE_BOUND", function() Advisor.guidedVisited("h") end)
   -- only a setting the engine reads changes the result; every other one's listener redraws
   -- from the last result itself (the guide, turned on, asks for its own)
   local settingsChanged = request("settings")

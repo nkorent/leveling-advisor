@@ -113,13 +113,17 @@ def _coord(v):
 
 
 def _place(p: dict | None) -> list | None:
-    """{kind, id, map_id, x, y[, name]} -> [kind, id, mapID, x, y[, name]] (name: objects only)."""
+    """{kind, id, map_id, x, y[, name]} -> [kind, id, mapID, x, y[, name]] (name: objects and items).
+    An item place (a quest that starts from an item, placed where the item drops) goes on with
+    [, from, sources]: the names of what drops it and how many creatures and objects do."""
     if p is None:
         return None
     out = [_enum(KIND, p.get("kind"), "place kind"), p.get("id"), p.get("map_id"), _coord(p.get("x")),
            _coord(p.get("y"))]
     if p.get("kind") == "object" and p.get("name"):
         out.append(p["name"])  # field 6: only object places carry a name (NPCs are named by NPCs.lua)
+    if p.get("kind") == "item" and None not in (p.get("map_id"), p.get("x"), p.get("y")):
+        out += [p.get("name"), list(p.get("from") or []) or None, p.get("sources")]
     return out
 
 

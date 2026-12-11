@@ -762,7 +762,7 @@ local function copy(t)
 end
 
 ;(H.haveData() and describe or pending)("The zone prompt after a level up, on the shipped data", function()
-  local TANARIS, HINTERLANDS = 1446, 1425
+  local TANARIS, HINTERLANDS, FERALAS = 1446, 1425, 1444
   local ns, env, fake, A, Guide, db, state, done
 
   -- the owner's Orc Warrior (spec/addon/horde_tanaris_real_spec.lua): every Horde quest up to 44
@@ -786,9 +786,11 @@ end
     for _, id in ipairs(db:questIDs()) do
       local q = db:quest(id)
       local horde = (q.faction == 2 or q.faction == 3) and allows(q.raceMask, 2) and allows(q.classMask, 1)
+      -- Feralas a little further (1.9.0: The Gordunni Scroll, a quest that starts from an item, opens
+      -- a chain there that would outrank the Hinterlands)
       -- and The Ancient Egg (4787, level 50: nothing to fight, so a 46 takes it since 1.3.1), done:
       -- Tanaris keeps one quest for a 46
-      if (horde and not q.repeatable and q.level and q.level <= (q.zone == TANARIS and 48 or 44)) or id == 4787 then
+      if (horde and not q.repeatable and q.level and q.level <= (q.zone == TANARIS and 48 or q.zone == FERALAS and 47 or 44)) or id == 4787 then
         complete(id, 0)
       end
     end

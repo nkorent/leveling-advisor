@@ -74,13 +74,13 @@ local NOT_THEIRS = {
 -- A listed quest for this player: "todo", "done" or "waiting" (theirs, not done, nothing to
 -- do now), with its Unlock path when it waits on a chain; nil when it is none of theirs or
 -- not in the addon's data.
-local function listedState(db, state, id, pathOf)
+local function listedState(db, state, id, pathOf, anyColour)
   local q = db:quest(id)
   if not q then return nil end
   if state.completed and state.completed[id] then return "done" end
   if ns.Eligibility.logState(state, id) then return "todo" end
   local status, why = ns.Eligibility.check(db, q, state)
-  if status == "eligible" then return "todo" end
+  if status == "eligible" or (anyColour and why == "grey") then return "todo" end
   if status == "soon" then return "waiting" end
   if NOT_THEIRS[why] then return nil end
   if why ~= "prereq" then return "waiting" end -- level, too high, grey, ignored
@@ -90,17 +90,19 @@ local function listedState(db, state, id, pathOf)
 end
 
 -- A chain step to do now: in the addon's data, and in the log or takeable now (Unlock "start"
--- without a reason; a grey one has reason "grey").
-local function stepToDo(db, step)
+-- without a reason; a grey one has reason "grey", and counts with `anyColour`: a step that opens
+-- a dungeon quest is worth doing whatever it pays).
+local function stepToDo(db, step, anyColour)
   if not db:quest(step.questID) then return false end
-  return step.status == "progress" or (step.status == "start" and step.reason == nil)
+  return step.status == "progress"
+    or (step.status == "start" and (step.reason == nil or (anyColour == true and step.reason == "grey")))
 end
 
 -- The quests to do of a dungeon: its listed quests to do, then the steps to do of the chains
 -- its waiting quests are behind, each once. A "one of" group gives at most one: its option in
 -- the log, else its first to take now; none when an option is done or already counted.
 -- todo = { questID }, paths = { path } -> { questID, ... }
-local function questsToDo(db, todo, paths)
+local function questsToDo(db, todo, paths, anyColour)
   local out, seen = {}, {}
   local function add(id)
     if not seen[id] then seen[id] = true; out[#out + 1] = id end
@@ -118,7 +120,7 @@ local function questsToDo(db, todo, paths)
         end
         local list = byGroup[g]
         list[#list + 1] = step
-      elseif stepToDo(db, step) then
+      elseif stepToDo(db, step, anyColour) then
         add(step.questID)
       end
     end
@@ -136,10 +138,10 @@ local function questsToDo(db, todo, paths)
       groupSeen[key] = true
       local choice
       for _, s in ipairs(steps) do
-        if not choice and s.status == "progress" and stepToDo(db, s) then choice = s end
+        if not choice and s.status == "progress" and stepToDo(db, s, anyColour) then choice = s end
       end
       for _, s in ipairs(steps) do
-        if not choice and stepToDo(db, s) then choice = s end
+        if not choice and stepToDo(db, s, anyColour) then choice = s end
       end
       if choice then add(choice.questID) end
     end
@@ -169,12 +171,12 @@ end
 -- The dungeon's listed quests for this player, each once: the ones to do now (todo, their
 -- IDs), the Unlock paths of the ones waiting on a chain (waits), how many are theirs
 -- (applicable) and how many of those are done.
-local function listedQuests(db, state, d, pathOf)
+local function listedQuests(db, state, d, pathOf, anyColour)
   local todo, waits, applicable, done, seen = {}, {}, 0, 0, {}
   for _, id in ipairs(d.quests or {}) do
     if not seen[id] then
       seen[id] = true
-      local st, path = listedState(db, state, id, pathOf)
+      local st, path = listedState(db, state, id, pathOf, anyColour)
       if st then applicable = applicable + 1 end
       if st == "done" then done = done + 1 end
       if st == "todo" then todo[#todo + 1] = id end
@@ -185,11 +187,11 @@ local function listedQuests(db, state, d, pathOf)
 end
 
 -- The rank entry of a fitting dungeon (the fields Dungeons.rank lists).
-local function rankEntry(db, state, key, d, pathOf)
-  local todo, waits, applicable, done = listedQuests(db, state, d, pathOf)
+local function rankEntry(db, state, key, d, pathOf, anyColour)
+  local todo, waits, applicable, done = listedQuests(db, state, d, pathOf, anyColour)
   local best = Dungeons.bestLevel(d)
   return { key = key, d = d, bestLevel = best, gap = math.abs(state.level - best),
-    open = questsToDo(db, todo, waits),
+    open = questsToDo(db, todo, waits, anyColour),
     applicable = applicable, done = done, allDone = applicable > 0 and done == applicable }
 end
 
@@ -205,8 +207,9 @@ end
 
 -- Every fitting dungeon, best first: { key, d, bestLevel, gap, open = { questID, ... } (the
 -- quests to do), applicable (its listed quests for this character), done (of those), allDone }.
--- Empty with the dungeon setting off.
-function Dungeons.rank(db, state)
+-- Empty with the dungeon setting off. With `anyColour` (the optimised route's dungeon runs) a grey
+-- quest counts as one to do too.
+function Dungeons.rank(db, state, anyColour)
   local out = {}
   if state.settings and state.settings.dungeons == false then return out end
   local level = state.level
@@ -215,7 +218,7 @@ function Dungeons.rank(db, state)
   local pathOf = pathCache(db, state)
   for _, key in ipairs(db:dungeonKeys()) do
     local d = db:dungeon(key)
-    if fits(d, level, factionID) then out[#out + 1] = rankEntry(db, state, key, d, pathOf) end
+    if fits(d, level, factionID) then out[#out + 1] = rankEntry(db, state, key, d, pathOf, anyColour) end
   end
   table.sort(out, ranksBefore)
   return out

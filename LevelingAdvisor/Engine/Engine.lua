@@ -36,6 +36,8 @@ function Engine.compute(db, state)
   local candidates = ns.Candidates.build(db, state)
   local reach = ns.Travel.fromPlayer(db, state)
   local zones, here = ns.ZoneScore.rank(db, state, candidates, reach)
+  -- the optimised leveling guide (1.9.0): the zone its next steps are in goes first
+  if ns.Guided and ns.Guided.on(state) then zones = ns.Guided.pin(db, state, zones) end
   local sections = ns.Sections.build(db, state, candidates, zones)
   local dungeon = ns.Dungeons.recommend(db, state)
   local rec = { zones = zones, dungeon = dungeon, sections = sections, here = here }
@@ -61,6 +63,10 @@ Engine.candidates = candidatesFor
 -- the greedy route and the job that optimizes it in slices (RouteImprove.job), not the optimized
 -- route
 function Engine.route(db, state, mapID, rec, clock, keep, sliced)
+  -- the optimised leveling guide (1.9.0): its steps in its own order, nothing to optimize
+  if ns.Guided and ns.Guided.leads(db, state) then
+    return ns.Guided.route(db, state, mapID)
+  end
   return ns.Route.forZone(db, state, mapID, candidatesFor(db, state, rec), {
     dungeonKey = rec and rec.dungeon and rec.dungeon.key,
     clock = clock,

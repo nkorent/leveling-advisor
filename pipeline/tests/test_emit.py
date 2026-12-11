@@ -571,6 +571,13 @@ def test_forever_race_mask_is_an_exact_integer_literal(tmp_path):
     assert proc.returncode == 0, proc.stderr
 
 
+def test_item_place_carries_its_name_and_what_drops_it():
+    item = {"kind": "item", "id": 16305, "map_id": 1440, "x": 75.0, "y": 70.1, "name": "Sharptalon's Claw",
+            "from": ["Sharptalon"], "sources": 1}
+    assert _place(item) == [3, 16305, 1440, 75.0, 70.1, "Sharptalon's Claw", ["Sharptalon"], 1]
+    assert _place({"kind": "item", "id": 16305, "map_id": None, "x": None, "y": None}) == [3, 16305, None, None, None]
+
+
 def test_object_place_carries_name():
     obj = {"kind": "object", "id": 31, "map_id": 1429, "x": 50.04, "y": 60.0, "name": "Wanted Poster"}
     assert _place(obj) == [2, 31, 1429, 50.0, 60.0, "Wanted Poster"]

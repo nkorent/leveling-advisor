@@ -121,3 +121,64 @@ describe("hand-in quests", function()
     assert.is_false(ns.Adapter.handInsMoved(nil))
   end)
 end)
+
+-- 1.8.5: with an unknown place every zone is equally far and the richest zone anywhere wins (a
+-- new Undead was led to Durotar). The snapshot keeps the last place on a known map; a character
+-- never seen on one is lost, and the advisor waits.
+describe("a place the data does not know", function()
+  local function load()
+    return ui.load({ state = false, chardb = { settings = { guide = false } } })
+  end
+  local function api(mapID, x, y)
+    return {
+      faction = function() return "Alliance" end,
+      race = function() return 4 end,
+      class = function() return "DRUID", 11 end,
+      level = function() return 18 end,
+      xp = function() return 0 end,
+      xpMax = function() return 7300 end,
+      mapID = function() return mapID end,
+      position = function() return x, y end,
+      completed = function() return {} end,
+      logEntries = function() return {} end,
+      greyAtOrBelow = function() return nil end,
+    }
+  end
+
+  it("a known map is kept for the character; an unknown one, or none, reads as the kept place", function()
+    local ns = load()
+    local s = ns.Adapter.snapshot(api(1439, 0.374, 0.401), ns.db, ns.chardb, ns.Advisor.db)
+    assert.same({ 1439, 37.4, 40.1 }, { s.mapID, s.x, s.y })
+    assert.is_nil(s.lost)
+    assert.same({ 1439, 37.4, 40.1 }, ns.chardb.spot)
+    for _, map in ipairs({ 99999, false }) do
+      s = ns.Adapter.snapshot(api(map or nil, 0.5, 0.5), ns.db, ns.chardb, ns.Advisor.db)
+      assert.same({ 1439, 37.4, 40.1 }, { s.mapID, s.x, s.y })
+      assert.is_nil(s.lost)
+    end
+  end)
+
+  it("a character never seen on a known map is lost, and the advisor makes no result", function()
+    local ns = load()
+    local s = ns.Adapter.snapshot(api(nil), ns.db, ns.chardb, ns.Advisor.db)
+    assert.is_true(s.lost)
+    assert.is_nil(ns.chardb.spot)
+    ns.Advisor.api = api(nil)
+    local before = ns.Advisor.last
+    local rec, why = ns.Advisor.compute()
+    assert.is_nil(rec)
+    assert.equals("lost", why)
+    assert.equal(before, ns.Advisor.last)
+    -- once the place is known a result is made
+    ns.Advisor.api = api(1439, 0.374, 0.401)
+    assert.is_table(ns.Advisor.compute())
+    assert.equals(1439, ns.Advisor.last.state.mapID)
+  end)
+
+  it("without the data the spot is as read, never lost", function()
+    local ns = load()
+    local s = ns.Adapter.snapshot(api(99999, 0.5, 0.5), ns.db, ns.chardb)
+    assert.same({ 99999, 50, 50 }, { s.mapID, s.x, s.y })
+    assert.is_nil(s.lost)
+  end)
+end)

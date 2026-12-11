@@ -37,12 +37,15 @@ end
 -- carries its own mark. `words` (several pickups only) is the compact form for one-line
 -- places: "Pick up 4 quests from Marshal Dughan" for one giver, "Pick up 4 quests here" for
 -- several; turn-ins to several places "Turn in 4 quests here" (one place: the first line).
+-- A quest that starts from an item (place kind 3, 1.9.0: placed where the item drops) reads
+-- "Loot <item> from <what drops it> and use it to start <quest>", in short "Loot <item> from ...".
 local function placeModel(db, q, qname, entries, kind, names)
   local QI = ns.UI.QuestInfo
   local order, byKey, total, firstOK = {}, {}, 0, false
   for i, e in ipairs(entries) do
     local place = e.place
-    local name = type(place) == "table" and nonEmpty(QI.placeName(db, place, names)) or nil
+    local name = type(place) == "table"
+      and nonEmpty(place.kind == 3 and place.name or QI.placeName(db, place, names)) or nil
     if name then
       local key = place.kind .. ":" .. tostring(place.id)
       local g = byKey[key]
@@ -57,10 +60,18 @@ local function placeModel(db, q, qname, entries, kind, names)
   end
   local title = total > 1 and Locale.plural(total, "%d quests") or qname
   if not firstOK then return waypointModel(title) end
-  local lines = {}
+  local lines, itemWords = {}, nil
   for _, g in ipairs(order) do
     local npc, line = g.place.kind == 1, nil
-    if kind == "pickup" then
+    if kind == "pickup" and g.place.kind == 3 then
+      local from = type(g.place.from) == "table" and g.place.from[1] and ns.Util.nameList(g.place.from, #g.place.from)
+      local quests = ns.Util.nameList(g.quests, #g.quests)
+      line = { text = from and Locale.format("Loot %s from %s and use it to start %s", g.name, from, quests)
+        or Locale.format("Find %s and use it to start %s", g.name, quests), done = false }
+      if total == 1 then
+        itemWords = from and Locale.format("Loot %s from %s", g.name, from) or Locale.format("Find %s", g.name)
+      end
+    elseif kind == "pickup" then
       line = { text = Locale.format("Pick up %s from %s", ns.Util.nameList(g.quests, #g.quests), g.name), done = false }
     else
       local one = total > 1 and #g.quests == 1 and g.quests[1] -- the title names no quest: the line does
@@ -78,7 +89,7 @@ local function placeModel(db, q, qname, entries, kind, names)
       for _, n in ipairs(g.quests) do lines[#lines + 1] = { text = n, done = false } end
     end
   end
-  local words
+  local words = itemWords
   if kind == "pickup" and total > 1 then
     words = #order > 1 and Locale.plural(total, "Pick up %d quests here", Locale.number(total))
       or Locale.plural(total, "Pick up %d quests from %s", Locale.number(total), order[1].name)
@@ -189,7 +200,8 @@ TaskBox.actionIndex = indexOf
 -- bind and a trainer stop's trainer (1.8.0) are the client's own names (the label); otherwise the zone `to`'s name
 -- through the resolver, else the label, else its map ID.
 local function travelName(t, db, names)
-  if t.kind == "flight" or t.kind == "hearth" or t.kind == "train" then
+  if t.kind == "flight" or t.kind == "hearth" or t.kind == "train" or t.kind == "flightpath" or t.kind == "bind"
+      or t.kind == "dungeon" then
     local own = nonEmpty(t.label)
     if own then return own end
   end
@@ -219,6 +231,40 @@ local function travelModel(t, db, names)
     return { title = Locale.format("Visit your class trainer, %s", name),
       lines = { { text = L["Learn your new skills"], done = false } },
       words = Locale.format("Learn your new skills from %s", name) }
+  elseif k == "level" then
+    -- the optimised guide's stops (1.9.0, UI/Guide.lua): the level the next steps need, a flight
+    -- path to learn, an inn to bind at
+    local level = tonumber(t.level) or 0
+    return { title = Locale.format("Reach level %d", level),
+      lines = { { text = L["Fight the creatures around here until you level up"], done = false } },
+      words = Locale.format("Reach level %d: fight the creatures around here", level) }
+  elseif k == "flightpath" then
+    return { title = Locale.format("Get the flight path: %s", name),
+      lines = { { text = L["Talk to the flight master"], done = false } },
+      words = Locale.format("Get the flight path: %s", name) }
+  elseif k == "bind" then
+    return { title = Locale.format("Set your Hearthstone in %s", name),
+      lines = { { text = L["Talk to the innkeeper and make this inn your home"], done = false } },
+      words = Locale.format("Set your Hearthstone in %s", name) }
+  elseif k == "dungeon" then
+    -- the optimised guide's dungeon run: the dungeon quests of the log, each with what it asks for
+    local lines = {}
+    for _, id in ipairs(type(t.quests) == "table" and t.quests or {}) do
+      local q = method(db, "quest", id)
+      if type(q) == "table" then
+        local parts = {}
+        for _, o in ipairs(type(q.objectives) == "table" and q.objectives or {}) do
+          if nonEmpty(o.name) then
+            parts[#parts + 1] = ((tonumber(o.count) or 0) > 1 and (o.count .. " ") or "") .. o.name
+          end
+        end
+        local what = #parts > 0 and table.concat(parts, ", ") or nonEmpty(q.objectiveText)
+        local quest = nonEmpty(names("quest", id, q.name)) or tostring(q.name)
+        lines[#lines + 1] = { text = what and (quest .. ": " .. what) or quest, done = false }
+      end
+    end
+    return { title = Locale.format("Go into %s", name), lines = lines,
+      words = Locale.format("Go into %s and do your quests there", name) }
   elseif k == "boat" then
     title = Locale.format("Take the boat to %s", name)
   elseif k == "zeppelin" then

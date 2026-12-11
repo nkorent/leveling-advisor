@@ -13,6 +13,7 @@
   python -m pipeline walk --sample-fixture FILE   # the Lua specs' sample tiles (spec/fixtures/walk_sample.lua)
   python -m pipeline passes [--spf DIR] [--data DIR] [--census FILE] [--out DIR] [--report FILE]
   python -m pipeline trainers [--questiedb DIR] [--questie-blacklist FILE] [--out DIR] [--report FILE]
+  python -m pipeline guides [--questfarer DIR] [--out DIR] [--report FILE]
   python -m pipeline spawns [--data DIR] [--questiedb DIR] [--questie-blacklist FILE] [--out DIR] [--report FILE]
 """
 from __future__ import annotations
@@ -154,6 +155,11 @@ def cmd_trainers(args) -> int:
     return trainers.run(args, log=lambda m: print(m, flush=True))
 
 
+def cmd_guides(args) -> int:
+    from pipeline import guides
+    return guides.run(args, log=lambda m: print(m, flush=True))
+
+
 def cmd_spawns(args) -> int:
     from pipeline import spawns
     return spawns.run(args, log=lambda m: print(m, flush=True))
@@ -285,6 +291,11 @@ def main(argv=None) -> int:
     tr.add_argument("--out", default="LevelingAdvisor/Data")
     tr.add_argument("--report", default="data/build/trainers-report.json")
     tr.set_defaults(func=cmd_trainers)
+    gd = sub.add_parser("guides", help="fixed leveling guides (LevelingAdvisor/Data/Guides.lua) from Questfarer's guide files")
+    gd.add_argument("--questfarer", default="data/vendor/questfarer", help="Questfarer clone at the pinned commit")
+    gd.add_argument("--out", default="LevelingAdvisor/Data")
+    gd.add_argument("--report", default="data/build/guides-report.json")
+    gd.set_defaults(func=cmd_guides)
     args = ap.parse_args(argv)
     return args.func(args)
 

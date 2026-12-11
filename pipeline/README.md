@@ -26,6 +26,7 @@ Commands (from the repo root):
     .venv/bin/python -m pipeline passes                 # the walk graph's passes between zones -> LevelingAdvisor/Data/Passes.lua
     .venv/bin/python -m pipeline spawns                 # where the objectives' objects stand (QuestieDB) -> LevelingAdvisor/Data/Spawns.lua
     .venv/bin/python -m pipeline trainers               # where each class trains (QuestieDB) -> LevelingAdvisor/Data/Trainers.lua
+    .venv/bin/python -m pipeline guides                 # Questfarer's guide files (data/vendor/questfarer, pinned) -> Data/Guides.lua
     luajit tools/engine-smoke.lua                       # run the real engine on the generated Data files
 
 `build` needs `data/census/maps.json` and `data/curated/{zones,dungeons}.toml`; without them it exits 2.

@@ -273,3 +273,19 @@ golden walks) the same way before committing the new Passes.lua.
 | `Data/ZoneCells.lua` | `f0d5274d9e75625c09dccdcc582dd8e0b12c7dffdb023e8614e2dd1edc6385cd` |
 | `LICENSE` | `3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986` |
 | `THIRD_PARTY.md` | `c60304801c8ed43d6fc5ba073b85f61dac391e15e5ea3ade3fb8045d5d5ebf26` |
+
+## Questfarer (the optimised route's order)
+
+- Project: Questfarer by ORF Studio, https://github.com/slimbozs/Questfarer
+- Commit: `e468acadaa35bdf3b009de75be8a356e240082f7` (pinned in `pipeline/guides.py`), path `Questfarer/Guides/`
+- Local files: a clone under `data/vendor/questfarer/` (git-ignored, never committed):
+  `git clone https://github.com/slimbozs/Questfarer data/vendor/questfarer && git -C data/vendor/questfarer checkout <commit>`
+- **License:** GPL-3.0. Credits are in the root `NOTICE.md` and in the addon's about line.
+- What is used (`python -m pipeline guides` writes `LevelingAdvisor/Data/Guides.lua`): per guide its name,
+  faction, races, level range, map, `next`, `side`/`class`; per step the kind (accept, complete, turn in,
+  level, flight path, set Hearthstone), the quest IDs, the spot, the class and race filters and the
+  optional and elite flags.
+- Not used: the titles, NPC names, objective texts, tips, notes, flights, hearth and training steps, the
+  dungeon chain guides (the dungeon runs use our own `Engine/Dungeons.lua`), and all of Questfarer's code.
+- Simulator: `luajit tools/guided-sim.lua` plays every race and class through the route on the shipped data.
+

@@ -184,6 +184,35 @@ local function guideCmd(arg)
   end
 end
 
+-- /advisor route [on|off]: the optimised route (1.9.0, Engine/Guided.lua), the per-character
+-- setting "fixedGuide"; without a word it is switched over.
+local function routeAvailable()
+  return ns.Guided ~= nil and ns.Advisor ~= nil and ns.Guided.available(ns.Advisor.db) == true
+end
+
+local function routeCmd(arg)
+  if not routeAvailable() then say(L["The optimised route is not available."]); return end
+  local word = (arg or ""):lower()
+  local on = ns.Settings.get("fixedGuide") ~= true
+  if word == "on" then on = true elseif word == "off" then on = false end
+  ns.Settings.set("fixedGuide", on)
+  say(on and L["The optimised route is on."] or L["The optimised route is off."])
+end
+
+-- Once per character, at login: the optimised route exists and how to turn it on (the owner,
+-- 2026-12-11: "ne vidim nigdje da mogu sad upalit").
+if ns.Init and ns.Init.onReady then
+  ns.Init.onReady(function()
+    local c = ns.chardb
+    if type(c) ~= "table" or c.routeHint or not routeAvailable() then return end
+    c.routeHint = true
+    if ns.Settings.get("fixedGuide") ~= true then
+      say(Locale.format("New: an optimised route for your race and class, step by step. Type %s to turn it on.",
+        "/advisor route on"))
+    end
+  end)
+end
+
 -- /advisor journey: "Turn in finished quests"; /advisor journey stop: "Resume leveling guide"
 -- (Guide.resumeLeveling), which also says when no turn-in route was running.
 local function journeyCmd(arg)
@@ -261,6 +290,7 @@ local function help()
     { "/advisor tab [dx dy|reset]", L["nudge the quest-log bookmark tab"] },
     { "/advisor minimap", L["show or hide the minimap button"] },
     { "/advisor guide [on|off|resume]", L["a waypoint to your next step"] },
+    { "/advisor route [on|off]", L["the optimised route for your race and class"] },
     { "/advisor journey", L["Turn in finished quests"] },
     { "/advisor journey stop", L["Resume leveling guide"] },
     { "/advisor tracker reset", L["put the Leveling Advisor section back in its default spot"] },
@@ -289,6 +319,7 @@ function Slash.handle(msg)
   elseif name == "tab" then tabCmd(arg)
   elseif name == "minimap" then minimapCmd()
   elseif name == "guide" then guideCmd(arg)
+  elseif name == "route" then routeCmd(arg)
   elseif name == "journey" then journeyCmd(arg)
   elseif name == "tracker" or name == "box" then trackerCmd(arg)
   elseif name == "compass" then compassCmd(arg)

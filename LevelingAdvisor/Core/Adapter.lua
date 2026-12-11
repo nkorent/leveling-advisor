@@ -430,6 +430,26 @@ local function trainedAt(chardb, level)
   return type(chardb.trained) == "number" and chardb.trained or nil
 end
 
+-- Where the player is for the snapshot (1.8.5, the owner: a new Undead was led to Durotar): the
+-- spot (Adapter.spot) when its map is a zone of the data, which the character's saved variables
+-- then keep (chardb.spot = { mapID, x, y }); on a map the data does not know, or without one (the
+-- client's first moments after a login, a cave whose map has no parent), the spot kept last.
+-- With an unknown place every zone is equally far and the zone with the most XP anywhere wins,
+-- so a character that was never seen on a known map is `lost` (the 4th result, true): the
+-- advisor then waits for a place instead of recommending one (Advisor.compute). Without the data
+-- (questDB nil) the spot as read, never lost.
+local function locate(api, chardb, questDB)
+  local mapID, x, y = Adapter.spot(api, questDB)
+  if not questDB then return mapID, x, y end
+  if mapID ~= nil and ns.Util.method(questDB, "zone", mapID) ~= nil then
+    if type(chardb) == "table" then chardb.spot = { mapID, x, y } end
+    return mapID, x, y
+  end
+  local kept = type(chardb) == "table" and chardb.spot
+  if type(kept) == "table" and kept[1] ~= nil then return kept[1], kept[2], kept[3] end
+  return mapID, x, y, true
+end
+
 -- Returns a NEW PlayerState table on every call (Engine.route reuses
 -- candidates only for the same state table plus fingerprint). saved: the account's saved
 -- variables (LevelingAdvisorDB), chardb the character's; questDB (optional): the quest DB, for
@@ -442,7 +462,7 @@ function Adapter.snapshot(api, saved, chardb, questDB)
   local raceID = api.race()
   local classFile, classID = api.class()
 
-  local mapID, x, y = Adapter.spot(api, questDB)
+  local mapID, x, y, lost = locate(api, chardb, questDB)
   local level = api.level()
 
   local completed = {}
@@ -463,6 +483,7 @@ function Adapter.snapshot(api, saved, chardb, questDB)
     mapID = mapID,
     x = x,
     y = y,
+    lost = lost,
     greyAtOrBelow = api.greyAtOrBelow(),
     completed = completed,
     log = Adapter.shareItems(logOf(api, questDB), questDB, api.itemCount),

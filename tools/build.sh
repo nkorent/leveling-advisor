@@ -81,7 +81,7 @@ if [ "${LA_BUILD_SKIP_TESTS:-0}" != "1" ]; then
 fi
 
 missing=0
-for f in Meta Zones NPCs Dungeons Quests Walk0 Walk1 Walk2991 Passes Spawns Trainers; do
+for f in Meta Zones NPCs Dungeons Quests Walk0 Walk1 Walk2991 Passes Spawns Trainers Guides; do
   if [ ! -f "$ADDON/Data/$f.lua" ]; then
     echo "build: missing Data/$f.lua" >&2
     missing=1

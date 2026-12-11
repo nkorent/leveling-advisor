@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: Leveling Advisor
 ## Notes: Recommends zones, quests and dungeons for your level.
-## Version: 1.8.4
+## Version: 1.9.0
 ## IconTexture: Interface\AddOns\LevelingAdvisor\Media\Logo
 ## SavedVariables: LevelingAdvisorDB
 ## SavedVariablesPerCharacter: LevelingAdvisorCharDB
@@ -17,6 +17,7 @@ Data\Walk2991.lua
 Data\Passes.lua
 Data\Spawns.lua
 Data\Trainers.lua
+Data\Guides.lua
 
 Core\Locale.lua
 Locales\deDE.lua
@@ -44,6 +45,7 @@ Engine\ZoneScore.lua
 Engine\Sections.lua
 Engine\Dungeons.lua
 Engine\Route.lua
+Engine\Guided.lua
 Engine\RouteImprove.lua
 Engine\WalkGraph.lua
 Engine\WalkRoute.lua

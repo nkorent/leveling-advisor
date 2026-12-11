@@ -304,7 +304,7 @@ describe("Advisor", function()
       ns.Settings.set("elite", false)
       ns.Settings.set("dungeons", false)
       assert.same({ "settings", "settings" }, reasons)
-      assert.same({ elite = false, dungeons = false }, ns.Settings.forEngine())
+      assert.same({ elite = false, dungeons = false, fixedGuide = false }, ns.Settings.forEngine())
     end)
   end)
 

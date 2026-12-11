@@ -66,7 +66,7 @@ end
   end)
 
   it("stubs cover excluded prerequisites", function()
-    local stub = db:stub(6564)
+    local stub = db:stub(2318)
     assert.is_truthy(stub)
     assert.is_truthy(stub.name and stub.name ~= "")
     local total, missing = 0, 0
@@ -442,11 +442,11 @@ end
     assert.is_true(n > 1000, "paths: " .. n)
   end)
 
-  it("unlock path of 6565 shows the excluded quest 6564 as a named stub step", function()
-    local p = ns.Unlock.path(db, 6565, player("Horde", 2, "WARRIOR", 1, 24))
+  it("unlock path of 2338 shows the excluded quest 2318 as a named stub step", function()
+    local p = ns.Unlock.path(db, 2338, player("Horde", 2, "WARRIOR", 1, 40))
     local step
     for _, s in ipairs(p.steps) do
-      if s.questID == 6564 then step = s end
+      if s.questID == 2318 then step = s end
     end
     assert.is_truthy(step)
     assert.is_truthy(step.stub)

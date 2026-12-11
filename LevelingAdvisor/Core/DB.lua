@@ -20,7 +20,9 @@ end
 
 local function decodePlace(p)
   if not p then return nil end
-  return { kind = p[1], id = p[2], mapID = p[3], x = p[4], y = p[5], name = p[6] }
+  -- an item place (kind 3: the quest starts from an item, placed where it drops) also names what
+  -- drops it (from) and how many creatures and objects do (sources)
+  return { kind = p[1], id = p[2], mapID = p[3], x = p[4], y = p[5], name = p[6], from = p[7], sources = p[8] }
 end
 
 local function copyList(list)

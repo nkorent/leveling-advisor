@@ -85,11 +85,11 @@ end
     assert.equals(0, code, out)
     assert.is_nil(out:find("engine-smoke:", 1, true), out)
     local r = parse(out)
-    -- the TOC lists the eleven Data files (0.10.0: Walk0, Walk1 and Walk2991; 1.3.0: Passes; 1.4.0:
-    -- Spawns; 1.8.0: Trainers) and
+    -- the TOC lists the twelve Data files (0.10.0: Walk0, Walk1 and Walk2991; 1.3.0: Passes; 1.4.0:
+    -- Spawns; 1.8.0: Trainers; 1.9.0: Guides) and
     -- Core/DB.lua plus the Engine files (0.10.0: Engine/WalkGraph.lua and WalkRoute.lua; 1.1.0:
-    -- Engine/Estimate.lua and Along.lua; 1.3.0: Engine/Passes.lua, the 23rd; 1.8.0: Engine/Training.lua and Forecast.lua)
-    assert.same({ data = 11, engine = 25 }, r.files)
+    -- Engine/Estimate.lua and Along.lua; 1.3.0: Engine/Passes.lua, the 23rd; 1.8.0: Engine/Training.lua and Forecast.lua; 1.9.0: Engine/Guided.lua)
+    assert.same({ data = 12, engine = 26 }, r.files)
     -- the report counts what the Data files hold
     local D = ns.Data
     assert.same({ quests = count(D.quests), npcs = count(D.npcs), zones = count(D.zones),

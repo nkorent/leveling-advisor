@@ -62,6 +62,18 @@ SPF credits these upstream sources for the walking maps (its `THIRD_PARTY.md` at
 - **WoW: Forever client tables**, via wago.tools (https://wago.tools): taxi nodes and areas; Blizzard
   Entertainment's game data.
 
+## Questfarer (GPL-3.0)
+
+The order of steps of the optimised route (`Data/Guides.lua`) comes from the guides of Questfarer by ORF
+Studio (https://github.com/slimbozs/Questfarer, commit `e468acadaa35bdf3b009de75be8a356e240082f7`): which
+quest is accepted, done and handed in in which order for each race and class, the spot a guide names for
+an objective, the level a part asks for, and the flight masters and inns it stops at. Leveling Advisor's
+pipeline (`pipeline/guides.py`) reads Questfarer's generated guide files as data at build time and writes
+its own encoded list; Questfarer's code is never run, nothing of Questfarer is needed in game, and
+Leveling Advisor is not affiliated with it. Quest names, objectives, rewards, travel and the dungeon runs
+are Leveling Advisor's own. Questfarer is free software, licensed under the GNU General Public License
+version 3; its quest data in turn comes from QuestieDB (GPL-3.0).
+
 ## Blizzard's client tables (via wago.tools)
 
 The Deeprun Tram and the Rut'theran Village ↔ Darnassus portal positions are computed from the game

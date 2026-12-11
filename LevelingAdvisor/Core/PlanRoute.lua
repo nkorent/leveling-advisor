@@ -198,6 +198,11 @@ end
 -- outside the zone the route finishes.
 local function question(last, state, db, plan, changed, judge)
   if changed then route.from = nil end
+  -- the optimised guide (1.9.0) names the zone itself: nothing to ask
+  if ns.Guided and ns.Guided.leads(db, state) then
+    route.ask = nil
+    return
+  end
   if dead() then return end
   local here, mapID = type(last.rec) == "table" and last.rec.here, state.mapID
   if not (type(here) == "table" and mapID ~= nil and here.mapID == mapID) then return end
@@ -273,8 +278,11 @@ local function advance(last)
   end
   local state, db = last.state or EMPTY, Advisor.db
   local home = route.zone or rankedHere(zones, state)
-  local plan = finishing(route.finish, zones, state, db)
-  if not plan and home ~= route.finish then plan = finishing(home, zones, state, db) end
+  -- the optimised guide (1.9.0) goes on in its own order: no zone is finished first
+  local guided = ns.Guided and ns.Guided.leads(db, state)
+  if guided then route.finish, route.next = nil, nil end
+  local plan = not guided and finishing(route.finish, zones, state, db) or nil
+  if not guided and not plan and home ~= route.finish then plan = finishing(home, zones, state, db) end
   if plan then
     -- begun now: the route goes on from here, to the zone ranked first (pinned from now on, the
     -- player in the zone too: Plan.travelTo)

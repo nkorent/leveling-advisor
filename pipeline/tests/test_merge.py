@@ -1004,6 +1004,29 @@ def test_spawn_trust_per_map():
     assert check["overall"] == {**check["overall"], "comparable": 9, "matched": 7}
 
 
+def test_item_starter_is_placed_where_the_item_drops():
+    """A quest that starts from an item (1.9.0): the item is the giver, at the thick of the spawns of
+    what drops it; no drop source with a spawn on a trusted map leaves it without a giver."""
+    qdb = qdb_data(npcs={7: npc("A", name="Sharptalon"), 8: npc("A", name="Stray")},
+                   npc_spawns={7: [spot(x=75.0, y=70.0), spot(x=75.5, y=70.5), spot(x=10.0, y=10.0)],
+                               8: [spot(map_id=9999, x=1.0, y=1.0)]},
+                   object_spawns={5000: [spot(x=76.0, y=71.0)]})
+    qdb.objects = {5000: {"name": "Old Chest"}}
+    qdb.items = {16305: {"name": "Sharptalon's Claw", "npc_drops": [7, 8], "object_drops": [5000]},
+                 16306: {"name": "Lost Thing", "npc_drops": [8], "object_drops": []}}
+    item = {"kind": "item", "id": 16305, "map_id": None, "x": None, "y": None}
+    oogs = [oq(1, giver=item), oq(2, giver={**item, "id": 16306})]
+    zs = [qq(1, starter_npcs=None, starter_items=[16305]), qq(2, starter_npcs=None, starter_items=[16306])]
+    quests, report = run(oogs, zs, questiedb=qdb, trusted_maps={1439})
+    giver = quests[1]["giver"]
+    assert (giver["kind"], giver["id"], giver["map_id"]) == ("item", 16305, 1439)
+    assert (giver["x"], giver["y"]) in ((75.0, 70.0), (75.5, 70.5), (76.0, 71.0))   # never the stray spawn
+    assert giver["name"] == "Sharptalon's Claw" and giver["from"] == ["Sharptalon", "Old Chest"]
+    assert giver["sources"] == 2
+    assert quests[1]["provenance"]["giver"] == "questiedb"
+    assert report["excluded"] == {2: "no-giver-coords"}
+
+
 def test_giver_fill_single_candidate():
     qdb = qdb_data(npcs={7: npc("A")}, npc_spawns={7: [spot(x=40.0, y=50.0), spot(x=41.0, y=51.0)]},
                    object_spawns={5000: [spot(x=12.0, y=13.0)]})

@@ -1,0 +1,321 @@
+-- Engine/Guided.lua (1.9.0, the owner 2026-12-11: an optimised leveling guide per race and class
+-- that "fakat tocno zna svaki korak", dungeon quests and their chains included) on the shipped
+-- data: the chain per race and class, the place worked out from the character, the stops, the
+-- dungeon run, and the zone and route the engine gives while it leads.
+local H = require("spec.helpers.engine")
+
+if not H.haveData() then
+  describe("Guided (real data)", function() pending("the generated data is not built", function() end) end)
+  return
+end
+
+describe("Guided (real data)", function()
+  local ns, db
+  local RACES = { { "Alliance", 1 }, { "Alliance", 4 }, { "Alliance", 8 }, { "Alliance", 64 }, { "Alliance", 2 ^ 32 },
+    { "Horde", 2 }, { "Horde", 16 }, { "Horde", 32 }, { "Horde", 128 }, { "Horde", 2 ^ 33 } }
+
+  local function state(over)
+    local s = { faction = "Horde", raceMask = 16, classFile = "MAGE", classMask = 128, level = 1, mapID = 1420,
+      x = 30.2, y = 71.7, completed = {}, log = {}, ignored = {}, recordedXP = {},
+      settings = { elite = false, dungeons = false, fixedGuide = true }, guided = { done = {} } }
+    for k, v in pairs(over or {}) do s[k] = v end
+    return s
+  end
+
+  -- plays the guide forward as tools/guided-sim.lua does until stop(res) is true -> res, state
+  local function playUntil(s, stop, rounds)
+    for _ = 1, rounds or 400 do
+      local now = {}
+      for k, v in pairs(s) do now[k] = v end
+      s = now
+      local res = ns.Guided.scan(db, s)
+      if not res or stop(res, s) then return res, s end
+      s.guided.part = res.part.name
+      for k in pairs(res.passed) do s.guided.done[k] = true end
+      local sp = res.special
+      if sp and sp.kind == "l" then
+        s.level = sp.level
+      elseif sp then
+        s.guided.done[sp.key] = true
+      end
+      for _, a in ipairs(res.actions) do
+        if a[2] == "pickup" then s.log[a[1]] = {}
+        elseif a[2] == "objective" then s.log[a[1]] = { complete = true }
+        else s.log[a[1]] = nil; s.completed[a[1]] = true end
+        s.mapID, s.x, s.y = a.mapID, a.x, a.y
+      end
+    end
+    return nil, s
+  end
+
+  setup(function()
+    ns = H.load()
+    db = ns.DB.new(H.loadData({}).Data)
+  end)
+
+  it("has a chain from level 1 to the last levels for every race", function()
+    for _, r in ipairs(RACES) do
+      local chain = ns.Guided.chain(db, state({ faction = r[1], raceMask = r[2] }))
+      assert.is_true(#chain > 20, r[1] .. " " .. r[2])
+      assert.equals(1, chain[1].lo)
+      assert.is_true(chain[#chain].hi >= 58, chain[#chain].name)
+      for _, g in ipairs(chain) do assert.equals(r[1], g.faction) end
+    end
+  end)
+
+  it("puts a class's quest guides into the chain, and no other class's", function()
+    local function sides(class)
+      local names = {}
+      for _, g in ipairs(ns.Guided.chain(db, state({ classFile = class }))) do
+        if g.side then names[#names + 1] = g.class end
+      end
+      return names
+    end
+    local warlock = sides("WARLOCK")
+    assert.is_true(#warlock >= 2)
+    for _, class in ipairs(warlock) do assert.equals("WARLOCK", class) end
+    assert.same({}, sides("MAGE"))
+  end)
+
+  it("starts a new Undead with the first quest of Deathknell, as route steps", function()
+    local s = state()
+    local res = ns.Guided.scan(db, s)
+    assert.equals("Undead 1-6 Deathknell", res.part.name)
+    assert.equals(1420, res.mapID)
+    assert.same({ 363, "pickup" }, { res.actions[1][1], res.actions[1][2] })
+    local step = res.steps[1]
+    assert.equals(1420, step.mapID)
+    assert.same({ 363, "pickup" }, { step.actions[1][1], step.actions[1][2] })
+    assert.is_number(step.x)
+    assert.is_number(step.counts.pickup)
+  end)
+
+  it("works its place out from the character: a quest in the log is done and handed in next", function()
+    local res = ns.Guided.scan(db, state({ log = { [363] = { complete = true } } }))
+    local kinds = {}
+    for _, a in ipairs(res.actions) do
+      if a[1] == 363 then kinds[#kinds + 1] = a[2] end
+    end
+    assert.same({ "turnin" }, kinds)
+  end)
+
+  it("starts a character who turns it on later at the part for their level", function()
+    local res = ns.Guided.scan(db, state({ level = 30, mapID = 1413, x = 50, y = 50 }))
+    assert.is_true(res.part.hi >= 30)
+    assert.is_true(res.part.lo <= 30)
+  end)
+
+  it("goes on from the kept part, never back", function()
+    local res = ns.Guided.scan(db, state({ level = 30, guided = { done = {}, part = "Horde 14-21 The Barrens" } }))
+    assert.equals("Horde 14-21 The Barrens", res.part.name)
+  end)
+
+  it("names the level the next steps need", function()
+    local res, s = playUntil(state(), function(r) return r.special and r.special.kind == "l" end)
+    assert.is_table(res)
+    assert.is_true(res.special.level > s.level)
+    assert.equals(0, #res.actions)
+  end)
+
+  it("stops at a flight master or an inn on the character's map, and passes one over elsewhere", function()
+    local res, s = playUntil(state(), function(r) return r.special and r.special.kind ~= "l" end)
+    assert.is_table(res)
+    assert.is_true(res.special.kind == "f" or res.special.kind == "h")
+    assert.is_number(res.special.x)
+    assert.is_string(res.special.text)
+    -- visited: the guide goes on
+    s.guided.done[res.special.key] = true
+    local after = ns.Guided.scan(db, state({ level = s.level, completed = s.completed, log = s.log, mapID = s.mapID,
+      x = s.x, y = s.y, guided = s.guided }))
+    assert.is_true(after.special == nil or after.special.key ~= res.special.key)
+  end)
+
+  it("leads every race and class to level 58 or more without a dead end", function()
+    for _, r in ipairs(RACES) do
+      local s = state({ faction = r[1], raceMask = r[2], classFile = "WARRIOR", classMask = 1 })
+      local res, last = playUntil(s, function(x) return x.finished or (#x.actions == 0 and not x.special) end, 3000)
+      assert.is_table(res, r[1] .. " " .. r[2])
+      assert.is_true(res.finished, (res.part and res.part.name or "?") .. " for " .. r[1] .. " " .. r[2])
+      assert.is_true(last.guided.part ~= nil)
+    end
+  end)
+
+  -- plays the guide with its dungeon runs, as tools/guided-sim.lua -d does: the quests an entrance
+  -- names are finished there. -> the runs in order, { key, entered, pickups = {id}, handed = {id} }
+  local function playDungeons(s, rounds)
+    local runs, cur = {}, nil
+    for _ = 1, rounds do
+      local now = {}
+      for k, v in pairs(s) do now[k] = v end
+      s = now
+      local res = ns.Guided.scan(db, s)
+      if not res or res.finished then break end
+      s.guided.dungeons = s.guided.dungeons or {}
+      for _, k in ipairs(res.dungeonsEnded or {}) do s.guided.dungeons[k] = true end
+      s.guided.dungeon, s.guided.part = res.dungeon, res.part.name
+      for k in pairs(res.passed) do s.guided.done[k] = true end
+      if cur and cur.key ~= res.dungeon then cur = nil end
+      if res.dungeon and not cur then
+        cur = { key = res.dungeon, pickups = {}, handed = {} }
+        runs[#runs + 1] = cur
+      end
+      local sp = res.special
+      if sp and sp.kind == "l" then
+        s.level = sp.level
+      elseif sp and sp.kind == "d" then
+        cur.entered = true
+        for _, id in ipairs(sp.quests) do
+          local q = db:quest(id)
+          local t = q.turnIn or q.giver
+          if t and t.mapID then s.log[id] = { complete = true } else s.log[id] = nil; s.completed[id] = true end
+        end
+        s.mapID, s.x, s.y = sp.mapID, sp.x, sp.y
+      elseif sp then
+        s.guided.done[sp.key] = true
+      end
+      for _, a in ipairs(res.actions) do
+        if a[2] == "pickup" then
+          s.log[a[1]] = {}
+          if cur then cur.pickups[#cur.pickups + 1] = a[1] end
+        elseif a[2] == "objective" then
+          s.log[a[1]] = { complete = true }
+        else
+          s.log[a[1]] = nil
+          s.completed[a[1]] = true
+          if cur then cur.handed[#cur.handed + 1] = a[1] end
+        end
+        s.mapID, s.x, s.y = a.mapID, a.x, a.y
+      end
+    end
+    return runs, s
+  end
+
+  local function has(list, v)
+    for _, x in ipairs(list) do
+      if x == v then return true end
+    end
+    return false
+  end
+
+  it("turns to a dungeon: its quests, the entrance with what to do inside, the hand-ins", function()
+    local s = state({ faction = "Horde", raceMask = 2, classFile = "WARRIOR", classMask = 1, level = 20, mapID = 1413,
+      x = 52, y = 30, settings = { elite = true, dungeons = true, fixedGuide = true } })
+    local res = ns.Guided.scan(db, s)
+    assert.equals("WC", res.dungeon)
+    assert.equals("pickup", res.actions[1][2])
+    -- run or skipped: another dungeon or the chain goes on
+    local on = ns.Guided.scan(db, state({ faction = "Horde", raceMask = 2, classFile = "WARRIOR", classMask = 1, level = 20,
+      mapID = 1413, x = 52, y = 30, settings = s.settings, guided = { done = {}, dungeons = { WC = true } } }))
+    assert.is_true(on.dungeon ~= "WC")
+  end)
+
+  it("runs every dungeon it turns to up to the entrance and hands its quests in, for both sides", function()
+    for _, who in ipairs({ { "Horde", 2, 1411, 43.3, 68.5 }, { "Alliance", 1, 1429, 48.2, 42.9 } }) do
+      local runs = playDungeons(state({ faction = who[1], raceMask = who[2], classFile = "WARRIOR", classMask = 1,
+        mapID = who[3], x = who[4], y = who[5], settings = { elite = true, dungeons = true, fixedGuide = true } }), 6000)
+      assert.is_true(#runs >= 12, who[1] .. ": " .. #runs .. " runs")
+      local keys = {}
+      for _, r in ipairs(runs) do
+        keys[r.key] = true
+        assert.is_true(r.entered, who[1] .. " never reached the entrance of " .. r.key)
+        assert.is_true(#r.handed > 0, who[1] .. " handed nothing in for " .. r.key)
+      end
+      for _, key in ipairs({ "BFD", "RK", "U", "Z", "M", "BD" }) do
+        assert.is_true(keys[key], who[1] .. " never ran " .. key)
+      end
+    end
+  end)
+
+  it("walks the chain that opens a dungeon quest: The Defias Brotherhood before the Deadmines", function()
+    local runs = playDungeons(state({ faction = "Alliance", raceMask = 1, classFile = "WARRIOR", classMask = 1,
+      mapID = 1429, x = 48.2, y = 42.9, settings = { elite = true, dungeons = true, fixedGuide = true } }), 2500)
+    local d
+    for _, r in ipairs(runs) do
+      if r.key == "D" then d = r end
+    end
+    assert.is_table(d)
+    -- the chain's first step (a talk quest, handed in straight away) and the dungeon quest at its end
+    assert.is_true(has(d.handed, 65) or has(d.pickups, 166))
+    assert.is_true(has(d.handed, 166))
+  end)
+
+  it("finishes a run the character outgrows: the dungeon quests in the log are still handed in", function()
+    local res = ns.Guided.scan(db, state({ faction = "Horde", raceMask = 16, classFile = "WARRIOR", classMask = 1, level = 30,
+      mapID = 1421, x = 44, y = 43, log = { [92401] = { complete = true } },
+      settings = { elite = true, dungeons = true, fixedGuide = true }, guided = { done = {}, dungeon = "ROL" } }))
+    assert.equals("ROL", res.dungeon)
+    assert.equals(92401, res.actions[1][1])
+    assert.equals("turnin", res.actions[1][2])
+  end)
+
+  it("steps aside at a level the next steps need: the live recommendation fills the gap", function()
+    local res, s = playUntil(state(), function(r) return r.fill ~= nil end)
+    assert.is_table(res)
+    assert.is_true(res.fill > s.level)
+    assert.is_nil(res.mapID)
+    assert.is_false(ns.Guided.leads(db, s))
+    local fill = ns.Guided.filling(db, s)
+    assert.is_false(fill.closed)
+    -- the candidates: none of the route's own quests is taken meanwhile
+    for _, c in ipairs(ns.Candidates.build(db, s)) do
+      if c.baseStatus == "eligible" then assert.is_nil(fill.skip[c.quest.id], c.quest.name) end
+    end
+    -- the zone's route is the live one, not the guide's
+    local rec = ns.Engine.compute(db, s)
+    assert.is_nil(rec.zones[1] and rec.zones[1].guided)
+  end)
+
+  it("finishes the other quests carried before it goes on, and takes no new one meanwhile", function()
+    -- an Undead at level 12 with a quest of another zone's hub in the log, after a gap was filled
+    local other
+    for _, id in ipairs(db:questIDs()) do
+      local q = db:quest(id)
+      if not other and q.zone == 1421 and q.faction ~= 1 and not q.raceMask and not q.classMask and (q.requiredLevel or 0) <= 12
+          and q.points and q.points[1] and not q.dungeonQuest then
+        local own = false
+        for _, g in ipairs(ns.Guided.chain(db, state())) do
+          if (g.steps or ""):find("\t" .. id .. "\t", 1, true) or (g.steps or ""):find("+" .. id, 1, true) then own = true end
+        end
+        if not own then other = id end
+      end
+    end
+    assert.is_number(other)
+    local s = state({ level = 12, mapID = 1421, x = 43, y = 41, log = { [other] = { complete = false } },
+      guided = { done = {}, filling = true } })
+    local res = ns.Guided.scan(db, s)
+    if not (res.special and res.special.kind == "l") and not res.dungeon then
+      assert.is_true(res.closing)
+      assert.is_true(ns.Guided.filling(db, s).closed)
+      for _, c in ipairs(ns.Candidates.build(db, s)) do assert.is_true(c.baseStatus ~= "eligible", c.quest.name) end
+    end
+    -- without the kept mark the guide leads as ever
+    local plain = ns.Guided.scan(db, state({ level = 12, mapID = 1421, x = 43, y = 41, log = { [other] = { complete = false } } }))
+    assert.is_nil(plain.closing)
+  end)
+
+  it("knows the quests that start from an item: the item, where it drops and what drops it", function()
+    local q = db:quest(2)
+    assert.equals(3, q.giver.kind)
+    assert.equals(16305, q.giver.id)
+    assert.equals("Sharptalon's Claw", q.giver.name)
+    assert.same({ "Sharptalon" }, q.giver.from)
+    assert.equals(1440, q.giver.mapID)
+    assert.is_false(ns.Candidates.skipped(db, q))
+    -- a rare drop of a whole area is never recommended by the live guide
+    assert.is_true(ns.Candidates.skipped(db, db:quest(351)))
+  end)
+
+  it("makes the engine rank its zone first and route its steps, only while the setting is on", function()
+    local s = state()
+    local rec = ns.Engine.compute(db, s)
+    assert.equals(1420, rec.zones[1].mapID)
+    assert.is_true(rec.zones[1].guided)
+    local steps = ns.Engine.route(db, s, 1420, rec)
+    assert.is_true(steps[1].guided)
+    assert.same({}, ns.Engine.route(db, s, 1411, rec))
+    local off = state({ settings = { elite = false, dungeons = false, fixedGuide = false } })
+    local rec2 = ns.Engine.compute(db, off)
+    assert.is_nil(rec2.zones[1].guided)
+    assert.is_nil(ns.Guided.scan(db, off))
+  end)
+end)

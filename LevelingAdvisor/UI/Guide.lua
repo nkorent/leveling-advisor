@@ -294,17 +294,39 @@ local function trainTarget()
     label = type(m) == "table" and (m.words or m.title) or travel.label }
 end
 
--- A running Turn-in journey's step goes first, then a trainer stop.
-local function findTarget()
-  if journeying() then return ns.UI.Journey.target() end
-  return trainTarget() or routeTarget()
+-- The optimised guide's stop (1.9.0, Engine/Guided.lua's special): a level the next steps need,
+-- a flight path to learn, an inn to bind at or a dungeon to run, while it is the first thing open. A ride-shaped
+-- target as the trainer stop's (travel.kind "level" | "flightpath" | "bind"), with `stop` its key.
+-- A flight master or an inn on another map waits: the route's legs lead to its zone first.
+local STOP_KIND = { l = "level", f = "flightpath", h = "bind", d = "dungeon" }
+-- A level to reach ("l") is no stop of its own: the live route's step leads meanwhile, and the
+-- stop shows only when that has none (`levelStop`).
+local function guidedTarget(levelStop)
+  local A = ns.Advisor
+  local last = A and A.last
+  if not (last and A.db and type(A.guidedStop) == "function") then return nil end
+  local sp = A.guidedStop()
+  if not (sp and hasPoint(sp)) then return nil end
+  if (sp.kind == "l") ~= (levelStop == true) then return nil end
+  if (sp.kind == "f" or sp.kind == "h") and sp.mapID ~= last.state.mapID then return nil end
+  local travel = { kind = STOP_KIND[sp.kind], to = sp.mapID, label = sp.text, level = sp.level,
+    quests = sp.quests }
+  local m = ns.UI.TaskBox.model({ travel = travel }, A.db, nil, nil, ns.Util.name)
+  return { mapID = sp.mapID, x = sp.x, y = sp.y, kind = "travel", travel = travel, stop = sp.key,
+    label = type(m) == "table" and (m.words or m.title) or travel.label }
 end
 
--- Whether the guide's target is a trainer stop: the route's own current step then comes after it
--- (the section's "Next:" starts with it).
+-- A running Turn-in journey's step goes first, then a trainer stop, then the optimised guide's stop.
+local function findTarget()
+  if journeying() then return ns.UI.Journey.target() end
+  return trainTarget() or guidedTarget() or routeTarget() or guidedTarget(true)
+end
+
+-- Whether the guide's target is a trainer stop or the optimised guide's stop: the route's own
+-- current step then comes after it (the section's "Next:" starts with it).
 function Guide.trainStop()
   if journeying() then return false end
-  return ns.Util.safe(trainTarget) ~= nil
+  return ns.Util.safe(trainTarget) ~= nil or ns.Util.safe(guidedTarget) ~= nil
 end
 
 -- The next step of the route: { mapID, x, y, questID, kind, objectiveIndex, label, actions }
@@ -602,6 +624,8 @@ local function onWaypointUpdated()
   if who == "none" and arrived(p) then
     setSpot(nil)
     setReached(lastKey)
+    -- the optimised guide's stop was reached: visited once they walk on (Advisor.guidedArrived)
+    if current and current.stop and ns.Advisor.guidedArrived then ns.Advisor.guidedArrived(current.stop) end
     return "reached"
   end
   setPaused(true, who == "none" and "removed" or "replaced")

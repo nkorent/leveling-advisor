@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.9.0 — 11 December 2026 · Release
+*An optimised route for your race and class, step by step, with the dungeons on the way.*
+
+### New
+- **Optimised route.** A switch on the "Advisor Leveling Guide" page (and in the options: "Guide: follow the optimised route for your race and class"). On, the guide no longer plans from your quests and level: it follows a fixed route written for your race and class from level 1 to 60. Every quest to pick up, do and hand in comes in a set order, zone part after zone part, and the page shows the part you are on and the parts that come next. It is off by default and kept per character.
+- **Stops on the route.** The route names the flight paths to learn and the inns to bind your Hearthstone at. Rides between zones, the way on the map and the class trainer stops work as before.
+- **No grinding between levels.** Where the route's next quests need a level you do not have yet, the guide steps aside and leads you through other quests nearby until you reach it: first quests that start and end in one zone, then any other. The route's own quests are left for the route. Once you have the level, the quests you still carry from this are finished first, and no new one is taken. The page says "Other quests until level 12, then: <part>". Only when no quest is left at all does it say "Reach level 12: fight the creatures around here".
+- **Dungeons on the route.** Once you are at a dungeon's best level and it has quests for you, the guide turns to the dungeon: it leads you to every quest of the dungeon, through the quest chains that open more of them (grey steps too, and quests that only ask you to talk to someone are handed in straight away), then to the entrance, and lists there what each quest asks for inside. After the run it leads you to the hand-ins and goes on with the route, or with the next dungeon that is due. A run you outgrow half way is still finished. "Skip this dungeon" leaves one out.
+- **Quests that start from an item.** 83 quests that begin with an item you loot are now in the data, 46 of them on the optimised route: "Loot Sharptalon's Claw from Sharptalon and use it to start Sharptalon's Claw". The step stands where the item drops. The live guide recommends them too, except items that drop rarely from a whole area's creatures (the OOX distress beacons).
+- **/advisor route [on|off]** turns the optimised route on or off, and a chat line says once per character that it exists.
+- **Class quests** of your class are part of the route where their level begins.
+- **Start over from my level** on the guide page puts you at the part for your level again.
+
+### Fixed
+- **A new character is no longer sent to another race's zone.** Right after logging in the game does not say yet where the character is. The addon then picked the zone with the most XP anywhere, and kept it once the place was known: a new Undead was told to take the zeppelin to Durotar. Now it waits for the place, and uses the last known one for a character it has seen before.
+
+### Good to know
+- The route's order comes from Questfarer by ORF Studio (GPL-3.0, https://github.com/slimbozs/Questfarer), read as data when the addon is built. Quest names, objectives, rewards and travel are Leveling Advisor's own. See NOTICE.md.
+- The route leads only to quests in the addon's data: 1747 of the route's 1849 quests. The rest (mostly quests the addon's sources disagree on) are passed over; other quests fill what they leave.
+- The game's quest log is limited. With many dungeon quests collected at once the log can fill up; hand some in or skip the dungeon.
+- Elite and group quests of the route follow "Include elite and group quests".
+- Turning the route on at a higher level starts at the part for your level; quests you have done or carry are passed over.
+- **Updating:** restart the game client (new files: Data/Guides.lua, Engine/Guided.lua).
+
 ## 1.8.4 — 11 December 2026 · Release
 *The dots lead to what the words name.*
 

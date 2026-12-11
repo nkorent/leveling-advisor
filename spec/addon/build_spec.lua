@@ -116,7 +116,7 @@ describe("tools/build.sh", function()
     writeData(dir, {
       Meta = "local _, ns = ...\nns.Data = ns.Data or {}\nns.Data.meta = {built = \"x\", provisional = true}\n",
       Zones = stub, NPCs = stub, Dungeons = stub, Quests = stub, Walk0 = stub, Walk1 = stub, Walk2991 = stub,
-      Passes = stub, Spawns = stub, Trainers = stub,
+      Passes = stub, Spawns = stub, Trainers = stub, Guides = stub,
     })
     local code, out = build(tmp, dir)
     local zip = zipIn(out, tmp, "%-provisional")
@@ -131,7 +131,7 @@ describe("tools/build.sh", function()
     local dir = tmp .. "/LevelingAdvisor"
     local stub = "local _, ns = ...\n"
     writeData(dir, { Meta = stub, Zones = stub, NPCs = stub, Dungeons = stub, Quests = stub, Walk0 = stub,
-      Walk1 = stub, Walk2991 = stub, Passes = stub, Spawns = stub, Trainers = stub })
+      Walk1 = stub, Walk2991 = stub, Passes = stub, Spawns = stub, Trainers = stub, Guides = stub })
     local code, out = build(tmp, dir)
     local zip = zipIn(out, tmp, "")
     run("rm -rf " .. tmp)
@@ -149,7 +149,7 @@ describe("tools/build.sh", function()
     local code, out = build(tmp, dir)
     assert.are.equal(1, code, out)
     assert.is_truthy(out:find("missing Data/Walk1.lua", 1, true), out)
-    writeData(dir, { Walk1 = stub, Passes = stub, Spawns = stub, Trainers = stub, Walk2991 = "-- " .. string.rep("x", 3000000) .. "\n" })
+    writeData(dir, { Walk1 = stub, Passes = stub, Spawns = stub, Trainers = stub, Guides = stub, Walk2991 = "-- " .. string.rep("x", 3000000) .. "\n" })
     code, out = build(tmp, dir)
     run("rm -rf " .. tmp)
     assert.are.equal(1, code, out)

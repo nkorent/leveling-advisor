@@ -14,13 +14,16 @@ local PANEL_NAME = "Leveling Advisor"
 -- compassPos (default nil). wayMap, wayMinimap: the way to the guide's waypoint on the world map
 -- and on the minimap (0.10.0; Core/Way.lua looks for it while either is on).
 -- trainerStops: the guide's stop at the class trainer when new skills are due (1.8.0, UI/Guide.lua).
+-- fixedGuide: the guide follows the fixed, step-by-step route written for the character's race and
+-- class (1.9.0, Engine/Guided.lua), not the live recommendation; per character, off by default.
 -- pinScale, fontScale, windowScale, compassScale: the map icon, text, window and compass sizes
 -- (Settings_.RANGES). sectionSteps: how many next steps the section shows (0.9.0); it changes no
 -- route, so it is not an engine setting.
 Settings_.DEFAULTS = { elite = true, dungeons = true, pinsAll = true, recorder = true, minimap = true,
   giverRibbon = true, guide = true, markerIcon = 7, taskBox = true, sectionCollapsed = false,
   compass = true, pinScale = 1, fontScale = 1, windowScale = 1,
-  compassScale = 1, sectionSteps = 5, wayMap = true, wayMinimap = true, trainerStops = true }
+  compassScale = 1, sectionSteps = 5, wayMap = true, wayMinimap = true, trainerStops = true,
+  fixedGuide = false }
 
 -- The sizes, each a factor of the normal size: the world map's pins (UI/MapPins.lua), the
 -- addon's text (UI/Style.lua font objects), the book window (UI/Window.lua) and the compass
@@ -36,7 +39,7 @@ Settings_.RANGES = {
 
 -- Kept per character (LevelingAdvisorCharDB.settings, made on the first write);
 -- every other key is per account (LevelingAdvisorDB.settings).
-Settings_.PER_CHARACTER = { guide = true }
+Settings_.PER_CHARACTER = { guide = true, fixedGuide = true }
 
 -- What each setting does: the tooltip of its control on the Options page, and of the book's footer
 -- toggles and resize grip (UI/Window.lua; Settings_.tip).
@@ -49,6 +52,7 @@ local TIPS = {
   giverRibbon = L["When checked, a quest giver's window says when the advisor recommends the quest."],
   guide = L["When checked, the waypoint moves to your next step on its own."],
   trainerStops = L["When checked, the guide leads you to your class trainer first when new skills are due and one is on your way."],
+  fixedGuide = L["When checked, the guide follows a fixed route written for your race and class: every quest to pick up, do and hand in, in order, with the flight paths and inns on the way. When unchecked, it plans from your quests and level as you play."],
   taskBox = L["Shows what to do at the waypoint next to the quest tracker."],
   compass = L["Shows an arrow at the top of the screen that points to your waypoint."],
   wayMap = L["When checked, the world map shows gold dots along the walking way to your waypoint: along roads, round cliffs and water. Where the addon does not know the ground, it shows none."],
@@ -81,6 +85,7 @@ local OPTIONS = {
   { key = "giverRibbon", label = L["Mark recommended quests at quest givers"] },
   { key = "guide", label = L["Guide: set a waypoint to the next step automatically"] },
   { key = "trainerStops", label = L["Guide: stop at your class trainer when new skills are due"] },
+  { key = "fixedGuide", label = L["Guide: follow the optimised route for your race and class"] },
   { key = "taskBox", label = L["Show the Leveling Advisor section next to the quest tracker"] },
   { key = "compass", label = L["Show the compass"] },
   { key = "wayMap", label = L["Show the way on the world map"] },
@@ -134,7 +139,7 @@ end
 
 -- The settings the engine reads (the player state's `settings`): only a change to one of
 -- them asks the advisor for a compute (Core/Advisor.lua).
-Settings_.ENGINE = { elite = true, dungeons = true }
+Settings_.ENGINE = { elite = true, dungeons = true, fixedGuide = true }
 
 function Settings_.forEngine()
   local out = {}
@@ -145,7 +150,7 @@ end
 function Settings_.aboutLine()
   local meta = ns.Data and ns.Data.meta
   local game = meta and meta.gameData
-  return Locale.format("Leveling Advisor %s — GPL-3.0 — data: QuestieDB Forever (GPL-3.0), outof.games, OpenMap (MIT), Blizzard client tables (wago.tools), an in-game census of map sizes and your own recorder; walking maps: Shortest Path Forever (GPL-3.0-or-later).",
+  return Locale.format("Leveling Advisor %s — GPL-3.0 — data: QuestieDB Forever (GPL-3.0), outof.games, OpenMap (MIT), Blizzard client tables (wago.tools), an in-game census of map sizes and your own recorder; walking maps: Shortest Path Forever (GPL-3.0-or-later); route order: Questfarer (GPL-3.0).",
     tostring(ns.VERSION)) .. " "
     .. (game and Locale.format("Game data %s.", tostring(game)) or L["Game data not built."])
 end

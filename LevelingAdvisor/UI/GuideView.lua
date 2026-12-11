@@ -69,9 +69,23 @@ local function nowText(ctx)
   return tostring(t.label) .. " (" .. zoneName(ctx.db, t.mapID) .. ")", t
 end
 
+-- The optimised route (1.9.0, Engine/Guided.lua) for the page's state: whether the data has one,
+-- whether it leads, and its place (Guided.scan) while it does.
+local function fixedRoute(ctx)
+  local G = ns.Guided
+  if not (G and G.available(ctx.db)) then return false end
+  local on = ns.Settings.get("fixedGuide") == true
+  return true, on, on and type(ctx.state) == "table" and G.scan(ctx.db, ctx.state) or nil
+end
+
 local function refreshAhead(ctx)
   local zones, done = nil, false
-  if ns.Ahead then zones, done = ns.Ahead.zones() end
+  local _, fixed, place = fixedRoute(ctx)
+  if fixed and place then
+    zones, done = ns.Guided.ahead(ctx.db, ctx.state, AHEAD_ROWS), true
+  elseif ns.Ahead then
+    zones, done = ns.Ahead.zones()
+  end
   for i = 1, AHEAD_ROWS do
     local z = zones and zones[i]
     -- the last line may still grow (its zone is played on): shown once the forecast is finished
@@ -86,10 +100,13 @@ local function refreshAhead(ctx)
     status = L["Working out the way ahead…"]
   elseif #zones == 0 then
     status = L["No zones to recommend right now."]
+  elseif fixed and place then
+    status = L["The next parts of your optimised route."]
   else
     status = AHEAD_NOTE
   end
   view.aheadNote:SetText(status)
+  view.restart:SetShown(fixed == true)
 end
 
 local function build(leftParent, rightParent)
@@ -116,8 +133,19 @@ local function build(leftParent, rightParent)
     if G.enabled() and G.paused() then G.continue() else G.setEnabled(not G.enabled()) end
   end)
 
+  -- the optimised route's switch (1.9.0) and, while it leads, the part the character is on
+  view.fixed = Style.button(left, L["Optimised route: Off"], 190)
+  view.fixed:SetPoint("LEFT", view.toggle, "RIGHT", 8, 0)
+  view.fixed:SetScript("OnClick", function()
+    ns.Settings.set("fixedGuide", ns.Settings.get("fixedGuide") ~= true)
+  end)
+  Style.tooltip(view.fixed, L["Optimised route"], L["A fixed route for your race and class, step by step from level 1 to 60: every quest to pick up, do and hand in, in order. Click to turn it on or off. Off, the guide plans from your quests and level as you play."])
+  view.fixedNote = Style.text(left, "QuestFont", Style.INK_SOFT)
+  view.fixedNote:SetPoint("TOPLEFT", view.toggle, "BOTTOMLEFT", 0, -8)
+  view.fixedNote:SetWidth(W)
+
   view.nowHeading = Style.heading(left, L["Now"])
-  view.nowHeading:SetPoint("TOPLEFT", view.toggle, "BOTTOMLEFT", 0, -16)
+  view.nowHeading:SetPoint("TOPLEFT", view.fixedNote, "BOTTOMLEFT", 0, -12)
   view.now = Style.text(left, "QuestFont", Style.INK)
   view.now:SetPoint("TOPLEFT", view.nowHeading, "BOTTOMLEFT", 0, -10)
   view.now:SetWidth(W)
@@ -156,9 +184,26 @@ local function build(leftParent, rightParent)
   view.aheadNote:SetPoint("TOPLEFT", right, "TOPLEFT", 0, -(34 + AHEAD_ROWS * 24 + 10))
   view.aheadNote:SetWidth(W)
 
+  view.restart = Style.button(right, L["Start over from my level"], 200)
+  view.restart:SetPoint("TOPLEFT", view.aheadNote, "BOTTOMLEFT", 0, -12)
+  view.restart:SetScript("OnClick", function()
+    if ns.Advisor.guidedRestart then ns.Advisor.guidedRestart() end
+  end)
+  Style.tooltip(view.restart, L["Start over from my level"], L["Forgets where you are on the optimised route and starts again at the part for your level. Quests you have done or carry are passed over."])
+
+  view.skipDungeon = Style.button(right, L["Skip this dungeon"], 200)
+  view.skipDungeon:SetPoint("TOPLEFT", view.restart, "BOTTOMLEFT", 0, -8)
+  view.skipDungeon:SetScript("OnClick", function()
+    if ns.Advisor.guidedSkipDungeon then ns.Advisor.guidedSkipDungeon() end
+  end)
+  Style.tooltip(view.skipDungeon, L["Skip this dungeon"], L["Leaves this dungeon out: the optimised route goes on with your next zone. The dungeon's quests you carry stay in your log."])
+
   local function redraw()
     if UI.isShown() and UI.current().kind == "guide" then UI.refresh() end
   end
+  ns.Settings.onChange(function(key)
+    if key == "fixedGuide" then redraw() end
+  end)
   if ns.Ahead then ns.Ahead.onChange(redraw) end
   if UI.Guide then UI.Guide.onChange(redraw) end
   return left, right
@@ -171,6 +216,27 @@ local function update(_, ctx)
     view.toggle:SetText(G.label())
     Style.tooltip(view.toggle, G.toggleTip())
   end
+  local has, fixed, place = fixedRoute(ctx)
+  view.fixed:SetShown(has)
+  view.fixed:SetText(fixed and L["Optimised route: On"] or L["Optimised route: Off"])
+  local note = ""
+  if fixed and place then
+    if place.finished then
+      note = L["The optimised route has nothing left for this character."]
+    elseif place.dungeon then
+      local d = ctx.db:dungeon(place.dungeon)
+      note = Locale.format("Preparing a dungeon: %s", tostring(d and d.name or place.dungeon))
+    elseif place.closing then
+      note = Locale.format("Finishing the other quests you carry, then: %s", tostring(place.part and place.part.name))
+    elseif place.fill then
+      note = Locale.format("Other quests until level %d, then: %s", place.fill, tostring(place.part and place.part.name))
+    else
+      note = Locale.format("Following: %s", tostring(place.part and place.part.name))
+    end
+    note = note .. "\n" .. L["Route order: Questfarer by ORF Studio (GPL-3.0)."]
+  end
+  view.fixedNote:SetText(note)
+  view.skipDungeon:SetShown(fixed == true and place ~= nil and place.dungeon ~= nil)
   local text, target = nowText(ctx)
   view.now:SetText(text)
   view.nowMap.place = target

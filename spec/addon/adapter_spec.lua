@@ -46,7 +46,7 @@ describe("Adapter.snapshot", function()
     assert.is_true(s.log[4730].complete)
     assert.is_true(s.completed[965])
     assert.equals(ns.db.recorder.xp, s.recordedXP)
-    assert.same({ elite = true, dungeons = true }, s.settings)
+    assert.same({ elite = true, dungeons = true, fixedGuide = false }, s.settings)
   end)
 
   it("returns a new table each call", function()

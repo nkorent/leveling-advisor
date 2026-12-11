@@ -22,8 +22,10 @@ local function planKey(last)
     if on then ignored[#ignored + 1] = tostring(id) end
   end
   table.sort(ignored)
+  -- the optimised guide's segment (1.9.0): its steps are the plan, so another segment is another plan
+  local guided = ns.Guided and ns.Guided.key(ns.Advisor and ns.Advisor.db, state) or ""
   last.planKey = table.concat({ tostring(settings.elite), tostring(settings.dungeons),
-    table.concat(ignored, ",") }, "|")
+    table.concat(ignored, ","), guided }, "|")
   return last.planKey
 end
 

@@ -61,6 +61,13 @@ usable because a candidate's trusted spawns are scattered or split across maps, 
 questie-giver-ambiguous; with no candidate, or only candidates without a spawn on a trusted map (or
 of the wrong faction), it stays no-giver-coords.
 
+Item starters (1.9.0): a quest still without a giver point whose giver is an item (oog) or that
+has no oog giver, and whose QuestieDB starters name an item, gets that item as its giver
+(``_item_giver``): kind "item", placed at the spawn, on a trusted map, of the creatures and objects
+that drop it with the most other such spawns within GIVER_SPREAD, with the item's name, up to
+ITEM_SOURCE_NAMES names of what drops it (``from``) and how many placed creatures and objects do
+(``sources``). Without a drop source that has a spawn on a trusted map it stays no-giver-coords.
+
 XP: outof.games > QuestieDB (``xp_source`` "questiedb"), used only when ``xp_check()`` finds the
 two agree (same level -> within XP_TOLERANCE) on at least XP_MIN_AGREEMENT of the quests that
 have both, and only when QuestieDB's XP level equals the merged quest level.
@@ -364,6 +371,8 @@ class _Fill:
 
     def __init__(self, questiedb, trusted_maps, use_xp: bool):
         self.npcs = questiedb.npcs or {}
+        self.objects = getattr(questiedb, "objects", None) or {}
+        self.items = getattr(questiedb, "items", None) or {}
         self.spawns = {"npc": questiedb.npc_spawns or {}, "object": questiedb.object_spawns or {}}
         self.trusted = frozenset(trusted_maps or ())
         self.xp = questiedb.xp or {}
@@ -432,6 +441,49 @@ def _questiedb_giver(oog_giver: dict | None, z: dict | None, faction: str | None
     if spread:
         return None, "ambiguous", spread[0]
     return None, "no-usable", why[0] if len(set(why)) == 1 else "no-trusted-spawns"
+
+
+ITEM_SOURCE_NAMES = 3          # an item giver names at most this many of the things that drop it
+
+
+def _item_giver(oog_giver: dict | None, z: dict | None, fill: _Fill) -> dict | None:
+    """The giver of a quest that starts from an item (1.9.0, the owner 2026-12-11: "posalji lika di
+    treba da dropa item, nek ga pokupi, nek ga prihvati"): the item, placed where it drops.
+
+    The item: QuestieDB's item starter (the oog giver's when it names one). Its place: among the
+    spawns, on trusted maps, of the creatures and objects QuestieDB says drop it, the spawn with the
+    most others within GIVER_SPREAD map units on its map (the thick of them; first by map, x, y on a
+    tie). -> {kind "item", id, map_id, x, y, name, from: up to ITEM_SOURCE_NAMES names of what
+    drops it, sources: how many placed creatures and objects drop it}, or None: no item starter, no
+    drop source, or none with a spawn on a trusted map.
+    """
+    if z is None or (oog_giver and oog_giver.get("kind") != "item"):
+        return None
+    wanted = oog_giver.get("id") if oog_giver else None
+    for item_id in z.get("starter_items") or []:
+        if wanted is not None and item_id != wanted:
+            continue
+        item = fill.items.get(item_id) or {}
+        points, names, sources = [], [], 0
+        for kind, known, ids in (("npc", fill.npcs, item.get("npc_drops")), ("object", fill.objects, item.get("object_drops"))):
+            for ident in ids or []:
+                spawns = [s for s in fill.spawns[kind].get(ident) or [] if s["map_id"] in fill.trusted]
+                if not spawns:
+                    continue
+                sources += 1
+                points += spawns
+                name = (known.get(ident) or {}).get("name")
+                if name and name not in names:
+                    names.append(name)
+        if not points:
+            continue
+        points.sort(key=lambda s: (s["map_id"], s["x"], s["y"]))
+        best = max(points, key=lambda p: sum(1 for s in points if s["map_id"] == p["map_id"]
+                                             and math.hypot(s["x"] - p["x"], s["y"] - p["y"]) <= GIVER_SPREAD))
+        return {"kind": "item", "id": item_id, "map_id": best["map_id"], "x": round(best["x"], 2),
+                "y": round(best["y"], 2), "name": item.get("name") or (oog_giver or {}).get("name"),
+                "from": names[:ITEM_SOURCE_NAMES], "sources": sources}
+    return None
 
 
 def _place(p: dict | None) -> dict | None:
@@ -624,6 +676,11 @@ def _merge_one(qid: int, o: dict, z: dict | None, rec: dict | None,
             filled, info["giver_fill"], info["giver_fill_why"] = _questiedb_giver(o.get("giver"), z, faction, fill)
             if filled is not None:
                 giver = src("giver", filled, "questiedb")
+            else:
+                from_item = _item_giver(o.get("giver"), z, fill)
+                if from_item is not None:
+                    giver = src("giver", from_item, "questiedb")
+                    info["giver_fill"], info["giver_fill_why"] = "item", None
     npc_giver = bool(giver) and giver.get("kind") == "npc"
     giver_faction = npcs.get(giver["id"]) if npc_giver else None
     giver_conflict = False

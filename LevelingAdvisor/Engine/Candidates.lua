@@ -92,9 +92,15 @@ end
 --   * an escort without a rare reward;
 --   * a quest that only leads to such escorts (Lost! to A Little Help From My Friends): it has
 --     nothing to do but find its turn-in NPC, and every quest that needs it is such an escort
---     given by that NPC.
+--     given by that NPC;
+--   * a quest that starts from an item more than RANDOM_DROP_SOURCES kinds of creature or object
+--     drop (1.9.0): a rare drop of a whole area, never worth hunting for. The optimised route
+--     (Engine/Guided.lua) follows its own steps and takes it where its guide does.
+local RANDOM_DROP_SOURCES = 3
 function Candidates.skipped(db, q)
   if (q.repeatable and (q.xp or 0) <= 0) or plainEscort(q) then return true end
+  local giver = q.giver
+  if type(giver) == "table" and giver.kind == 3 and (giver.sources or 0) > RANDOM_DROP_SOURCES then return true end
   local turnIn = q.turnIn
   if not (turnIn and turnIn.id) or (q.points and q.points[1]) or (q.objectives and q.objectives[1]) then
     return false
@@ -108,8 +114,24 @@ function Candidates.skipped(db, q)
   return followers[1] ~= nil
 end
 
+-- Whether a quest is picked up, done and handed in on one map: its giver, its turn-in and every
+-- objective place.
+local function oneMap(q)
+  local g, t = q.giver, q.turnIn or q.giver
+  if not (type(g) == "table" and type(t) == "table" and g.mapID and g.mapID == t.mapID) then return false end
+  for _, p in ipairs(q.points or EMPTY) do
+    if p.mapID ~= g.mapID then return false end
+  end
+  return true
+end
+
+-- While the optimised route waits for a level (Guided.filling, 1.9.0) the candidates fill the
+-- gap: none of the route's own quests is taken, none that leads to another zone (a delivery
+-- across the world would sit in the log long after the route went on) unless nothing else is
+-- left (fill.wide), and none at all while it is closing.
 function Candidates.build(db, state)
   local out = {}
+  local fill = ns.Guided and ns.Guided.filling and ns.Guided.filling(db, state) or nil
   local eliteOff = state.settings and state.settings.elite == false
   local grey, ceiling = ns.Eligibility.levelWindow(state)
   local ignored = type(state.ignored) == "table" and state.ignored or EMPTY
@@ -124,7 +146,7 @@ function Candidates.build(db, state)
       if not status then
         status = ns.Eligibility.check(db, quest, state)
         if status and ((eliteOff and isGroupQuest(quest) and not quest.dungeonQuest)
-            or Candidates.skipped(db, quest)) then
+            or Candidates.skipped(db, quest) or (fill and (fill.closed or fill.skip[id] or not (fill.wide or oneMap(quest))))) then
           status = nil
         end
       end
