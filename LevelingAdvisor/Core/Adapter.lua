@@ -298,6 +298,85 @@ function Adapter.sharedItems(state)
   return out
 end
 
+-- A hand-in quest's entry for the log (Adapter.addHandIns), or nil when it cannot be judged: an
+-- objective that is no item, an item a quest of the log needs too (`taken`: handing it in would
+-- take it from that quest), or bags that cannot be read. Each objective's progress is the bags'
+-- count against its need: the data's count, else the client's (`live`: its objective list, when
+-- it gives one for a quest not in the log), else 1. `counts` gains every item's count.
+local function handInEntry(q, itemCount, live, taken, counts)
+  local list = type(q.objectives) == "table" and q.objectives or EMPTY
+  local progress = Adapter.objectiveProgress(list, live)
+  local objectives, complete = {}, true
+  for _, o in ipairs(list) do
+    if type(o) ~= "table" or o.kind ~= 3 or o.id == nil or taken[o.id] then return nil end
+    local have = itemCount(o.id)
+    if type(have) ~= "number" then return nil end
+    counts[o.id] = have
+    local p = progress and progress[o.index]
+    local need = tonumber(o.count) or (type(p) == "table" and tonumber(p.need)) or 1
+    if need < 1 then need = 1 end
+    local finished = have >= need
+    objectives[o.index] = { have = math.min(have, need), need = need, finished = finished }
+    complete = complete and finished
+  end
+  if next(objectives) == nil then return nil end
+  return { complete = complete, objectives = objectives, handIn = true }
+end
+
+-- Hand-in quests (1.8.3, the owner: "to je quest koji se ne pokuplja, vec se samo predaje ako imas
+-- item"): a quest of questDB:handIns() is never picked up; the player brings its items to the giver
+-- and it is done at once. One the player may take now (Eligibility.check "eligible", not
+-- Candidates.skipped, no group quest with those turned off, as Candidates.build) therefore counts as a quest of the log, marked `handIn`: its objectives
+-- are its items against the bags, and it is complete, ready to hand in, once the bags hold them.
+-- So the route leads to the items first and to the giver after, and never to a pickup. One with
+-- nowhere to lead (no objective point) joins the log only when complete. state.handInItems:
+-- the bags' count of every item judged ({ [itemID] = count }), for Adapter.handInsMoved.
+-- Fail-soft: without the list, the bags' reader or the engine's modules nothing is added.
+function Adapter.addHandIns(state, questDB, api)
+  local ids = ns.Util.method(questDB, "handIns")
+  local E, C = ns.Eligibility, ns.Candidates
+  if type(ids) ~= "table" or ids[1] == nil or type(api.itemCount) ~= "function"
+      or type(E) ~= "table" or type(C) ~= "table" or type(state.log) ~= "table" then
+    return state
+  end
+  local taken = {}
+  for id in pairs(state.log) do
+    local q = ns.Util.method(questDB, "quest", id)
+    local items = type(q) == "table" and type(q.items) == "table" and q.items.required or nil
+    for _, req in ipairs(type(items) == "table" and items or EMPTY) do
+      if type(req) == "table" and req[1] ~= nil then taken[req[1]] = true end
+    end
+  end
+  local eliteOff = type(state.settings) == "table" and state.settings.elite == false
+  local counts = {}
+  for _, id in ipairs(ids) do
+    if state.log[id] == nil and E.mayPass(questDB, id, state) then
+      local q = questDB:quest(id)
+      if type(q) == "table" and E.check(questDB, q, state) == "eligible" and not C.skipped(questDB, q)
+          and not (eliteOff and C.isGroupQuest(q)) then
+        local live = type(api.objectives) == "function" and call(api.objectives, id) or nil
+        local entry = handInEntry(q, api.itemCount, live, taken, counts)
+        if entry and (entry.complete or (type(q.points) == "table" and q.points[1] ~= nil)) then
+          state.log[id] = entry
+        end
+      end
+    end
+  end
+  state.handInItems = counts
+  return state
+end
+
+-- Whether the bags' count of an item the hand-in quests of `state` wait for has changed since the
+-- snapshot (state.handInItems): a compute is due. False without them, or when no count is readable.
+function Adapter.handInsMoved(state)
+  local counts = type(state) == "table" and state.handInItems
+  for itemID, was in pairs(type(counts) == "table" and counts or EMPTY) do
+    local now = Adapter.itemCount(itemID)
+    if now ~= nil and now ~= was then return true end
+  end
+  return false
+end
+
 local MAX_PARENTS = 4 -- map levels walked up from a map the data does not know
 
 -- The player's position on mapID (0-100, to 0.1) -> x, y, or nil when it is not readable.
@@ -372,7 +451,7 @@ function Adapter.snapshot(api, saved, chardb, questDB)
     for i = 1, #list do completed[list[i]] = true end
   end
 
-  return {
+  return Adapter.addHandIns({
     faction = faction,
     raceMask = raceMaskOf(raceID),
     classMask = maskOf(classID),
@@ -390,7 +469,7 @@ function Adapter.snapshot(api, saved, chardb, questDB)
     ignored = copySet(chardb and chardb.ignored),
     recordedXP = saved and saved.recorder and saved.recorder.xp,
     settings = ns.Settings.forEngine(),
-  }
+  }, questDB, api)
 end
 
 -- level - range - 1, then each log sample corrects it: a trivial quest raises

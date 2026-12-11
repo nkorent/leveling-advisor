@@ -301,9 +301,10 @@ def _table_file(path: Path, var: str, entries: list[tuple]) -> None:
     _write(path, lines)
 
 
-def _block_file(path: Path, var: str, entries: list[tuple], extra: tuple | None = None) -> None:
+def _block_file(path: Path, var: str, entries: list[tuple], extra: tuple | None = None, tail=()) -> None:
     """ns.Data.<var> filled in blocks of BLOCK_SIZE records, each block its own function.
-    extra: (var, entries) for a second table in the same file, blocked the same way."""
+    extra: (var, entries) for a second table in the same file, blocked the same way. tail: lines
+    written after both."""
     lines = [*PREAMBLE, "", "local t = {}", f"ns.Data.{var} = t",
              "-- one function per block: LuaJIT allows at most 65536 constants per function",
              "local function block(fill) fill(t) end"]
@@ -319,6 +320,7 @@ def _block_file(path: Path, var: str, entries: list[tuple], extra: tuple | None 
             lines += ["", f"{name}Block(function(t)"]
             lines += [f"t[{lua_literal(k)}] = {lua_literal(v)}" for k, v in rows[start:start + BLOCK_SIZE]]
             lines.append("end)")
+    lines += list(tail)
     _write(path, lines)
 
 
@@ -375,11 +377,27 @@ end
 """
 
 
+def hand_in_only(q: dict) -> bool:
+    """Whether a quest is never picked up (1.8.3): the player brings its items to the giver and it is
+    handed in at once, never entering the log ("Locked Away": a key opens a cabinet). The sources have
+    no flag for it; it is a quest with no objective text (QuestieDB: "auto-complete if nil"; the
+    outof.games page lists none), whose objectives are all items, handed in where it starts."""
+    giver, turn_in = q.get("giver"), q.get("turn_in")
+    objectives = q.get("objectives") or []
+    return (not q.get("objective_text") and bool(objectives)
+            and all(ob.get("kind") == "item" and ob.get("id") for ob in objectives)
+            and bool(giver) and bool(turn_in) and giver.get("id") is not None
+            and (giver.get("kind"), giver.get("id")) == (turn_in.get("kind"), turn_in.get("id")))
+
+
 def emit_quests(quests: dict[int, dict], path: Path, stubs: dict[int, dict] | None = None) -> None:
-    """Data/Quests.lua: ns.Data.quests = { [questID] = packed positional fields 1-26 (pack_quest) } and
-    ns.Data.questStubs = { [questID] = { positional fields 1-9 } } (always present, maybe empty)."""
+    """Data/Quests.lua: ns.Data.quests = { [questID] = packed positional fields 1-26 (pack_quest) },
+    ns.Data.questStubs = { [questID] = { positional fields 1-9 } } (always present, maybe empty) and
+    ns.Data.handIns = { questID, ... } (sorted; always present): the quests of hand_in_only."""
+    hand_ins = [int(qid) for qid in sorted(quests) if hand_in_only(quests[qid])]
     _block_file(path, "quests", [(int(qid), pack_quest(encode_quest(quests[qid]))) for qid in sorted(quests)],
-                extra=("questStubs", [(int(qid), encode_stub(stubs[qid])) for qid in sorted(stubs or {})]))
+                extra=("questStubs", [(int(qid), encode_stub(stubs[qid])) for qid in sorted(stubs or {})]),
+                tail=["", f"ns.Data.handIns = {lua_literal(hand_ins)}"])
 
 
 def emit_npcs(npcs: dict[int, dict], path: Path) -> None:

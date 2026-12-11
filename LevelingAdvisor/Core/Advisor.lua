@@ -123,6 +123,15 @@ function Advisor.liveActionDone(questID, kind, objectiveIndex)
   end
   if kind ~= "objective" then return false end
   local state, A = Advisor.last and Advisor.last.state, ns.Adapter
+  -- a hand-in quest (Adapter.addHandIns) is not in the client's log: its item against the bags
+  local entry = type(state) == "table" and type(state.log) == "table" and state.log[questID]
+  if type(entry) == "table" and entry.handIn then
+    local q = ns.Util.method(Advisor.db, "quest", questID)
+    local o = type(q) == "table" and objectiveIndex ~= nil and q.objectives[objectiveIndex]
+    local p = o and type(entry.objectives) == "table" and entry.objectives[objectiveIndex]
+    local have = o and p and A.itemCount(o.id)
+    return have ~= nil and have ~= false and have >= p.need
+  end
   local shared = A.sharedOf(state, questID, objectiveIndex)
   if shared then return A.coveredNow(shared) end
   if call(Q.IsComplete, questID) == true and not A.shortNow(state, questID) then return true end
@@ -246,6 +255,11 @@ function Advisor.init(deps)
   for _, e in ipairs({ "QUEST_LOG_UPDATE", "QUEST_ACCEPTED", "QUEST_TURNED_IN", "QUEST_REMOVED" }) do
     ns.Events.on(e, request("quest"))
   end
+  -- an item of a hand-in quest came or went (no quest of the log: the client sends no log update)
+  local bags = request("quest")
+  ns.Events.on("BAG_UPDATE_DELAYED", function()
+    if ns.Adapter.handInsMoved(Advisor.last and Advisor.last.state) then bags() end
+  end)
   ns.Events.on("PLAYER_LEVEL_UP", request("level"))
   ns.Events.on("ZONE_CHANGED_NEW_AREA", request("zone"))
   ns.Events.on("PLAYER_REGEN_ENABLED", function() Advisor.scheduler:onCombatEnd() end)

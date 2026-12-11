@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.8.3 — 11 December 2026 · Release
+*Quests you only hand in: the item first, then the hand-in.*
+
+### Fixed
+- **Quests that are never picked up no longer get a "Pick up" step.** Some quests are only handed in when you have their item ("Locked Away": a key opens a cabinet; the cloth donations, the library's books). The addon told you to pick them up at the giver, who offers nothing without the item. Now it leads you to the item first and to the hand-in once the item is in your bags. Where the item's place is not known, the quest comes up only when you carry the item.
+
+### Notes
+- When neither the data nor the game says how many of an item such a quest takes, the addon counts one.
+- **Updating:** a /reload is enough (no new files).
+
 ## 1.8.2 — 10 December 2026 · Release
 *Two quests the game does not offer are gone.*
 

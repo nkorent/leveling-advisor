@@ -292,6 +292,10 @@ end
 -- (byZone is filled in id order).
 function DB:questIDs() return self.ids end
 function DB:stubIDs() return sortedKeys(self.data.questStubs) end
+
+-- The quests that are never picked up, only handed in with their items (the data's handIns,
+-- 1.8.3: pipeline/emit.py hand_in_only), sorted; empty with older data.
+function DB:handIns() return self.data.handIns or {} end
 function DB:questsInZone(mapID) return copyList(self.byZone[mapID]) end
 
 -- NPC id's record { name, faction, level, spawns } (nil: unknown). Shipped packed (1.7.1,

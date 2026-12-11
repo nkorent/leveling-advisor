@@ -576,3 +576,15 @@ def test_object_place_carries_name():
     assert _place(obj) == [2, 31, 1429, 50.0, 60.0, "Wanted Poster"]
     assert _place({**obj, "kind": "npc"}) == [1, 31, 1429, 50.0, 60.0]
     assert _place({k: v for k, v in obj.items() if k != "name"}) == [2, 31, 1429, 50.0, 60.0]
+
+
+def test_hand_ins_lists_item_quests_handed_in_where_they_start(tmp_path):
+    key = [{"kind": "item", "id": 12739, "name": "Dalson Cabinet Key"}]
+    emit_quests({
+        1: mq(1, objectives=key),                                              # hand-in only
+        2: mq(2, objectives=key, objective_text="Bring the key."),             # has objective text
+        3: mq(3, objectives=[{"kind": "npc", "id": 6, "name": "Boar"}]),       # not an item
+        4: mq(4, objectives=key, turn_in={"kind": "npc", "id": 8, "map_id": 1439, "x": 1.0, "y": 1.0}),
+        5: mq(5),                                                              # nothing to bring
+    }, tmp_path / "Quests.lua")
+    assert list(load_lua(tmp_path / "Quests.lua").Data.handIns.values()) == [1]
