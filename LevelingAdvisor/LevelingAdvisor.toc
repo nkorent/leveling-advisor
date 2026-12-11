@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: Leveling Advisor
 ## Notes: Recommends zones, quests and dungeons for your level.
-## Version: 1.9.0
+## Version: 1.9.1
 ## IconTexture: Interface\AddOns\LevelingAdvisor\Media\Logo
 ## SavedVariables: LevelingAdvisorDB
 ## SavedVariablesPerCharacter: LevelingAdvisorCharDB

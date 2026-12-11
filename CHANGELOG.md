@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.9.1 — 11 December 2026 · Release
+*No more quests that only run you around a capital.*
+
+### Changed
+- **City quests are out.** A quest given in a capital, handed in in a capital and with nothing to do outside one is no longer recommended: it pays little for the time it takes. Quests of your class and dungeon quests are kept, and a quest a city gives that sends you out into a zone still counts as a quest of that zone. Quests you already carry are handled as before, and a city is still visited to hand quests in.
+- **Optimised route: the gap before a level is never filled in a city.** While the route waits for a level, the other quests it leads you through are no longer ones a capital gives.
+
 ## 1.9.0 — 11 December 2026 · Release
 *An optimised route for your race and class, step by step, with the dungeons on the way.*
 

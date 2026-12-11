@@ -444,15 +444,16 @@ describe("ZoneScore zone kind", function()
   it("an unknown kind is a leveling zone", function()
     assert.equals(1439, rank(1439, "dungeon", H.states.S18)[1].mapID)
   end)
-  it("its quests still appear in Right Here", function()
+  it("quests that stay inside a city are not offered (1.9.1)", function()
     local data = H.data()
     data.zones[1439].kind = "city"
     local db = ns.DB.new(data)
-    local c = Candidates.build(db, H.states.S18)
-    local sections = ns.Sections.build(db, H.states.S18, c, ZoneScore.rank(db, H.states.S18, c))
-    local here = {}
-    for _, row in ipairs(H.find(sections, "here").rows) do here[#here + 1] = row.questID end
-    assert.same({ 4763, 7003 }, here) -- Darkshore's, as when it is a leveling zone
+    local offered = {}
+    for _, x in ipairs(Candidates.build(db, H.states.S18)) do offered[x.quest.id] = true end
+    assert.is_nil(offered[4763])
+    assert.is_nil(offered[7003])
+    assert.is_true(ns.Candidates.skipped(db, db:quest(4763)))
+    assert.is_true(ns.Candidates.skipped(db, db:quest(7003)))
   end)
 end)
 

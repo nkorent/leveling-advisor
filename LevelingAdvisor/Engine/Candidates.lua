@@ -96,9 +96,26 @@ end
 --   * a quest that starts from an item more than RANDOM_DROP_SOURCES kinds of creature or object
 --     drop (1.9.0): a rare drop of a whole area, never worth hunting for. The optimised route
 --     (Engine/Guided.lua) follows its own steps and takes it where its guide does.
+--   * a quest of the cities (1.9.1, the owner: "questove u gradovima ... nitko nece raditi, waste
+--     of time"): given in a capital, handed in in a capital, with nothing to do outside one. A
+--     quest of the player's class and a dungeon's quest are kept; one a city gives that leads out
+--     into a zone is a quest of that zone.
 local RANDOM_DROP_SOURCES = 3
+local function inCity(db, place)
+  local z = type(place) == "table" and place.mapID and db:zone(place.mapID)
+  return z ~= nil and z ~= false and z.kind == "city"
+end
+Candidates.inCity = inCity
+local function cityErrand(db, q)
+  if q.dungeonQuest or (q.classMask or 0) ~= 0 then return false end
+  if not (inCity(db, q.giver) and inCity(db, q.turnIn or q.giver)) then return false end
+  for _, p in ipairs(q.points or EMPTY) do
+    if not inCity(db, p) then return false end
+  end
+  return true
+end
 function Candidates.skipped(db, q)
-  if (q.repeatable and (q.xp or 0) <= 0) or plainEscort(q) then return true end
+  if (q.repeatable and (q.xp or 0) <= 0) or plainEscort(q) or cityErrand(db, q) then return true end
   local giver = q.giver
   if type(giver) == "table" and giver.kind == 3 and (giver.sources or 0) > RANDOM_DROP_SOURCES then return true end
   local turnIn = q.turnIn
@@ -128,7 +145,8 @@ end
 -- While the optimised route waits for a level (Guided.filling, 1.9.0) the candidates fill the
 -- gap: none of the route's own quests is taken, none that leads to another zone (a delivery
 -- across the world would sit in the log long after the route went on) unless nothing else is
--- left (fill.wide), and none at all while it is closing.
+-- left (fill.wide), none a city gives (1.9.1: the gap is filled in the zones, never by a trip to
+-- a capital), and none at all while it is closing.
 function Candidates.build(db, state)
   local out = {}
   local fill = ns.Guided and ns.Guided.filling and ns.Guided.filling(db, state) or nil
@@ -146,7 +164,7 @@ function Candidates.build(db, state)
       if not status then
         status = ns.Eligibility.check(db, quest, state)
         if status and ((eliteOff and isGroupQuest(quest) and not quest.dungeonQuest)
-            or Candidates.skipped(db, quest) or (fill and (fill.closed or fill.skip[id] or not (fill.wide or oneMap(quest))))) then
+            or Candidates.skipped(db, quest) or (fill and (fill.closed or fill.skip[id] or inCity(db, quest.giver) or not (fill.wide or oneMap(quest))))) then
           status = nil
         end
       end
