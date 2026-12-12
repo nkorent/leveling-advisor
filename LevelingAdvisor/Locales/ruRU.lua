@@ -536,6 +536,8 @@ ns.Locale.register("ruRU", {
   ["count the map pins on the current map"] = "посчитать значки на текущей карте",
   ["diagnostics"] = "диагностика",
   ["export recorder data"] = "экспорт записанных данных",
+  ["copy your character's state for a bug report"] = "скопировать состояние персонажа для отчёта об ошибке",
+  ["Nothing to dump yet."] = "Пока нечего выгружать.",
   ["guide paused — click %s to continue."] = "гид на паузе — нажмите «%s», чтобы продолжить.",
   ["hide a quest"] = "скрыть задание",
   ["item %d"] = "предмет %d",

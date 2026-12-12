@@ -279,3 +279,26 @@ describe("Export privacy with a filled store", function()
     assert.is_truthy(json:find('"xp":1700', 1, true))
   end)
 end)
+
+describe("Export.dump (1.9.2)", function()
+  it("carries the state the advisor decides from, the finished quests as a sorted list", function()
+    local ns = setup()
+    local state = { faction = "Horde", level = 57, mapID = 1444, x = 75, y = 44, classFile = "WARRIOR",
+      completed = { [870] = true, [5] = true }, log = { [4763] = { complete = true } }, recordedXP = { [1] = 2 },
+      settings = { fixedGuide = true } }
+    local p = ns.Export.dumpPayload(state, { part = 3 }, { gameData = "1.60.1" })
+    assert.equals("dump", p.kind)
+    assert.same({ 5, 870 }, p.state.completed)
+    assert.is_nil(p.state.recordedXP)
+    assert.equals(3, p.guided.part)
+    assert.same({ [870] = true, [5] = true }, state.completed) -- the live state is left as it was
+    local json = b64decode(ns.Export.encode(p, {}):sub(6))
+    assert.is_truthy(json:find('"completed":[5,870]', 1, true))
+    assert.is_truthy(json:find('"4763":{"complete":true}', 1, true))
+  end)
+  it("says so when there is nothing to dump", function()
+    local ns, _, out = setup()
+    ns.Export.dump()
+    assert.is_truthy(table.concat(out, "\n"):find("Nothing to dump yet.", 1, true))
+  end)
+end)

@@ -284,6 +284,7 @@ local function help()
     { "/advisor settings", L["open settings"] },
     { "/advisor tour", L["show the tour"] },
     { "/advisor export", L["export recorder data"] },
+    { "/advisor dump", L["copy your character's state for a bug report"] },
     { "/advisor about", L["version and data sources"] },
     { "/advisor map <questID>", L["show a quest on the map"] },
     { "/advisor pins", L["count the map pins on the current map"] },
@@ -313,6 +314,8 @@ function Slash.handle(msg)
   elseif name == "tour" then tourCmd()
   elseif name == "export" then
     if ns.Export and ns.Export.run then ns.Export.run() else say(L["Export is not available yet."]) end
+  elseif name == "dump" then
+    if ns.Export and ns.Export.dump then ns.Export.dump() else say(L["Export is not available yet."]) end
   elseif name == "about" then say(ns.Settings.aboutLine())
   elseif name == "map" then showOnMap(arg)
   elseif name == "pins" then pins()

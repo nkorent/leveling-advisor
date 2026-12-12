@@ -471,6 +471,8 @@ ns.Locale.register("zhTW", {
   ["count the map pins on the current map"] = "計算目前地圖上的圖示數",
   ["diagnostics"] = "診斷資訊",
   ["export recorder data"] = "匯出記錄器資料",
+  ["copy your character's state for a bug report"] = "複製角色狀態以便回報問題",
+  ["Nothing to dump yet."] = "目前沒有可匯出的內容。",
   ["guide paused — click %s to continue."] = "指引已暫停 — 點擊「%s」以繼續。",
   ["hide a quest"] = "隱藏任務",
   ["item %d"] = "物品%d",

@@ -227,15 +227,23 @@ end
 
 local inCombat = ns.Util.inCombat
 
-function Export.run()
-  if inCombat() then
-    ns.Util.say(ns.Util.COMBAT_MSG)
-    return
+-- /advisor dump (1.9.2): what the advisor decides from, for a bug report: the character's faction,
+-- race and class masks, level, place, quest log, finished quests and settings, and where the
+-- optimised route stands. No name, realm or account is in it (the snapshot holds none). The
+-- string is read back by tools/dump-decode.py and replayed by tools/dump-replay.lua.
+function Export.dumpPayload(state, guided, meta)
+  local s = {}
+  for k, v in pairs(state) do
+    if k ~= "completed" and k ~= "recordedXP" then s[k] = v end
   end
-  local store = ns.db and ns.db.recorder or {}
-  local meta = ns.Data and ns.Data.meta or {}
-  local str = Export.encode(Export.payload(store, meta), Export.realEnc())
+  local done = {}
+  for id in pairs(state.completed or {}) do done[#done + 1] = id end
+  table.sort(done)
+  s.completed = done
+  return { v = 1, kind = "dump", addon = ns.VERSION, gameData = meta and meta.gameData, state = s, guided = guided }
+end
 
+local function show(str)
   if not frame then frame, editBox = build() end
   if not frame then
     ns.Util.say(L["Could not open the export window."])
@@ -249,4 +257,36 @@ function Export.run()
     method(editBox, "SetFocus")
     method(editBox, "HighlightText")
   end
+end
+
+function Export.dump()
+  if inCombat() then
+    ns.Util.say(ns.Util.COMBAT_MSG)
+    return
+  end
+  local last = ns.Advisor and ns.Advisor.last
+  if not (last and type(last.state) == "table") then
+    ns.Util.say(L["Nothing to dump yet."])
+    return
+  end
+  local ok, str = pcall(function()
+    return Export.encode(Export.dumpPayload(last.state, ns.chardb and ns.chardb.guided, ns.Data and ns.Data.meta),
+      Export.realEnc())
+  end)
+  if not ok then
+    ns.Util.say(L["Nothing to dump yet."])
+    return
+  end
+  show(str)
+end
+
+function Export.run()
+  if inCombat() then
+    ns.Util.say(ns.Util.COMBAT_MSG)
+    return
+  end
+  local store = ns.db and ns.db.recorder or {}
+  local meta = ns.Data and ns.Data.meta or {}
+  local str = Export.encode(Export.payload(store, meta), Export.realEnc())
+  show(str)
 end

@@ -487,6 +487,8 @@ ns.Locale.register("deDE", {
   ["count the map pins on the current map"] = "Markierungen auf der aktuellen Karte zählen",
   ["diagnostics"] = "Diagnose",
   ["export recorder data"] = "aufgezeichnete Daten exportieren",
+  ["copy your character's state for a bug report"] = "den Zustand deines Charakters für einen Fehlerbericht kopieren",
+  ["Nothing to dump yet."] = "Noch nichts zum Ausgeben vorhanden.",
   ["guide paused — click %s to continue."] = "Guide pausiert — klickt auf %s, um fortzufahren.",
   ["hide a quest"] = "eine Quest ausblenden",
   ["item %d"] = "Gegenstand %d",

@@ -471,6 +471,8 @@ ns.Locale.register("zhCN", {
   ["count the map pins on the current map"] = "计算当前地图上的图标数",
   ["diagnostics"] = "诊断信息",
   ["export recorder data"] = "导出记录器数据",
+  ["copy your character's state for a bug report"] = "复制角色状态以便报告问题",
+  ["Nothing to dump yet."] = "暂时没有可导出的内容。",
   ["guide paused — click %s to continue."] = "指引已暂停 — 点击“%s”以继续。",
   ["hide a quest"] = "隐藏任务",
   ["item %d"] = "物品%d",

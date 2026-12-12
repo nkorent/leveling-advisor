@@ -474,6 +474,8 @@ ns.Locale.register("koKR", {
   ["count the map pins on the current map"] = "현재 지도의 아이콘 개수 세기",
   ["diagnostics"] = "진단 정보",
   ["export recorder data"] = "기록기 데이터 내보내기",
+  ["copy your character's state for a bug report"] = "버그 신고용으로 캐릭터 상태 복사",
+  ["Nothing to dump yet."] = "아직 내보낼 내용이 없습니다.",
   ["guide paused — click %s to continue."] = "길 안내 일시 중지 — 계속하려면 '%s' 클릭.",
   ["hide a quest"] = "퀘스트 숨기기",
   ["item %d"] = "아이템 %d",

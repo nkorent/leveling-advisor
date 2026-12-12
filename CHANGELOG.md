@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.9.2 — 12 December 2026 · Release
+*A command that copies what the advisor sees, for bug reports.*
+
+### New
+- **/advisor dump** opens a window with a text to copy: your character's faction, race, class, level, place, quest log, finished quests, settings and where the optimised route stands. It is what the advisor decides from, so a report with it can be replayed exactly. No character name, realm or account is in it.
+
 ## 1.9.1 — 11 December 2026 · Release
 *No more quests that only run you around a capital.*
 

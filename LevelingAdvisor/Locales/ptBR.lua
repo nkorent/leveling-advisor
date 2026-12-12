@@ -512,6 +512,8 @@ ns.Locale.register("ptBR", {
   ["count the map pins on the current map"] = "contar os marcadores do mapa atual",
   ["diagnostics"] = "diagnóstico",
   ["export recorder data"] = "exportar os dados gravados",
+  ["copy your character's state for a bug report"] = "copiar o estado do seu personagem para um relatório de erro",
+  ["Nothing to dump yet."] = "Ainda não há nada para despejar.",
   ["guide paused — click %s to continue."] = "guia pausado — clique em %s para continuar.",
   ["hide a quest"] = "ocultar uma missão",
   ["item %d"] = "item %d",
