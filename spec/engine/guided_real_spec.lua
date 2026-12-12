@@ -220,10 +220,54 @@ describe("Guided (real data)", function()
         assert.is_true(r.entered, who[1] .. " never reached the entrance of " .. r.key)
         assert.is_true(#r.handed > 0, who[1] .. " handed nothing in for " .. r.key)
       end
-      for _, key in ipairs({ "BFD", "RK", "U", "Z", "M", "BD" }) do
+      for _, key in ipairs({ "BFD", "U", "Z", "M", "BD" }) do
         assert.is_true(keys[key], who[1] .. " never ran " .. key)
       end
+      -- 1.10.0: a dungeon whose quests pay too little is not worth leaving the route for, and
+      -- nothing comes after Blackrock Depths
+      for _, key in ipairs({ "SML", "KS", "DME", "LBS", "S", "S2", "UBS" }) do
+        assert.is_nil(keys[key], who[1] .. " left the route for " .. key)
+      end
     end
+  end)
+
+  it("lists the dungeons with the ones the route runs, and follows the character's own choice (1.10.0)", function()
+    local s = state({ faction = "Horde", raceMask = 2, classFile = "WARRIOR", classMask = 1, level = 20, mapID = 1413,
+      x = 52, y = 30, settings = { elite = true, dungeons = true, fixedGuide = true } })
+    local function byKey(pick, settings)
+      s.settings = settings or s.settings
+      local out = {}
+      for _, d in ipairs(ns.Guided.dungeonList(db, s, pick)) do out[d.key] = d end
+      return out
+    end
+    local list = byKey()
+    assert.is_true(list.WC.on)   -- eight quests, about a level
+    assert.is_true(list.BD.on)
+    assert.is_false(list.S.on)   -- Scholomance: a sixth of a level
+    assert.is_false(list.SML.on)
+    assert.is_nil(list.THOT)     -- the Alliance's
+    local picked = byKey({ WC = false, S = true })
+    assert.is_false(picked.WC.on)
+    assert.is_true(picked.S.on)
+    assert.is_false(picked.WC.pick)
+    assert.is_true(byKey(nil, { elite = true, dungeons = true, fixedGuide = true, routeAllDungeons = true }).S.on)
+    -- the route leaves a dungeon switched off alone
+    local off = state({ faction = "Horde", raceMask = 2, classFile = "WARRIOR", classMask = 1, level = 20, mapID = 1413,
+      x = 52, y = 30, settings = { elite = true, dungeons = true, fixedGuide = true },
+      guided = { done = {}, dungeons = {}, pick = { WC = false } } })
+    assert.is_true(ns.Guided.scan(db, off).dungeon ~= "WC")
+  end)
+
+  it("a character ahead of the route does what is left of the parts behind it zone by zone (1.10.0)", function()
+    local function hyjal(level)
+      local res = ns.Guided.scan(db, state({ faction = "Horde", raceMask = 32, classFile = "WARRIOR", classMask = 1,
+        level = level, mapID = 2482, x = 50, y = 50, settings = { elite = false, dungeons = false, fixedGuide = true },
+        guided = { done = {}, dungeons = {}, part = "Horde 54 Mount Hyjal" } }))
+      for _, a in ipairs(res.actions) do assert.equals(2482, a.mapID) end
+      return #res.actions
+    end
+    -- at 54 the part's own steps; at 58 the Hyjal steps of the later parts behind the character too
+    assert.is_true(hyjal(58) > hyjal(54), hyjal(58) .. " <= " .. hyjal(54))
   end)
 
   it("walks the chain that opens a dungeon quest: The Defias Brotherhood before the Deadmines", function()

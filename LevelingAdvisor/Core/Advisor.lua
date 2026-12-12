@@ -69,6 +69,8 @@ guidedTable = function(state)
     chardb.guided = saved
   end
   if type(saved.done) ~= "table" then saved.done = {} end
+  -- the character's own choice of dungeons (Advisor.guidedPick) outlives "Start over"
+  saved.pick = type(chardb.routeDungeons) == "table" and chardb.routeDungeons or nil
   local at = saved.at
   if type(at) == "table" then
     local yards = ns.Geo.distance(Advisor.db, { state.mapID, state.x, state.y }, { at[2], at[3], at[4] })
@@ -133,6 +135,22 @@ function Advisor.guidedSkipDungeon()
   if not (type(saved) == "table" and saved.dungeon) then return end
   if type(saved.dungeons) ~= "table" then saved.dungeons = {} end
   saved.dungeons[saved.dungeon], saved.dungeon = true, nil
+  if Advisor.scheduler then Advisor.scheduler:request("open") end
+end
+
+-- The character's own choice for one dungeon of the optimised route ("/advisor dungeon <key>
+-- on|off|auto"): true, the route runs it; false, it never does; nil, the route decides. A run that
+-- was skipped or done counts again when it is switched on.
+function Advisor.guidedPick(key, value)
+  local c = ns.chardb
+  if type(c) ~= "table" then return end
+  if type(c.routeDungeons) ~= "table" then c.routeDungeons = {} end
+  c.routeDungeons[key] = value
+  local saved = c.guided
+  if type(saved) == "table" then
+    if value == true and type(saved.dungeons) == "table" then saved.dungeons[key] = nil end
+    if value == false and saved.dungeon == key then saved.dungeon = nil end
+  end
   if Advisor.scheduler then Advisor.scheduler:request("open") end
 end
 

@@ -199,6 +199,44 @@ local function routeCmd(arg)
   say(on and L["The optimised route is on."] or L["The optimised route is off."])
 end
 
+-- /advisor dungeon: the dungeons of the optimised route for this character, each with whether the
+-- route runs it; /advisor dungeon <key> on|off|auto: the character's own choice for one (1.10.0).
+local function dungeonCmd(arg)
+  local A, G = ns.Advisor, ns.Guided
+  local state = A and A.last and A.last.state
+  if not (routeAvailable() and type(state) == "table" and G.dungeonList) then
+    say(L["The optimised route is not available."]); return
+  end
+  local list = G.dungeonList(A.db, state, type(ns.chardb) == "table" and ns.chardb.routeDungeons or nil)
+  local key, word = (arg or ""):match("^(%S+)%s*(%S*)$")
+  if not key then
+    say(L["Dungeons of the optimised route:"])
+    for _, d in ipairs(list) do
+      local how = d.on and L["on"] or L["off"]
+      if d.pick ~= nil then how = how .. " (" .. L["your choice"] .. ")" end
+      print(string.format("  %s — %s (%d–%d): %s", d.key, d.name, d.minLevel, d.maxLevel, how))
+    end
+    say(Locale.format("Usage: %s", "/advisor dungeon <key> on|off|auto"))
+    return
+  end
+  local found
+  for _, d in ipairs(list) do
+    if d.key:lower() == key:lower() then found = d end
+  end
+  word = word:lower()
+  local value
+  if word == "on" then value = true elseif word == "off" then value = false elseif word ~= "auto" then found = nil end
+  if not found then say(Locale.format("Usage: %s", "/advisor dungeon <key> on|off|auto")); return end
+  A.guidedPick(found.key, value)
+  if value == nil then
+    say(Locale.format("%s: the optimised route decides again.", found.name))
+  elseif value then
+    say(Locale.format("%s: the optimised route runs it.", found.name))
+  else
+    say(Locale.format("%s: the optimised route leaves it out.", found.name))
+  end
+end
+
 -- Once per character, at login: the optimised route exists and how to turn it on (the owner,
 -- 2026-12-11: "ne vidim nigdje da mogu sad upalit").
 if ns.Init and ns.Init.onReady then
@@ -292,6 +330,7 @@ local function help()
     { "/advisor minimap", L["show or hide the minimap button"] },
     { "/advisor guide [on|off|resume]", L["a waypoint to your next step"] },
     { "/advisor route [on|off]", L["the optimised route for your race and class"] },
+    { "/advisor dungeon [key on|off|auto]", L["the dungeons the optimised route runs"] },
     { "/advisor journey", L["Turn in finished quests"] },
     { "/advisor journey stop", L["Resume leveling guide"] },
     { "/advisor tracker reset", L["put the Leveling Advisor section back in its default spot"] },
@@ -323,6 +362,7 @@ function Slash.handle(msg)
   elseif name == "minimap" then minimapCmd()
   elseif name == "guide" then guideCmd(arg)
   elseif name == "route" then routeCmd(arg)
+  elseif name == "dungeon" or name == "dungeons" then dungeonCmd(arg)
   elseif name == "journey" then journeyCmd(arg)
   elseif name == "tracker" or name == "box" then trackerCmd(arg)
   elseif name == "compass" then compassCmd(arg)

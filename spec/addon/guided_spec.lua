@@ -118,6 +118,22 @@ describe("the optimised guide (addon)", function()
     assert.is_false(ns.Settings.get("fixedGuide"))
   end)
 
+  it("switches one dungeon of the route on or off with /advisor dungeon, and keeps it over a restart", function()
+    local ns, _, result = load({ guide = true, fixedGuide = true })
+    result()
+    ns.Slash.handle("dungeon s on")
+    ns.Slash.handle("dungeon RC off")
+    assert.same({ S = true, RC = false }, ns.chardb.routeDungeons)
+    ns.Advisor.guidedRestart()
+    result()
+    assert.same({ S = true, RC = false }, ns.chardb.guided.pick)
+    ns.Slash.handle("dungeon S auto")
+    assert.same({ RC = false }, ns.chardb.routeDungeons)
+    ns.Slash.handle("dungeon nonsense on") -- an unknown key changes nothing
+    ns.Slash.handle("dungeon")             -- the list
+    assert.same({ RC = false }, ns.chardb.routeDungeons)
+  end)
+
   it("words the stops in the task box", function()
     local ns = load({ guide = true })
     local db = ns.Advisor.db

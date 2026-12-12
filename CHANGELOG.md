@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.10.0 — 13 December 2026 · Release
+*The optimised route crosses the world less: leftovers zone by zone, fewer dungeons, their quests on the way.*
+
+### Changed
+- **A character ahead of the route finishes its leftovers zone by zone.** If your level is past a part of the route (you turned the route on late, or dungeons carried you ahead), what is left of every such part in one zone is done in one visit. Before, the parts were followed in their written order, and a level 57 character with most quests done was sent to Mount Hyjal five times and to Silithus three times for a few quests each.
+- **Only dungeons worth the trip.** The route leaves for a dungeon only when its quests are worth about a third of a level. For the Horde that is 15 dungeons, the last one Blackrock Depths; the Scarlet Monastery wings, Dire Maul, Scholomance, Stratholme and the Blackrock Spires are left to you. The option "Optimised route: run every dungeon that has quests" brings them all back.
+- **A dungeon next to the route comes sooner.** One whose entrance is in the zone you are in, or the zone the route goes on in, is run as soon as all its quests can be taken, not only at its best level.
+- **Dungeon quests on the way.** While the route is in a zone, the quests and chain steps of a coming dungeon that are in that zone are done with the zone's own steps, so the run starts with less of a tour.
+
+### New
+- **/advisor dungeon** lists the dungeons with whether the optimised route runs each; **/advisor dungeon <key> on|off|auto** sets your own choice for one, kept per character.
+
+### Good to know
+- A stop for a single quest can remain where that quest opens the next ones (a quest taken in Orgrimmar that is handed in in Silithus).
+
 ## 1.9.2 — 12 December 2026 · Release
 *A command that copies what the advisor sees, for bug reports.*
 

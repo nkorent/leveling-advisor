@@ -16,6 +16,8 @@ local PANEL_NAME = "Leveling Advisor"
 -- trainerStops: the guide's stop at the class trainer when new skills are due (1.8.0, UI/Guide.lua).
 -- fixedGuide: the guide follows the fixed, step-by-step route written for the character's race and
 -- class (1.9.0, Engine/Guided.lua), not the live recommendation; per character, off by default.
+-- routeAllDungeons: the optimised route turns to every dungeon with quests, not only the ones
+-- whose quests pay (1.10.0, Engine/Guided.lua dungeonWanted); off by default.
 -- pinScale, fontScale, windowScale, compassScale: the map icon, text, window and compass sizes
 -- (Settings_.RANGES). sectionSteps: how many next steps the section shows (0.9.0); it changes no
 -- route, so it is not an engine setting.
@@ -23,7 +25,7 @@ Settings_.DEFAULTS = { elite = true, dungeons = true, pinsAll = true, recorder =
   giverRibbon = true, guide = true, markerIcon = 7, taskBox = true, sectionCollapsed = false,
   compass = true, pinScale = 1, fontScale = 1, windowScale = 1,
   compassScale = 1, sectionSteps = 5, wayMap = true, wayMinimap = true, trainerStops = true,
-  fixedGuide = false }
+  fixedGuide = false, routeAllDungeons = false }
 
 -- The sizes, each a factor of the normal size: the world map's pins (UI/MapPins.lua), the
 -- addon's text (UI/Style.lua font objects), the book window (UI/Window.lua) and the compass
@@ -53,6 +55,7 @@ local TIPS = {
   guide = L["When checked, the waypoint moves to your next step on its own."],
   trainerStops = L["When checked, the guide leads you to your class trainer first when new skills are due and one is on your way."],
   fixedGuide = L["When checked, the guide follows a fixed route written for your race and class: every quest to pick up, do and hand in, in order, with the flight paths and inns on the way. When unchecked, it plans from your quests and level as you play."],
+  routeAllDungeons = L["When checked, the optimised route turns to every dungeon that has quests for you. When unchecked, only to the dungeons whose quests are worth the trip. Type /advisor dungeon to see them and to switch one on or off."],
   taskBox = L["Shows what to do at the waypoint next to the quest tracker."],
   compass = L["Shows an arrow at the top of the screen that points to your waypoint."],
   wayMap = L["When checked, the world map shows gold dots along the walking way to your waypoint: along roads, round cliffs and water. Where the addon does not know the ground, it shows none."],
@@ -86,6 +89,7 @@ local OPTIONS = {
   { key = "guide", label = L["Guide: set a waypoint to the next step automatically"] },
   { key = "trainerStops", label = L["Guide: stop at your class trainer when new skills are due"] },
   { key = "fixedGuide", label = L["Guide: follow the optimised route for your race and class"] },
+  { key = "routeAllDungeons", label = L["Optimised route: run every dungeon that has quests"] },
   { key = "taskBox", label = L["Show the Leveling Advisor section next to the quest tracker"] },
   { key = "compass", label = L["Show the compass"] },
   { key = "wayMap", label = L["Show the way on the world map"] },
@@ -139,7 +143,7 @@ end
 
 -- The settings the engine reads (the player state's `settings`): only a change to one of
 -- them asks the advisor for a compute (Core/Advisor.lua).
-Settings_.ENGINE = { elite = true, dungeons = true, fixedGuide = true }
+Settings_.ENGINE = { elite = true, dungeons = true, fixedGuide = true, routeAllDungeons = true }
 
 function Settings_.forEngine()
   local out = {}

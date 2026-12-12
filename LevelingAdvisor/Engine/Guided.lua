@@ -342,6 +342,13 @@ end
 
 local scans = setmetatable({}, { __mode = "k" })
 
+local function blocked(step, held)
+  for _, id in ipairs(step.ids) do
+    if held[id] then return true end
+  end
+  return false
+end
+
 local function scanOnce(db, state, chain, passed)
   local saved = state.guided
   local done = type(saved.done) == "table" and saved.done or EMPTY
@@ -349,14 +356,24 @@ local function scanOnce(db, state, chain, passed)
   local eliteOff = type(state.settings) == "table" and state.settings.elite == false
   local v = virtual(state)
   local res = { chain = chain, steps = EMPTY, actions = {} }
-  local segMap, first, stopped
+  local segMap, first, stopped, held
   local i = at
   while i <= #chain and not stopped do
     local guide = chain[i]
+    -- a part the character has outgrown (1.10.0): what is left of it is done zone by zone, with
+    -- the leftovers of the other outgrown parts in the same zone, instead of in the part's order
+    -- (a character who joins the route late would cross the world for two quests at a time)
+    local behind = not guide.side and (guide.hi or math.huge) <= (state.level or 0)
     for _, step in ipairs(Guided.steps(guide)) do
       -- a step on a map the data has no zone for (a continent map) leads nowhere
       if stepFits(step, state, eliteOff) and db:zone(step.mapID) then
-        if KIND[step.kind] then
+        if KIND[step.kind] and held and blocked(step, held) then
+          -- a quest whose earlier step was left for another zone waits for that zone
+        elseif KIND[step.kind] and segMap and step.mapID ~= segMap and behind then
+          -- catching up: this step is another zone's; its quests wait for the visit there
+          held = held or {}
+          for _, id in ipairs(step.ids) do held[id] = true end
+        elseif KIND[step.kind] then
           local before = #res.actions
           local why, need = play(db, step, v, state, res.actions, chain)
           if why == "level" then
@@ -470,19 +487,107 @@ local function dungeonRun(db, state, key, rank)
   return actions, inside, entry
 end
 
--- The dungeon the guide turns to: the first of the rank with quests to do, unless it was run or
--- skipped (`ended`: the ones that ended in this very scan). At a boundary between two parts
--- (`boundary`) once the character has reached its best level; in the middle of a part only a
--- level later, so that a dungeon whose levels fall inside one long part is not missed.
-local function dungeonDue(state, saved, rank, ended, boundary)
+-- What a dungeon's listed quests are worth to the character, in levels: their XP at the dungeon's
+-- best level over the XP that level takes; and the level from which every one of them can be
+-- taken (its required level, and no more than Tuning.MAX_LEVELS_ABOVE above the character).
+local function dungeonWorth(db, state, e)
+  local best, xp, req, seen = e.bestLevel or 0, 0, 0, {}
+  for _, id in ipairs(e.d.quests or EMPTY) do
+    local q = not seen[id] and db:quest(id)
+    seen[id] = true
+    if q then
+      local _, why = ns.Eligibility.check(db, q, state)
+      if why ~= "faction" and why ~= "race" and why ~= "class" then
+        xp = xp + (ns.XP.estimate(q, best, state.recordedXP) or 0)
+        req = math.max(req, q.requiredLevel or 0, (q.level or 0) - ns.Tuning.MAX_LEVELS_ABOVE)
+      end
+    end
+  end
+  return xp / (ns.Tuning.XP_TO_LEVEL[best] or math.huge), req
+end
+
+-- Whether the route runs dungeon `e` for the character, and from which level every quest of it
+-- can be taken. The character's own choice comes first (state.guided.pick[key], "/advisor dungeon
+-- <key> on|off"); then every dungeon with quests when the setting routeAllDungeons is on; else
+-- only one whose quests pay (Tuning.ROUTE_DUNGEON_MIN_WORTH of a level: a run for one or two
+-- quests is not worth leaving the route for).
+local function dungeonWanted(db, state, saved, e)
+  local pick
+  if type(saved.pick) == "table" then pick = saved.pick[e.key] end
+  if pick == false then return false end
+  local worth, req = dungeonWorth(db, state, e)
+  local all = type(state.settings) == "table" and state.settings.routeAllDungeons == true
+  return pick == true or all or worth >= ns.Tuning.ROUTE_DUNGEON_MIN_WORTH, req
+end
+Guided.dungeonWorth = dungeonWorth
+
+-- Every live dungeon of the character's side, lowest first, for "/advisor dungeon":
+-- { key, name, minLevel, maxLevel, on (the route runs it), pick (the character's own choice) }.
+function Guided.dungeonList(db, state, pick)
+  local out, factionID = {}, ns.Eligibility.FACTION_ID[state.faction]
+  local saved = { pick = pick }
+  for _, key in ipairs(db:dungeonKeys()) do
+    local d = db:dungeon(key)
+    if type(d) == "table" and d.live and d.minLevel and d.maxLevel and not ns.Eligibility.otherFaction(d.faction, factionID) then
+      local e = { key = key, d = d, bestLevel = ns.Dungeons.bestLevel(d) }
+      local choice
+      if type(pick) == "table" then choice = pick[key] end
+      out[#out + 1] = { key = key, name = d.name, minLevel = d.minLevel, maxLevel = d.maxLevel,
+        on = dungeonWanted(db, state, saved, e) == true, pick = choice }
+    end
+  end
+  table.sort(out, function(a, b)
+    if a.minLevel ~= b.minLevel then return a.minLevel < b.minLevel end
+    return a.key < b.key
+  end)
+  return out
+end
+
+-- The dungeon the guide turns to: the first of the rank with quests to do that the route runs
+-- (dungeonWanted), unless it was run or skipped (`ended`: the ones that ended in this very scan).
+-- At a boundary between two parts (`boundary`): a dungeon whose entrance is in the zone the
+-- character stands in or the one the route goes on in (`nextMap`) as soon as every quest of it
+-- can be taken (a level into its range), any other once the character has reached its best
+-- level. In the middle of a part only a level after that, so that a dungeon whose levels fall
+-- inside one long part is not missed.
+local function dungeonDue(db, state, saved, rank, ended, boundary, nextMap)
   local was = type(saved.dungeons) == "table" and saved.dungeons or EMPTY
-  local level = (state.level or 0) - (boundary and 0 or 1)
+  local level = state.level or 0
   for _, e in ipairs(rank) do
-    if #e.open > 0 and level >= (e.bestLevel or math.huge) and not was[e.key] and not ended[e.key] then
-      return e.key
+    if #e.open > 0 and not was[e.key] and not ended[e.key] then
+      local wanted, req = dungeonWanted(db, state, saved, e)
+      if wanted then
+        local m = ns.Geo.unpackPoint(e.d.entrance or EMPTY)
+        local near = boundary and m ~= nil and (m == state.mapID or m == nextMap)
+        local at = near and math.max((e.d.minLevel or 0) + 1, req) or ((e.bestLevel or math.huge) + (boundary and 0 or 1))
+        if level >= at then return e.key end
+      end
     end
   end
   return nil
+end
+
+-- On the way (1.10.0): while the route is in a zone, what a dungeon it will run asks for in that
+-- very zone is done with the zone's own steps (its quests taken, its chain steps done and handed
+-- in), so that the run itself starts with less of a tour. Only a dungeon the character is in the
+-- level range of, and only once every quest of it can be taken.
+local function onTheWay(db, state, saved, rank, res, segMap)
+  local was = type(saved.dungeons) == "table" and saved.dungeons or EMPTY
+  local have = {}
+  for _, a in ipairs(res.actions) do have[a[1] .. a[2]] = true end
+  for _, e in ipairs(rank) do
+    if #e.open > 0 and not was[e.key] and #res.actions < MAX_ACTIONS then
+      local wanted, req = dungeonWanted(db, state, saved, e)
+      if wanted and (state.level or 0) >= req then
+        for _, a in ipairs(dungeonRun(db, state, e.key, rank) or EMPTY) do
+          if a.mapID == segMap and not have[a[1] .. a[2]] then
+            have[a[1] .. a[2]] = true
+            res.actions[#res.actions + 1] = a
+          end
+        end
+      end
+    end
+  end
 end
 
 -- The guide's place for `state` (with state.guided, the character's saved table: part, done):
@@ -522,7 +627,7 @@ function Guided.scan(db, state)
   local boundary = key ~= nil or (res.part ~= nil and res.part.name ~= saved.part)
   if ns.Dungeons then
     local rank, ended = ns.Dungeons.rank(db, state, true), {}
-    key = key or dungeonDue(state, saved, rank, ended, boundary)
+    key = key or dungeonDue(db, state, saved, rank, ended, boundary, segMap)
     while key do
       local actions, inside, entry = dungeonRun(db, state, key, rank)
       if actions then
@@ -543,8 +648,11 @@ function Guided.scan(db, state)
       ended[key] = true
       res.dungeonsEnded = res.dungeonsEnded or {}
       res.dungeonsEnded[#res.dungeonsEnded + 1] = key
-      key = dungeonDue(state, saved, rank, ended, true)
+      key = dungeonDue(db, state, saved, rank, ended, true, segMap)
     end
+  end
+  if ns.Dungeons and not res.dungeon and segMap and #res.actions > 0 then
+    onTheWay(db, state, saved, ns.Dungeons.rank(db, state, true), res, segMap)
   end
   res.steps = toSteps(db, res.actions, state)
   -- a level to reach first: the live recommendation fills the gap (no zone pinned, no route);

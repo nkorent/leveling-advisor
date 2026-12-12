@@ -102,6 +102,9 @@ ns.Tuning = {
   -- "Experience to level" (its Vanilla / Classic table), read 2026-11-30. WoW Forever's own table
   -- is not checked in game (UnitXPMax at each level would). The data has no such table. Estimate and
   -- tools/route-eval.lua use it.
+  -- The optimised route (Engine/Guided.lua) leaves for a dungeon only when its quests are worth
+  -- this much of a level at the dungeon's best level (1.10.0).
+  ROUTE_DUNGEON_MIN_WORTH = 0.3,
   XP_TO_LEVEL = {
     400, 900, 1400, 2100, 2800, 3600, 4500, 5400, 6500, 7600,                           -- 1-10
     8800, 10100, 11400, 12900, 14400, 16000, 17700, 19400, 21300, 23200,                -- 11-20
