@@ -139,6 +139,10 @@ local function objectiveLine(q, o, live, names, objs, state)
   local served, sharedName = sharedCount(state, q.id, o, name)
   if served ~= nil then
     done, name = served, sharedName
+  elseif o.first then
+    -- an item the quest needs first is no objective of the client's: the bags' count, as the
+    -- player state's log has it (Adapter.objectiveProgress)
+    done = type(state) == "table" and ns.Eligibility.objectiveDone(state, q.id, o.index)
   else
     done, count, entry = liveCount(o, live, objs)
   end
@@ -167,11 +171,16 @@ local function objectivesModel(q, qname, task, liveFor, names, state)
   local objs = type(q.objectives) == "table" and q.objectives or nil
   if not objs or #objs == 0 then return waypointModel(qname) end
   local live = type(liveFor) == "function" and liveFor(q.id) or nil
-  local ordered = {}
+  -- the task's objective first, then the items the quest needs first, then the others
+  local ordered, firsts = {}, 0
   for _, o in ipairs(objs) do
     if type(o) == "table" then
       if task.objectiveIndex and o.index == task.objectiveIndex then
         table.insert(ordered, 1, o)
+        firsts = firsts + 1
+      elseif o.first then
+        firsts = firsts + 1
+        table.insert(ordered, firsts, o)
       else
         ordered[#ordered + 1] = o
       end

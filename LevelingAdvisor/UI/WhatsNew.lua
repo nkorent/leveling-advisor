@@ -23,6 +23,10 @@ local MAX_ITEMS = 6
 local WIDTH = 520
 
 local NEWS = {
+  { "1.14.1", {
+    { L["The needed item comes first"],
+      L["Some quests need an item that the quest log does not list, such as the remains you bury in Marla's Last Wish. The guide now leads you to that item first, and only then to the place where you use it."] },
+  } },
   { "1.14.0", {
     { L["Quest where you want"],
       L["On the main page, All zones and dungeons lists every zone and dungeon, not only the recommended ones. Open a zone and click Guide me here: the guide leads you there and through its quests. Open a dungeon and click Pick up its quests to add them to your route. Recommended guide hands the choice of zones back to the guide."] },

@@ -315,3 +315,38 @@ def test_fallback_name_counts_like_any_objective():
 def test_no_objectives_and_no_points():
     assert build_objectives([], [], "Talk to Bob.", names()) == ([], [])
     assert build_objectives(None, None, None, Names()) == ([], [])
+
+
+# ---------------------------------------------------------------- items needed first
+
+def _needed_names():
+    return Names(npcs={1919: "Samuel Fipps", 7: "Wolf"}, objects={50: "Crate of Candles"},
+                 items={16333: {"name": "Samuel's Remains", "npc_drops": [1919]},
+                        3080: {"name": "Candle of Beckoning", "object_drops": [50]},
+                        9: {"name": "Wolf Fang", "npc_drops": [7]}},
+                 npc_spawns={1919: [{"map_id": 1420, "x": 36.7, "y": 61.6}],
+                             7: [{"map_id": 1420, "x": 1.0, "y": 1.0}, {"map_id": 1420, "x": 2.0, "y": 2.0}]},
+                 object_spawns={50: [{"map_id": 1424, "x": 10.0, "y": 20.0}]})
+
+
+def test_needed_first_is_an_item_from_one_source_at_one_spot_on_the_quests_maps():
+    from pipeline.objectives import needed_first
+    names = _needed_names()
+    (ob, spot), = needed_first([16333], [], names, {1420})
+    assert ob == {"kind": "item", "id": 16333, "name": "Samuel's Remains", "count": None, "from": ["Samuel Fipps"],
+                  "from_ids": [1919], "from_kind": "npc", "from_more": False, "first": True}
+    assert spot == {"map_id": 1420, "x": 36.7, "y": 61.6}
+    (ob, spot), = needed_first([3080], [], names, {1424})
+    assert (ob["from_kind"], ob["from"], spot["map_id"]) == ("object", ["Crate of Candles"], 1424)
+
+
+def test_needed_first_takes_all_of_a_quests_items_or_none():
+    from pipeline.objectives import needed_first
+    names = _needed_names()
+    assert needed_first([16333], [], names, {1}) == []                  # not on the quest's maps
+    assert needed_first([9], [], names, {1420}) == []                   # two spots
+    assert needed_first([16333, 9], [], names, {1420}) == []            # one of two has no place
+    assert needed_first([16333, 404], [], names, {1420}) == []          # an unknown item
+    assert len(needed_first([16333, 9], [9], names, {1420})) == 1       # an objective already: skipped
+    assert needed_first([16333], [], names, {1420}, [("npc", 1919)]) == []   # the giver hands it over
+    assert needed_first(None, [], names, {1420}) == []

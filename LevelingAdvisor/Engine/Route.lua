@@ -324,6 +324,8 @@ local function buildActions(entries)
       questID = e.quest.id, kind = kind, mapID = p.mapID, x = p.x, y = p.y,
       entry = e, objectiveIndex = kind == "objective" and indexOf(p) or nil,
       weight = p.ride and 0 or weights[kind] or 0, ride = p.ride,
+      -- an item the quest needs first (data field 26 `first`): before the quest's other objectives
+      first = kind == "objective" and type(p.objective) == "table" and p.objective.first or nil,
     }
   end
   for _, id in ipairs(qids) do
@@ -336,13 +338,15 @@ local function buildActions(entries)
 end
 
 -- Progress of the walk: the quests picked up (those already in the log start so) and
--- turned in, and how many objectives each quest still has.
+-- turned in, how many objectives each quest still has, and how many of those are items it needs
+-- first (firstLeft).
 local function newProgress(actions)
-  local prog = { turnedIn = {}, pickedUp = {}, objectivesLeft = {} }
+  local prog = { turnedIn = {}, pickedUp = {}, objectivesLeft = {}, firstLeft = {} }
   local pickedUp, objectivesLeft = prog.pickedUp, prog.objectivesLeft
   for _, a in ipairs(actions) do
     if a.kind == "objective" then
       objectivesLeft[a.questID] = (objectivesLeft[a.questID] or 0) + 1
+      if a.first then prog.firstLeft[a.questID] = (prog.firstLeft[a.questID] or 0) + 1 end
     end
     if a.entry.status ~= "eligible" then pickedUp[a.questID] = true end
   end
@@ -350,7 +354,8 @@ local function newProgress(actions)
 end
 
 -- True when action a can be done now: a pickup once its chain deps are turned in, an
--- objective once its quest is picked up, a turn-in once picked up with no objective left.
+-- objective once its quest is picked up (and the items the quest needs first are got, unless it
+-- is one of them), a turn-in once picked up with no objective left.
 local function ready(prog, a)
   if a.done then return false end
   local e = a.entry
@@ -370,7 +375,7 @@ local function ready(prog, a)
     end
     return true
   elseif a.kind == "objective" then
-    return prog.pickedUp[a.questID] == true
+    return prog.pickedUp[a.questID] == true and (a.first or (prog.firstLeft[a.questID] or 0) == 0)
   end
   return prog.pickedUp[a.questID] == true and (prog.objectivesLeft[a.questID] or 0) == 0
 end
@@ -380,6 +385,7 @@ local function perform(prog, a)
   if a.kind == "pickup" then prog.pickedUp[a.questID] = true
   elseif a.kind == "objective" then
     prog.objectivesLeft[a.questID] = prog.objectivesLeft[a.questID] - 1
+    if a.first then prog.firstLeft[a.questID] = prog.firstLeft[a.questID] - 1 end
   else prog.turnedIn[a.questID] = true end
 end
 
@@ -477,7 +483,7 @@ local function performHub(state, prog, hub)
     for _, a in ipairs(hub.members) do
       if ready(prog, a) then
         perform(prog, a)
-        step.actions[#step.actions + 1] = { a.questID, a.kind, a.objectiveIndex, ride = a.ride }
+        step.actions[#step.actions + 1] = { a.questID, a.kind, a.objectiveIndex, ride = a.ride, first = a.first }
         step.counts[a.kind] = step.counts[a.kind] + 1
         if a.kind == "turnin" then
           step.xp = step.xp + (ns.XP.estimate(a.entry.quest, state.level, state.recordedXP) or 0)

@@ -17,7 +17,7 @@ _QUESTIE_FIELDS = (
     "objective_item_ids", "required_skill", "required_min_rep", "required_max_rep",
     "required_max_level", "required_specialization", "parent_quest", "required_spell",
     "available_until_completed", "available_starting_with", "disabled_by_quest", "required_ranks",
-    "next_quest_in_chain", "race_mask_origin", "rep_rewards")
+    "next_quest_in_chain", "race_mask_origin", "rep_rewards", "source_items")
 
 
 def place(kind="npc", ident=1, map_id=1439, x=40.0, y=50.0):

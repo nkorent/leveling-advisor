@@ -741,5 +741,7 @@ ns.Locale.register("zhTW", {
   ["Zones"] = "區域",
   ["you pick up its quests"] = "你正在接取它的任務",
   ["Quest where you want"] = "想去哪裡解任務就去哪裡",
+  ["The needed item comes first"] = "先取得需要的物品",
+  ["Some quests need an item that the quest log does not list, such as the remains you bury in Marla's Last Wish. The guide now leads you to that item first, and only then to the place where you use it."] = "有些任務需要任務日誌中沒有列出的物品，例如在「瑪拉的遺願」中要埋葬的遺骸。現在指南會先帶你去取得該物品，然後才帶你去使用它的地方。",
   ["On the main page, All zones and dungeons lists every zone and dungeon, not only the recommended ones. Open a zone and click Guide me here: the guide leads you there and through its quests. Open a dungeon and click Pick up its quests to add them to your route. Recommended guide hands the choice of zones back to the guide."] = "主頁面上的「所有區域和地城」會列出每個區域和地城，而不僅是推薦的。開啟一個區域並點擊「帶我來這裡」：嚮導會帶你前往並完成那裡的任務。開啟一個地城並點擊「接取它的任務」，把它們加入你的路線。「推薦指引」會把區域的選擇交還給嚮導。",
 })

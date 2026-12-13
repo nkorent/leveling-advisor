@@ -782,5 +782,7 @@ ns.Locale.register("ptBR", {
   ["Zones"] = "Zonas",
   ["you pick up its quests"] = "você pega as missões dela",
   ["Quest where you want"] = "Faça missões onde quiser",
+  ["The needed item comes first"] = "O item necessário vem primeiro",
+  ["Some quests need an item that the quest log does not list, such as the remains you bury in Marla's Last Wish. The guide now leads you to that item first, and only then to the place where you use it."] = "Algumas missões precisam de um item que o registro de missões não mostra, como os restos mortais que você enterra em O Último Desejo de Marla. Agora o guia leva você primeiro a esse item e só depois ao lugar onde ele é usado.",
   ["On the main page, All zones and dungeons lists every zone and dungeon, not only the recommended ones. Open a zone and click Guide me here: the guide leads you there and through its quests. Open a dungeon and click Pick up its quests to add them to your route. Recommended guide hands the choice of zones back to the guide."] = "Na página principal, “Todas as zonas e masmorras” lista cada zona e cada masmorra, não só as recomendadas. Abra uma zona e clique em “Guie-me aqui”: o guia leva você até lá e pelas missões dela. Abra uma masmorra e clique em “Pegar as missões dela” para adicioná-las à sua rota. “Guia recomendado” devolve a escolha das zonas ao guia.",
 })

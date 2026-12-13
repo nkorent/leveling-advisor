@@ -361,3 +361,37 @@ def build_objectives(rows, points, text: str | None, names: Names, maps=()) -> t
                            "count": count_in_text(text, e["aliases"], exclude=others),
                            "from": sources or None, "from_ids": from_ids or None, "from_kind": from_kind, "from_more": more})
     return objectives, [_index(p.get("name"), entries) for p in points]
+
+
+# ---------------------------------------------------------------- items needed first
+
+def needed_first(item_ids, skip, names: Names, maps=(), givers=()) -> list[tuple[dict, dict]]:
+    """The items a quest needs before its objectives can be done (QuestieDB requiredSourceItems: "not
+    an objective but still needed", the remains to bury, the key of a cage), as (objective, point)
+    pairs: an item objective with ``first`` set and the place to get it. An item counts when it has
+    one source (one NPC or one object) that stands at one spot on one of the quest's maps: there the
+    route can lead to it. When one of the quest's needed items does not, none is taken (half of what
+    is needed is no step). item_ids: the quest's needed items; skip: the items that are objectives
+    already or that the giver hands over; givers: the (kind, id) the quest starts from, whose items
+    come with the quest."""
+    out, maps, skip, givers = [], set(maps or ()), set(skip or ()), set(givers or ())
+    for ident in dict.fromkeys(item_ids or ()):
+        if ident in skip:
+            continue
+        item = names.items.get(ident) or {}
+        name = _real(item.get("name"))
+        npcs, objects = sorted(set(item.get("npc_drops") or ())), sorted(set(item.get("object_drops") or ()))
+        if not name or len(npcs) + len(objects) != 1:
+            return []
+        kind, source = ("npc", npcs[0]) if npcs else ("object", objects[0])
+        if (kind, source) in givers:
+            continue
+        table, spawns = (names.npcs, names.npc_spawns) if npcs else (names.objects, names.object_spawns)
+        spots = spawns.get(source) or []
+        if not _real(table.get(source)) or len(spots) != 1 or spots[0].get("map_id") not in maps:
+            return []
+        spot = spots[0]
+        out.append(({"kind": "item", "id": ident, "name": name, "count": None, "from": [table[source]],
+                     "from_ids": [source], "from_kind": kind, "from_more": False, "first": True},
+                    {"map_id": spot["map_id"], "x": spot["x"], "y": spot["y"]}))
+    return out

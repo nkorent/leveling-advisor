@@ -182,7 +182,7 @@ import re
 from collections import Counter, defaultdict
 
 from pipeline.escorts import ESCORT_IDS
-from pipeline.objectives import Names, build_objectives, norm_text, rows_from_ids
+from pipeline.objectives import Names, build_objectives, needed_first, norm_text, rows_from_ids
 from pipeline.outofgames import is_finish_any_label
 
 TEST_NAME_RE = re.compile(
@@ -754,6 +754,18 @@ def _merge_one(qid: int, o: dict, z: dict | None, rec: dict | None,
               for p, index in zip(raw_points, indices)]
     if points:
         prov["objective_points"] = "outofgames"
+    # the items needed before the objectives (QuestieDB requiredSourceItems): each an objective after
+    # the client's own (their indices stay the client's), its point before theirs
+    first = needed_first(zq.get("source_items"), [zq.get("source_item_id"), *(zq.get("objective_item_ids") or []),
+                                                  *(ob["id"] for ob in objectives if ob["kind"] == "item")],
+                         names or Names(), maps,
+                         [*(("npc", i) for i in zq.get("starter_npcs") or []),
+                          *(("object", i) for i in zq.get("starter_objects") or [])])
+    for at, (ob, spot) in enumerate(first):
+        objectives.append(ob)
+        points.insert(at, {**spot, "objective": len(objectives)})
+    if first:
+        prov["needed_first"] = "questiedb"
 
     # items: Questie only; a required item's count is its item objective's (None when the text does not say)
     item_counts: dict = {}

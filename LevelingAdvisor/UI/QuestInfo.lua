@@ -760,11 +760,20 @@ local function keysOf(name, o)
   return keys
 end
 
+-- How many of the data's objectives the client lists: all but the items a quest needs first.
+local function clientCount(objectives)
+  local n = 0
+  for _, other in ipairs(objectives) do
+    if not (type(other) == "table" and other.first) then n = n + 1 end
+  end
+  return n
+end
+
 -- True when an objective of the list other than o finds `entry` by its own names (and
 -- its kind's live type).
 local function claimedByOther(list, entry, o, objectives)
   for _, other in ipairs(objectives) do
-    if type(other) == "table" and other ~= o and other.index ~= o.index then
+    if type(other) == "table" and other ~= o and other.index ~= o.index and not other.first then
       local keys = keysOf(other.name, other)
       if #keys > 0 and findByName(list, keys, LIVE_TYPE[other.kind]) == entry then return true end
     end
@@ -786,13 +795,15 @@ end
 local function liveMatch(list, name, wantType, objective, objectives)
   if type(list) ~= "table" then return nil end
   local o = type(objective) == "table" and objective or nil
+  -- an item the quest needs first is no objective of the client's (Adapter.objectiveProgress)
+  if o and o.first then return nil end
   local keys = keysOf(name, o)
   if #keys == 0 and not o then return nil end
   local e = #keys > 0 and findByName(list, keys, wantType) or nil
   if e then return e, "name" end
   if o and LIVE_TYPE[o.kind] and Locale.code ~= "enUS" then
     local others = type(objectives) == "table" and objectives or nil
-    local total = others and #others or tonumber(objectives or o.total)
+    local total = others and clientCount(others) or tonumber(objectives or o.total)
     local at = list[tonumber(o.index)]
     if total and total == #list and type(at) == "table" and at.type == LIVE_TYPE[o.kind]
       and (not wantType or at.type == wantType)

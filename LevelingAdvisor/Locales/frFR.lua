@@ -762,5 +762,7 @@ ns.Locale.register("frFR", {
   ["Zones"] = "Zones",
   ["you pick up its quests"] = "vous prenez ses quêtes",
   ["Quest where you want"] = "Faites vos quêtes où vous voulez",
+  ["The needed item comes first"] = "L'objet nécessaire d'abord",
+  ["Some quests need an item that the quest log does not list, such as the remains you bury in Marla's Last Wish. The guide now leads you to that item first, and only then to the place where you use it."] = "Certaines quêtes demandent un objet que le journal de quêtes n'indique pas, comme les restes que vous enterrez dans La dernière volonté de Marla. Le guide vous mène désormais d'abord à cet objet, puis seulement à l'endroit où vous l'utilisez.",
   ["On the main page, All zones and dungeons lists every zone and dungeon, not only the recommended ones. Open a zone and click Guide me here: the guide leads you there and through its quests. Open a dungeon and click Pick up its quests to add them to your route. Recommended guide hands the choice of zones back to the guide."] = "Sur la page principale, « Toutes les zones et tous les donjons » liste chaque zone et chaque donjon, pas seulement ceux recommandés. Ouvrez une zone et cliquez sur « Me guider ici » : le guide vous y mène et vous fait faire ses quêtes. Ouvrez un donjon et cliquez sur « Prendre ses quêtes » pour les ajouter à votre itinéraire. « Guide recommandé » rend le choix des zones au guide.",
 })

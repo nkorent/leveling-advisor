@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.14.1 — 14 December 2026 · Release
+*A quest that needs an item first sends you for the item first.*
+
+### Fixed
+- **The item a quest needs comes before the place it is used.** Some quests need an item the quest log does not list as an objective: the remains you bury in "Marla's Last Wish" (Tirisfal Glades), the key of a cage, a candle to summon with. The guide knew only the listed objective, so it led to Marla's grave before Samuel Fipps, who carries the remains. Where the game data names one source at one spot for such an item, getting it is now a step of its own, before the quest's other objectives, in the route, the Next list and on the map; the step is done once the item is in your bags. 17 quests have such a step.
+
 ## 1.14.0 — 13 December 2026 · Release
 *Quest where you want: every zone and dungeon, and a guide that follows your choice.*
 

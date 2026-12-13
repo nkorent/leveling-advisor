@@ -744,5 +744,7 @@ ns.Locale.register("koKR", {
   ["Zones"] = "지역",
   ["you pick up its quests"] = "이 던전의 퀘스트를 받는 중",
   ["Quest where you want"] = "원하는 곳에서 퀘스트하기",
+  ["The needed item comes first"] = "필요한 아이템이 먼저",
+  ["Some quests need an item that the quest log does not list, such as the remains you bury in Marla's Last Wish. The guide now leads you to that item first, and only then to the place where you use it."] = "일부 퀘스트에는 퀘스트 목록에 표시되지 않는 아이템이 필요합니다. 예를 들어 '말라의 마지막 소원'에서 묻어야 하는 유해가 그렇습니다. 이제 가이드가 먼저 그 아이템이 있는 곳으로 안내하고, 그다음에 아이템을 사용할 곳으로 안내합니다.",
   ["On the main page, All zones and dungeons lists every zone and dungeon, not only the recommended ones. Open a zone and click Guide me here: the guide leads you there and through its quests. Open a dungeon and click Pick up its quests to add them to your route. Recommended guide hands the choice of zones back to the guide."] = "메인 페이지의 '모든 지역과 던전'은 추천 항목뿐 아니라 모든 지역과 던전을 보여 줍니다. 지역을 열고 '여기로 안내'를 클릭하면 가이드가 그곳으로 안내하고 퀘스트를 진행시킵니다. 던전을 열고 '이 던전 퀘스트 받기'를 클릭하면 그 퀘스트가 경로에 추가됩니다. '추천 가이드'를 누르면 지역 선택을 다시 가이드에게 맡깁니다.",
 })

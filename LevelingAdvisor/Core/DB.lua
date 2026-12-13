@@ -31,15 +31,18 @@ local function copyList(list)
   return out
 end
 
--- Field 26: { {kind, id, name, count, from, fromKind, fromMore, fromIds}, ... } (kind 1 npc, 2 object,
--- 3 item, 4 other; fromKind 1 NPCs, 2 objects). `from` and `fromIds` (the first id of each
--- `from` name, parallel to it; absent in older data) are copied.
+-- Field 26: { {kind, id, name, count, from, fromKind, fromMore, fromIds, first}, ... } (kind 1 npc,
+-- 2 object, 3 item, 4 other; fromKind 1 NPCs, 2 objects). `from` and `fromIds` (the first id of
+-- each `from` name, parallel to it; absent in older data) are copied. `first` (1.14.1): an item the
+-- quest needs before its objectives can be done (the remains to bury, a cage's key). It is no
+-- objective of the client's: the bags say whether it is there (Adapter.objectiveProgress), and
+-- the route gets it before the quest's other objectives (Route, RouteImprove).
 local function decodeObjectives(list)
   local out = {}
   for i, o in ipairs(list or {}) do
     out[i] = { index = i, kind = o[1], id = o[2], name = o[3], count = o[4],
       from = o[5] and copyList(o[5]) or nil, fromKind = o[6], fromMore = o[7],
-      fromIds = o[8] and copyList(o[8]) or nil }
+      fromIds = o[8] and copyList(o[8]) or nil, first = o[9] == true or nil }
   end
   return out
 end

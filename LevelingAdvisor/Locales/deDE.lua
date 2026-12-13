@@ -757,5 +757,7 @@ ns.Locale.register("deDE", {
   ["Zones"] = "Zonen",
   ["you pick up its quests"] = "Ihr nehmt seine Quests an",
   ["Quest where you want"] = "Questet, wo Ihr wollt",
+  ["The needed item comes first"] = "Der benötigte Gegenstand kommt zuerst",
+  ["Some quests need an item that the quest log does not list, such as the remains you bury in Marla's Last Wish. The guide now leads you to that item first, and only then to the place where you use it."] = "Manche Quests brauchen einen Gegenstand, den das Questlog nicht auflistet, etwa die Überreste, die Ihr in Marlas letzter Wunsch begrabt. Der Guide führt Euch jetzt zuerst zu diesem Gegenstand und erst danach zu dem Ort, an dem Ihr ihn benutzt.",
   ["On the main page, All zones and dungeons lists every zone and dungeon, not only the recommended ones. Open a zone and click Guide me here: the guide leads you there and through its quests. Open a dungeon and click Pick up its quests to add them to your route. Recommended guide hands the choice of zones back to the guide."] = "Auf der Hauptseite listet „Alle Zonen und Dungeons“ jede Zone und jeden Dungeon auf, nicht nur die empfohlenen. Öffnet eine Zone und klickt auf „Hier führen“: Der Guide führt Euch dorthin und durch ihre Quests. Öffnet einen Dungeon und klickt auf „Seine Quests annehmen“, um sie in Eure Route aufzunehmen. „Empfohlener Guide“ gibt die Wahl der Zonen an den Guide zurück.",
 })

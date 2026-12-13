@@ -218,12 +218,23 @@ RouteImprove.tick, RouteImprove.startSlice, RouteImprove.endSlice = tick, startS
 
 -- Whether quest q's actions keep the quest order in s's order: the pickup before its objectives
 -- and its turn-in, every `all` prerequisite's turn-in before the pickup and one of the `any` ones,
--- the objectives before the turn-in.
+-- the objectives before the turn-in, and the items it needs first (act.first) no later than its
+-- other objectives.
 local function questOk(s, q)
   local an, posOf = s.actNode, s.posOf
   local pa, ta = q.pickAct, q.turnAct
   local pu, tu = pa and posOf[an[pa.i]], ta and posOf[an[ta.i]]
   local objs = q.objActs
+  if q.firsts > 0 then
+    for x = 1, #objs do
+      if objs[x].first then
+        local fu = posOf[an[objs[x].i]]
+        for y = 1, #objs do
+          if not objs[y].first and posOf[an[objs[y].i]] < fu then return false end
+        end
+      end
+    end
+  end
   if pu then
     if tu and pu > tu then return false end
     for x = 1, #objs do
@@ -279,6 +290,17 @@ local function derive(s)
       for y = 1, #objs do
         local o = an[objs[y].i]
         if o ~= ut then k = k + 1; pu[k], pv[k] = o, ut end
+      end
+    end
+    if q.firsts > 0 then
+      for y = 1, #objs do
+        if objs[y].first then
+          local f = an[objs[y].i]
+          for z = 1, #objs do
+            local o = an[objs[z].i]
+            if not objs[z].first and o ~= f then k = k + 1; pu[k], pv[k] = f, o end
+          end
+        end
       end
     end
   end
@@ -675,11 +697,13 @@ local function actionModel(db, steps, depsOpt, xpOf)
         slot[id] = qi
         -- every field set here, the replay's too: the record never grows
         quests[qi] = { id = id, i = qi, objs = 0, objActs = {}, all = NO_LIST, any = NO_LIST,
-          xp = xpOf and xpOf[id] or 0, pickAct = false, turnAct = false, picked = false, left = 0, turned = false }
+          xp = xpOf and xpOf[id] or 0, pickAct = false, turnAct = false, picked = false, left = 0, turned = false,
+          firsts = 0, firstLeft = 0 }
       end
       local q = quests[qi]
       local k = kind == "pickup" and 1 or kind == "turnin" and 3 or 2
-      local act = { tuple = a, q = q, k = k, hub = h, i = #acts + 1, done = false }
+      local act = { tuple = a, q = q, k = k, hub = h, i = #acts + 1, done = false, first = k == 2 and a.first == true }
+      if act.first then q.firsts = q.firsts + 1 end
       if k == 1 then q.pickAct = act
       elseif k == 3 then q.turnAct = act
       else
@@ -731,7 +755,7 @@ local function ready(act)
     end
     return true
   elseif k == 2 then
-    return q.picked
+    return q.picked and (act.first or q.firstLeft == 0)
   end
   return q.picked and q.left == 0
 end
@@ -748,7 +772,7 @@ local function replay(m, seq, n, same, into)
   local hubs, quests, acts = m.hubs, m.quests, m.acts
   for x = 1, #quests do
     local q = quests[x]
-    q.picked, q.left, q.turned = not q.pickAct, q.objs, false
+    q.picked, q.left, q.turned, q.firstLeft = not q.pickAct, q.objs, false, q.firsts
   end
   for x = 1, #acts do acts[x].done = false end
   for x = 1, #hubs do hubs[x].open = #hubs[x].acts end
@@ -776,7 +800,11 @@ local function replay(m, seq, n, same, into)
             remaining = remaining - 1
             count = count + 1
             local q, k = act.q, act.k
-            if k == 1 then q.picked = true elseif k == 2 then q.left = q.left - 1 else q.turned = true end
+            if k == 1 then q.picked = true
+            elseif k == 2 then
+              q.left = q.left - 1
+              if act.first then q.firstLeft = q.firstLeft - 1 end
+            else q.turned = true end
             if into then
               if count == 1 then
                 node = node + 1
@@ -966,7 +994,7 @@ local function nearFirst(ctx, best)
   local quests, acts = m.quests, m.acts
   for x = 1, #quests do
     local q = quests[x]
-    q.picked, q.left, q.turned = not q.pickAct, q.objs, false
+    q.picked, q.left, q.turned, q.firstLeft = not q.pickAct, q.objs, false, q.firsts
   end
   local near, nearD
   for x = 1, #acts do

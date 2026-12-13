@@ -115,7 +115,7 @@ FORBIDDEN_GLOBALS = ("os", "io", "require", "load", "loadstring", "dofile", "loa
 # Fields read per datatype; corrections to other fields are ignored.
 FIELDS = {
     "Quest": ("name", "startedBy", "finishedBy", "requiredLevel", "questLevel", "requiredRaces",
-              "requiredClasses", "objectives", "sourceItemId", "preQuestGroup", "preQuestSingle", "exclusiveTo",
+              "requiredClasses", "objectives", "sourceItemId", "requiredSourceItems", "preQuestGroup", "preQuestSingle", "exclusiveTo",
               "requiredSkill", "requiredMinRep", "requiredMaxRep", "specialFlags", "breadcrumbForQuestId",
               "requiredMaxLevel", "requiredSpecialization",
               # availability gates: read through every layer like the fields above
@@ -133,7 +133,8 @@ FIELDS = {
 }
 UNIONABLE = ("startedBy", "finishedBy")
 # Quest fields the merge does not gate on: a faction disagreement there just keeps the static value.
-NOT_GATING = frozenset({"name", "objectives", "sourceItemId", "nextQuestInChain", "reputationReward"})
+NOT_GATING = frozenset({"name", "objectives", "sourceItemId", "requiredSourceItems", "nextQuestInChain",
+                        "reputationReward"})
 # Where a field value came from: the Era raw data and the legacy (Classic) fixes are Era-origin; every
 # Forever layer is not. Only an Era-origin race mask 77/178/255 means "the whole faction" (merge._race).
 ERA_ORIGINS = frozenset({"raw", "legacy", "dynamic-legacy"})

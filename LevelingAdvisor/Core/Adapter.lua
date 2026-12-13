@@ -86,16 +86,41 @@ end
 -- enUS by position when its live type is unique in the list), since the route acts on it.
 -- nil when none is found, or without the list, the data's objectives or the matcher (a file
 -- missing until the client restarts). only (optional): that objective's index alone.
-function Adapter.objectiveProgress(objectives, live, only)
+-- An item the quest needs first (o.first, 1.14.1: the remains to bury, a cage's key) is no
+-- objective of the client's: it is there when the bags hold it (count: fn(itemID), default
+-- Adapter.itemCount), and no longer needed once another objective of the quest has progress
+-- (the item is used up there). With the bags unreadable it has no entry.
+function Adapter.objectiveProgress(objectives, live, only, count)
   local find = objectiveMatcher
   if type(find) ~= "function" or type(live) ~= "table" or type(objectives) ~= "table" then return nil end
-  local out
+  local out, firsts, used
   for _, o in ipairs(objectives) do
-    if type(o) == "table" and o.index ~= nil and (only == nil or o.index == only) then
-      local p = call(find, live, o.name, nil, o, objectives)
-      if type(p) == "table" then
+    if type(o) == "table" and o.index ~= nil then
+      if o.first then
+        firsts = true
+      elseif only == nil or o.index == only then
+        local p = call(find, live, o.name, nil, o, objectives)
+        if type(p) == "table" then
+          out = out or {}
+          out[o.index] = { have = p.have, need = p.need, finished = p.done == true }
+        end
+      end
+    end
+  end
+  if not firsts then return out end
+  for _, o in ipairs(objectives) do
+    if type(o) == "table" and o.first and o.index ~= nil and (only == nil or o.index == only) then
+      local have = call(count or Adapter.itemCount, o.id)
+      if type(have) == "number" then
+        if used == nil then
+          used = false
+          for _, other in ipairs(objectives) do
+            local p = type(other) == "table" and not other.first and call(find, live, other.name, nil, other, objectives)
+            if type(p) == "table" and (p.done == true or (tonumber(p.have) or 0) > 0) then used = true; break end
+          end
+        end
         out = out or {}
-        out[o.index] = { have = p.have, need = p.need, finished = p.done == true }
+        out[o.index] = { have = (have >= 1 or used) and 1 or 0, need = 1, finished = have >= 1 or used }
       end
     end
   end
@@ -125,7 +150,7 @@ local function logOf(api, questDB)
     local q = type(entry) == "table" and ns.Util.method(questDB, "quest", id) or nil
     if type(q) == "table" then
       local live = call(api.objectives, id)
-      local objectives = Adapter.objectiveProgress(q.objectives, live)
+      local objectives = Adapter.objectiveProgress(q.objectives, live, nil, api.itemCount)
       local ready = entry.complete ~= true and talkTo(q, live)
       if objectives or ready then
         local copy = copySet(entry)

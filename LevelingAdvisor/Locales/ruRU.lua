@@ -813,5 +813,7 @@ ns.Locale.register("ruRU", {
   ["Zones"] = "Зоны",
   ["you pick up its quests"] = "вы берёте его задания",
   ["Quest where you want"] = "Выполняйте задания где хотите",
+  ["The needed item comes first"] = "Сначала нужный предмет",
+  ["Some quests need an item that the quest log does not list, such as the remains you bury in Marla's Last Wish. The guide now leads you to that item first, and only then to the place where you use it."] = "Некоторым заданиям нужен предмет, которого нет в журнале заданий, например останки, которые вы хороните в задании «Последнее желание Марлы». Теперь гид сначала ведёт вас к этому предмету и только потом к месту, где он используется.",
   ["On the main page, All zones and dungeons lists every zone and dungeon, not only the recommended ones. Open a zone and click Guide me here: the guide leads you there and through its quests. Open a dungeon and click Pick up its quests to add them to your route. Recommended guide hands the choice of zones back to the guide."] = "На главной странице кнопка «Все зоны и подземелья» показывает каждую зону и каждое подземелье, а не только рекомендуемые. Откройте зону и нажмите «Вести меня сюда»: гид приведёт вас туда и проведёт по её заданиям. Откройте подземелье и нажмите «Взять его задания», чтобы добавить их в маршрут. «Рекомендуемый гид» возвращает выбор зон гиду.",
 })

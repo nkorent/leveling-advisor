@@ -137,13 +137,16 @@ def _objective_point(p: dict) -> list:
 
 
 def _objective(ob: dict) -> list:
-    """Merged objective -> {kind, id, name, count, from, fromKind, fromMore, fromIds} (field 26); the 8th
-    element, fromIds (parallel to from), is there only when the objective has source ids."""
+    """Merged objective -> {kind, id, name, count, from, fromKind, fromMore, fromIds, first} (field 26); the
+    8th element, fromIds (parallel to from), is there only when the objective has source ids, and the
+    9th, first, only on an item the quest needs before its objectives (objectives.needed_first)."""
     row = [_enum(OBJECTIVE_KIND, ob.get("kind"), "objective kind"), ob.get("id"), ob.get("name"), ob.get("count"),
             list(ob.get("from") or []) or None, _enum(SOURCE_KIND, ob.get("from_kind"), "objective source kind"),
             True if ob.get("from_more") else None]
-    if ob.get("from_ids"):
-        row.append(list(ob["from_ids"]))
+    if ob.get("from_ids") or ob.get("first"):
+        row.append(list(ob.get("from_ids") or []) or None)
+    if ob.get("first"):
+        row.append(True)
     return row
 
 

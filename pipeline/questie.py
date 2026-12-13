@@ -272,6 +272,9 @@ def fix_fields(name, value, repeatable_bit=1):
         rows = value if isinstance(value, list) else []
         pairs = [_pair(r) for r in rows]
         return {"rep_rewards": [p for p in pairs if p is not None] or None}, any(p is None for p in pairs)
+    if name == "requiredSourceItems":     # items the quest needs that are no objective of it
+        v, bad = _flat_ids(value)
+        return {"source_items": v}, bad
     if name in ("preQuestGroup", "preQuestSingle", "exclusiveTo"):
         field = {"preQuestGroup": "pre_all", "preQuestSingle": "pre_any", "exclusiveTo": "exclusive_to"}[name]
         v, bad = _flat_ids(value)
@@ -314,7 +317,7 @@ _OUT_FIELDS = (
     "objective_item_ids", "required_skill", "required_min_rep", "required_max_rep",
     "required_max_level", "required_specialization", "parent_quest", "required_spell",
     "available_until_completed", "available_starting_with", "disabled_by_quest", "required_ranks",
-    "next_quest_in_chain", "race_mask_origin", "rep_rewards")
+    "next_quest_in_chain", "race_mask_origin", "rep_rewards", "source_items")
 
 
 def blank(qid):
