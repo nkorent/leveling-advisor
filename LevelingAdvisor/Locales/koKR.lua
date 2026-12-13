@@ -718,4 +718,6 @@ ns.Locale.register("koKR", {
   ["The Next list under the minimap now reads like the game's own quest tracker: the label has its own line, each step uses the full width, the steps stand apart, and what to do is a dashed line under the quest's name."] = "미니맵 아래의 'Next' 목록이 이제 게임의 퀘스트 추적기처럼 보입니다. 제목은 따로 한 줄을 쓰고, 각 단계는 전체 너비를 사용하며, 단계 사이에 간격이 있고, 할 일은 퀘스트 이름 아래에 줄표가 붙은 줄로 나옵니다.",
   ["Your route on the map, numbered"] = "번호가 붙은 지도 위의 경로",
   ["With the world map open, the guide now draws your route through the current step and the next ones. Each stop carries the same number as in the Next list, and gold dots show the walk between the stops where the addon knows the ground."] = "세계 지도를 열면 가이드가 현재 단계와 다음 단계들을 잇는 경로를 그립니다. 각 지점에는 'Next' 목록과 같은 번호가 붙고, 애드온이 지형을 아는 곳에서는 금색 점이 지점 사이를 걷는 길을 보여 줍니다.",
+  ["A better-looking news window"] = "더 보기 좋은 소식 창",
+  ["This window now uses the game's own window frame, with its metal border, title bar and close button, and shows the news on a dark panel. You can drag it by its frame."] = "이 창은 이제 금속 테두리, 제목 표시줄, 닫기 버튼이 있는 게임 고유의 창 틀을 사용하고, 소식을 어두운 패널 위에 보여 줍니다. 틀을 끌어서 옮길 수 있습니다.",
 })

@@ -33,14 +33,16 @@ describe("What's new", function()
     local ns = load({ tourSeen = true, newsSeen = "0.0.0" })
     local W = ns.WhatsNew
     local all, version = W.since(nil)
-    assert.equal("1.13.0", version)
+    assert.equal("1.13.1", version)
     assert.equal(6, #all)
-    assert.equal("Your route on the map, numbered", all[1][1])
-    assert.equal("Roomier next steps", all[2][1])
-    assert.equal("Cliffs count on the route", all[3][1])
+    assert.equal("A better-looking news window", all[1][1])
+    assert.equal("Your route on the map, numbered", all[2][1])
+    assert.equal("Roomier next steps", all[3][1])
+    assert.equal("Cliffs count on the route", all[4][1])
+    assert.equal(1, #W.since("1.13.0"))
     local some = W.since("1.11.1")
     assert.equal(6, #some)
-    assert.equal(3, #W.since("1.12.0"))
+    assert.equal(4, #W.since("1.12.0"))
     assert.same({}, (W.since(ns.VERSION)))
     assert.same({}, (W.since("9.0.0")))
     for _, item in ipairs(all) do
@@ -55,9 +57,9 @@ describe("What's new", function()
     assert.is_false(shown(fake)) -- a few seconds after the player enters the world
     fake.flush()
     assert.is_true(shown(fake))
-    -- six at most: the oldest two of 1.12.0's are left out
-    assert.same({ "Your route on the map, numbered", "Roomier next steps", "Cliffs count on the route",
-      "News after every update", "Less walking on the optimised route", "Lighter on your computer" }, titles(fake))
+    -- six at most: the oldest three of 1.12.0's are left out
+    assert.same({ "A better-looking news window", "Your route on the map, numbered", "Roomier next steps",
+      "Cliffs count on the route", "News after every update", "Less walking on the optimised route" }, titles(fake))
     assert.equal("Version " .. ns.VERSION, window(fake).version:GetText())
     assert.equal(ns.VERSION, ns.db.newsSeen)
     window(fake).close:GetScript("OnClick")(window(fake).close)
@@ -113,5 +115,58 @@ describe("What's new", function()
     assert.is_true(shown(fake))
     assert.equal(6, #titles(fake))
     assert.same({}, env.errors)
+  end)
+
+  -- 1.13.1 (the owner, 2026-12-13: the look of Player Codex's windows): the game's own frame.
+  describe("as a stock frame of the game", function()
+    -- CreateFrame as the client: a PortraitFrameTemplate frame has SetTitle, SetPortraitToAsset and
+    -- a close button of its own
+    local function stock(made)
+      return { CreateFrame = function(orig)
+        return function(kind, name, parent, template)
+          local f = orig(kind, name, parent, template)
+          if template == "PortraitFrameTemplate" then
+            made.frame = f
+            rawset(f, "SetTitle", function(_, text) made.title = text end)
+            rawset(f, "SetPortraitToAsset", function(_, asset) made.portrait = asset end)
+            rawset(f, "CloseButton", orig("Button", nil, f))
+          elseif template == "InsetFrameTemplate" then
+            made.well = f
+          end
+          return f
+        end
+      end }
+    end
+
+    it("is a PortraitFrameTemplate with our title and logo, the news in an inset well, and closes by its own buttons", function()
+      local made = {}
+      local ns, env, fake = load({ tourSeen = true, newsSeen = "1.12.0" }, { wrap = stock(made),
+        globals = { PortraitFrameMixin = {} } })
+      ns.Events.dispatch(PEW)
+      fake.flush()
+      local w = window(fake)
+      assert.equal(made.frame, w)
+      assert.is_true(shown(fake))
+      assert.equal("What's new in Leveling Advisor", made.title)
+      assert.equal("Interface\\AddOns\\LevelingAdvisor\\Media\\Logo", made.portrait)
+      assert.equal("Version " .. ns.VERSION, w.version:GetText())
+      assert.equal(made.well, w.Well)
+      assert.same({ "A better-looking news window", "Your route on the map, numbered", "Roomier next steps",
+        "Cliffs count on the route" }, titles(fake))
+      -- the texts are the well's, under each other, and the window holds them and the button
+      local _, rel, _, _, y1 = w.items[1][1]:GetPoint(1)
+      local _, _, _, _, y2 = w.items[2][1]:GetPoint(1)
+      assert.equal(made.well, rel)
+      assert.equal(made.well, w.items[1][1]:GetParent())
+      assert.is_true(y2 < y1)
+      assert.is_true(w:GetHeight() > made.well:GetHeight() + 64)
+      -- the frame's own close button and "Got it" both close it
+      w.CloseButton:GetScript("OnClick")(w.CloseButton)
+      assert.is_false(shown(fake))
+      assert.is_true(ns.WhatsNew.show(nil))
+      w.close:GetScript("OnClick")(w.close)
+      assert.is_false(shown(fake))
+      assert.same({}, env.errors)
+    end)
   end)
 end)

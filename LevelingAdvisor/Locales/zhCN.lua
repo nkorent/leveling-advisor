@@ -715,4 +715,6 @@ ns.Locale.register("zhCN", {
   ["The Next list under the minimap now reads like the game's own quest tracker: the label has its own line, each step uses the full width, the steps stand apart, and what to do is a dashed line under the quest's name."] = "小地图下方的“Next”列表现在像游戏自带的任务追踪一样：标题单独占一行，每一步使用整个宽度，各步之间留有间距，要做的事以带短横线的一行显示在任务名称下面。",
   ["Your route on the map, numbered"] = "地图上带编号的路线",
   ["With the world map open, the guide now draws your route through the current step and the next ones. Each stop carries the same number as in the Next list, and gold dots show the walk between the stops where the addon knows the ground."] = "打开世界地图时，向导现在会画出经过当前步骤和后续步骤的路线。每个停靠点都带有与“Next”列表相同的编号，在插件了解地形的地方，金色圆点会显示各停靠点之间的步行路线。",
+  ["A better-looking news window"] = "更好看的新闻窗口",
+  ["This window now uses the game's own window frame, with its metal border, title bar and close button, and shows the news on a dark panel. You can drag it by its frame."] = "这个窗口现在使用游戏自带的窗口边框，带有金属边、标题栏和关闭按钮，并在深色面板上显示新内容。你可以拖动边框来移动它。",
 })

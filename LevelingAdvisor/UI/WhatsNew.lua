@@ -13,7 +13,8 @@ local L, Locale = ns.L, ns.Locale
 --     (UI/Tour.lua) and starts with the news seen. Never in combat (it waits for the fight's end)
 --     and not while the tour runs.
 --   * /advisor news shows the latest items again (Core/Slash.lua).
---   * The tour's panel (Tour.kit): our own frame, Escape closes it.
+--   * The window is a stock frame of the game (1.13.1, buildStock below); without its template,
+--     the tour's panel (Tour.kit). Escape closes either.
 ns.WhatsNew = ns.WhatsNew or {}
 local WhatsNew = ns.WhatsNew
 
@@ -22,6 +23,10 @@ local MAX_ITEMS = 6
 local WIDTH = 520
 
 local NEWS = {
+  { "1.13.1", {
+    { L["A better-looking news window"],
+      L["This window now uses the game's own window frame, with its metal border, title bar and close button, and shows the news on a dark panel. You can drag it by its frame."] },
+  } },
   { "1.13.0", {
     { L["Your route on the map, numbered"],
       L["With the world map open, the guide now draws your route through the current step and the next ones. Each stop carries the same number as in the Next list, and gold dots show the walk between the stops where the addon knows the ground."] },
@@ -84,9 +89,86 @@ end
 
 local frame
 
+-- 1.13.1 (the owner, 2026-12-13: "volio bi da bude teksture i tih boja i background windowa kao i
+-- recimo player-codex to ima"): the window is a stock frame of the game, as Player Codex's are:
+-- PortraitFrameTemplate (the metal frame, the title strip, the red close button, the near-black
+-- ground) with our logo for a portrait, the news in an InsetFrameTemplate well (titles in gold,
+-- text in white) and a stock button under it. Nothing of the frame is drawn by us. Without the
+-- template (no PortraitFrameMixin, or no SetTitle on the frame made) the tour's panel is used, as
+-- before.
+local NAME = "LevelingAdvisorWhatsNew"
+local LOGO = "Interface\\AddOns\\LevelingAdvisor\\Media\\Logo"
+local EDGE, HEAD, WELL_PAD, ITEM_GAP, BUTTON_H = 12, 64, 14, 16, 22
+
+-- The stock frame's texts under each other in its well, and the height that holds them.
+local function fitStock(f)
+  local y, first = WELL_PAD, true
+  for _, pair in ipairs(f.items) do
+    if pair[1]:IsShown() then
+      if not first then y = y + ITEM_GAP end
+      first = false
+      for k = 1, 2 do
+        local fs = pair[k]
+        fs:ClearAllPoints()
+        fs:SetPoint("TOPLEFT", f.Well, "TOPLEFT", WELL_PAD, -y)
+        y = y + math.ceil(ns.Util.readableNumber(fs:GetStringHeight()) or 0) + (k == 1 and 4 or 0)
+      end
+    end
+  end
+  f.Well:SetHeight(y + WELL_PAD)
+  f:SetHeight(HEAD + y + WELL_PAD + 8 + BUTTON_H + EDGE)
+end
+
+local function buildStock()
+  -- the template's mixin is a global of the client (Blizzard_SharedXML/PortraitFrame.lua): without
+  -- it no frame is made here, so the tour's panel takes the name
+  if type(PortraitFrameMixin) ~= "table" then return nil end
+  local ok, f = pcall(CreateFrame, "Frame", NAME, UIParent, "PortraitFrameTemplate")
+  if not ok or type(f) ~= "table" or type(f.SetTitle) ~= "function" then return nil end
+  f:Hide()
+  f:SetWidth(WIDTH)
+  f:SetPoint("CENTER", UIParent, "CENTER", 0, 40)
+  f:SetFrameStrata("DIALOG")
+  f:SetToplevel(true)
+  f:EnableMouse(true)
+  f:SetClampedToScreen(true)
+  f:SetMovable(true)
+  f:RegisterForDrag("LeftButton")
+  f:SetScript("OnDragStart", function(self) self:StartMoving() end)
+  f:SetScript("OnDragStop", function(self) self:StopMovingOrSizing() end)
+  f:SetTitle(L["What's new in Leveling Advisor"])
+  ns.Util.method(f, "SetPortraitToAsset", LOGO)
+  -- our own close: the template's calls HideUIPanel, which refuses in combat
+  if type(f.CloseButton) == "table" then f.CloseButton:SetScript("OnClick", function() f:Hide() end) end
+  if type(UISpecialFrames) == "table" then table.insert(UISpecialFrames, NAME) end
+  f.version = Style.text(f, "GameFontNormalLarge", Style.GOLD)
+  f.version:SetPoint("TOPLEFT", f, "TOPLEFT", 66, -34)
+  local well = CreateFrame("Frame", nil, f, "InsetFrameTemplate")
+  well:SetPoint("TOPLEFT", f, "TOPLEFT", EDGE, -HEAD)
+  well:SetPoint("TOPRIGHT", f, "TOPRIGHT", -EDGE, -HEAD)
+  f.Well = well
+  f.items = {}
+  for i = 1, MAX_ITEMS do
+    local pair = { Style.text(well, "GameFontNormalLarge", Style.GOLD), Style.text(well, "GameFontHighlight") }
+    for k = 1, 2 do
+      pair[k]:SetWidth(WIDTH - 2 * EDGE - 2 * WELL_PAD)
+      pair[k]:SetWordWrap(true)
+    end
+    f.items[i] = pair
+  end
+  f.close = Style.button(f, L["Got it"], 120)
+  f.close:SetScript("OnClick", function() f:Hide() end)
+  Style.tooltip(f.close, L["Got it"], L["Closes this window."])
+  f.close:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -EDGE, EDGE)
+  f.laFit = fitStock
+  return f
+end
+
 local function build()
+  local stock = buildStock()
+  if stock then return stock end
   local kit = ns.Tour.kit
-  local f = kit.panel("LevelingAdvisorWhatsNew", WIDTH, 28, 24)
+  local f = kit.panel(NAME, WIDTH, 28, 24)
   f:SetPoint("CENTER", UIParent, "CENTER", 0, 40)
   f.title = kit.text(f, "GameFontNormalHuge", Style.GOLD)
   f.title:SetText(L["What's new in Leveling Advisor"])
@@ -97,6 +179,7 @@ local function build()
   end
   f.close = kit.button(f, L["Got it"], L["Closes this window."], function() f:Hide() end, 120)
   f.close:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", f.laPadX, f.laPadY)
+  f.laFit = kit.fit
   return f
 end
 
@@ -117,7 +200,7 @@ function WhatsNew.show(seen)
       pair[k]:SetShown(item ~= nil)
     end
   end
-  Tour.kit.fit(frame)
+  frame.laFit(frame)
   frame:Show()
   return true
 end
@@ -153,5 +236,5 @@ end)
 ns.Events.on("PLAYER_REGEN_ENABLED", once)
 
 Style.onFontScale(function()
-  if frame and frame:IsShown() and type(ns.Tour) == "table" then ns.Tour.kit.fit(frame) end
+  if frame and frame:IsShown() then frame.laFit(frame) end
 end)

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.13.1 — 13 December 2026 · Release
+*The "What's new" window looks like a window of the game.*
+
+### Changed
+- **The "What's new" window is a stock window of the game.** It used a flat dark panel with a gold line round it. It is now built from the game's own window frame, as Player Codex's windows are: the metal border, the title bar with "What's new in Leveling Advisor", the addon's logo in the corner, the red close button, and the news on a dark inset panel with titles in gold and text in white. The window can be dragged by its frame. Escape and "Got it" close it as before.
+
 ## 1.13.0 — 13 December 2026 · Release
 *The route knows where the cliffs are, shows on the map with numbers, and the next steps have room.*
 

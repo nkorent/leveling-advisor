@@ -11,3 +11,7 @@ __pycache__/
 dist/
 data/recorder/
 .publish/
+
+# local secrets (CurseForge token etc.) — never commit
+.env
+.env.*
