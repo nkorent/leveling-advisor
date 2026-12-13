@@ -646,6 +646,7 @@ ns.Locale.register("koKR", {
   ["Sell what you do not need to %s"] = "%s에게 필요 없는 물건을 파세요",
   ["Kill %s if it is up: hard to come by, and near your way"] = "%s 있으면 처치: 만나기 어렵고 가는 길 근처에 있습니다",
   ["Kill %s along the way"] = "가는 길에 %s 처치",
+  ["Turn in %s along the way"] = "가는 길에 %s 완료",
   ["dungeon run, around level %d"] = "던전, %d레벨 무렵",
   ["Finishing the quests you carry in this zone, then: %s"] = "이 지역에서 진행 중인 퀘스트를 마친 다음: %s",
   ["Optimised route: run every dungeon that has quests"] = "최적 경로: 퀘스트가 있는 모든 던전 진행",

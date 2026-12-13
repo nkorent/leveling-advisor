@@ -39,6 +39,9 @@ ns.Tuning = {
   -- A creature that is hard to come by (Data/Spawns.lua's rares) is named when the way passes
   -- within ALONG_RARE_YD of where it stands (the others: ALONG_YD of the objective's point).
   ALONG_RARE_YD = 150,
+  -- A finished quest is handed in by the way when its place lies within ALONG_TURNIN_YD of the
+  -- way ahead, or of the player (1.11.1).
+  ALONG_TURNIN_YD = 150,
   -- The forecast of the zones ahead (Engine/Forecast.lua) counts this much XP from creatures for
   -- each quest XP point: quests are about half of a character's XP (the playthroughs' model).
   FORECAST_KILL_SHARE = 1,

@@ -715,6 +715,7 @@ ns.Locale.register("ruRU", {
   ["Sell what you do not need to %s"] = "Продайте ненужное: %s",
   ["Kill %s if it is up: hard to come by, and near your way"] = "Убейте, если на месте: %s. Встречается редко и рядом с вашим путём",
   ["Kill %s along the way"] = "Убейте по пути: %s",
+  ["Turn in %s along the way"] = "Сдайте по пути: %s",
   ["dungeon run, around level %d"] = "подземелье, около %d-го уровня",
   ["Finishing the quests you carry in this zone, then: %s"] = "Завершаем задания, которые у вас есть в этой зоне; затем: %s",
   ["Optimised route: run every dungeon that has quests"] = "Оптимальный маршрут: проходить все подземелья с заданиями",

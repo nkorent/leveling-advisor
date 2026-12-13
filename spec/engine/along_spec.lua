@@ -290,3 +290,63 @@ describe("Along.near", function()
     end)
   end)
 end)
+
+-- 1.11.1 (the owner, 2026-12-13): a finished quest the route does not know of is handed in when
+-- its place is near the player or the way.
+describe("Along.near: the hand-ins of finished quests", function()
+  local function T2(name, wx, wy)
+    local r = Q(name, { gather(5900, "Thing", 1) }, { P(500, 900, 1) })
+    r[12] = { 1, 500, 1, wx / 10, wy / 10 }
+    return r
+  end
+  local tdb = ns.DB.new({
+    zones = { [1] = { name = "Map One", live = true, yards = { 1000, 1000 }, links = {} } },
+    continents = {}, npcs = {}, meta = {}, dungeons = {},
+    quests = {
+      [201] = T2("By the Way", 400, 600),  -- 100 yd off the line, 300 along it
+      [202] = T2("Behind", 20, 560),       -- 100 yd from the player, behind them
+      [203] = T2("Far Off", 500, 800),     -- 300 yd off
+      [204] = T2("At the End", 900, 520),  -- where the way ends
+    },
+  })
+  local function near(l, steps, opts)
+    opts = opts or {}
+    opts.world, opts.continent = world, 7
+    return Along.near(tdb, state(l), steps, 100, 500, 900, 500, nil, opts)
+  end
+  local function done(...)
+    local l = {}
+    for _, id in ipairs({ ... }) do l[id] = { complete = true } end
+    return l
+  end
+
+  it("lists one within ALONG_TURNIN_YD of the way or of the player, nearest first", function()
+    assert.equal(150, T.ALONG_TURNIN_YD)
+    local out, n = near(done(201, 202, 203))
+    assert.same({ { 202, 0 }, { 201, 0 } }, ids(out, n))
+    assert.is_true(out[1].turnIn)
+    assert.equal(0, out[1].along)
+    assert.equal(300, out[2].along)
+    assert.same({ 1, 40, 60 }, { out[2].point.mapID, out[2].point.x, out[2].point.y })
+  end)
+
+  it("leaves out an unfinished one, an ignored one, a hand-in quest and the step's own", function()
+    local l = done(201)
+    l[201].complete = false
+    assert.equal(0, select(2, near(l)))
+    local st = state(done(201))
+    st.ignored = { [201] = true }
+    assert.equal(0, select(2, Along.near(tdb, st, nil, 100, 500, 900, 500, nil, { world = world, continent = 7 })))
+    l = done(201)
+    l[201].handIn = true
+    assert.equal(0, select(2, near(l)))
+    assert.equal(0, select(2, near(done(201), nil, { own = { { 201, "turnin" } } })))
+  end)
+
+  it("leaves out one at the way's end that a step of the route hands in there", function()
+    local _, n = near(done(204), { { actions = { { 204, "turnin" } } } })
+    assert.equal(0, n)
+    _, n = near(done(204))
+    assert.equal(1, n)
+  end)
+end)

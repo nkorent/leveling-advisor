@@ -659,6 +659,7 @@ ns.Locale.register("deDE", {
   ["Sell what you do not need to %s"] = "Verkauft %s, was Ihr nicht braucht",
   ["Kill %s if it is up: hard to come by, and near your way"] = "Tötet %s, falls da: schwer zu finden und nahe an Eurem Weg",
   ["Kill %s along the way"] = "%s unterwegs töten",
+  ["Turn in %s along the way"] = "%s unterwegs abgeben",
   ["dungeon run, around level %d"] = "Dungeon, etwa Stufe %d",
   ["Finishing the quests you carry in this zone, then: %s"] = "Du schließt die Quests ab, die du in diesem Gebiet hast; danach: %s",
   ["Optimised route: run every dungeon that has quests"] = "Optimierte Route: jeden Dungeon mit Quests besuchen",

@@ -400,16 +400,24 @@ function TaskBox.addAlong(model, found, n, db, liveFor, names, state)
     if shown >= ns.Tuning.ALONG_LINES then return end
     local f = found[i]
     local o, q = f.objective, method(db, "quest", f.questID)
-    local name = nonEmpty(ns.UI.QuestInfo.objectiveName(o, names)) or nonEmpty(o.name)
-    local done, count, served, sharedName
-    if name then served, sharedName = sharedCount(state, f.questID, o, name) end
-    if served ~= nil then
-      done, name = served, sharedName
+    local name, done, count, served, sharedName
+    if f.turnIn then
+      -- 1.11.1: a finished quest handed in by the way; beside the ALONG_LINES of the others
+      local qn = type(q) == "table" and nonEmpty(q.name)
+      qn = qn and (nonEmpty(names("quest", f.questID, qn)) or qn) or L["Quest"]
+      lines[#lines + 1] = { text = Locale.format("Turn in %s along the way", qn), done = false,
+        questID = f.questID, place = f.point }
     else
-      done, count = liveCount(o, type(liveFor) == "function" and liveFor(f.questID) or nil,
-        type(q) == "table" and q.objectives or nil)
+      name = nonEmpty(ns.UI.QuestInfo.objectiveName(o, names)) or nonEmpty(o.name)
+      if name then served, sharedName = sharedCount(state, f.questID, o, name) end
+      if served ~= nil then
+        done, name = served, sharedName
+      else
+        done, count = liveCount(o, type(liveFor) == "function" and liveFor(f.questID) or nil,
+          type(q) == "table" and q.objectives or nil)
+      end
     end
-    if not done and name then
+    if not f.turnIn and not done and name then
       local text
       if f.rare then
         text = Locale.format("Kill %s if it is up: hard to come by, and near your way", f.rareName or name)

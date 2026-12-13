@@ -643,6 +643,7 @@ ns.Locale.register("zhTW", {
   ["Sell what you do not need to %s"] = "把不需要的東西賣給%s",
   ["Kill %s if it is up: hard to come by, and near your way"] = "如果%s在場就擊殺：很難遇到，且就在你的路線附近",
   ["Kill %s along the way"] = "順路擊殺%s",
+  ["Turn in %s along the way"] = "順路交付%s",
   ["dungeon run, around level %d"] = "地城，約 %d 級",
   ["Finishing the quests you carry in this zone, then: %s"] = "先完成你在本區域的任務，然後：%s",
   ["Optimised route: run every dungeon that has quests"] = "最佳化路線：前往所有有任務的地城",

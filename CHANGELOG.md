@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.11.1 — 13 December 2026 · Release
+*Finished quests are handed in by the way.*
+
+### New
+- **Finished quests are handed in by the way.** A quest you have finished, whether the route knows of it or not, gets a line "Turn in … along the way" under the step when the place to hand it in is within about 150 yards of you or of the way you walk to the step, also in a zone you only pass through. A click on the line shows the place.
+
 ## 1.11.0 — 13 December 2026 · Release
 *The optimised route stays in a zone until it is done there, and travels less between levels.*
 

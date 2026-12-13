@@ -18,6 +18,9 @@ local PICKUP = "Pick up The Blackwood Corrupted from Sentinel Shaya"
 -- Quest 966 (in S18's log) gets a kill, five items from objects and a mob drop. Each point: its
 -- world place and what it shows.
 local function withGatherers(data)
+  -- S18's finished Beached Sea Creature is handed in far off (1.11.1: one by the way is a line)
+  local sea = data.quests[4730][12]
+  sea[4], sea[5] = 90.0, 90.0
   local q = data.quests[966]
   q[26] = {
     { 1, 3371, KILL, 10 },
@@ -267,6 +270,24 @@ describe("collect along the way (1.1.0 Task 7)", function()
     TB.addAlong(model, found, 2, db, function() return list end, ns.Util.dataName)
     assert.equal(2, #model.lines)
     assert.equal("Look for Moonwell Rune along the way", model.lines[2].text)
+    noErrors()
+  end)
+
+  it("words a finished quest's hand-in as \"Turn in … along the way\", beside the others (1.11.1)", function()
+    load()
+    local TB, db = ns.UI.TaskBox, ns.Advisor.db
+    local q = db:quest(966)
+    local at = { mapID = 1439, x = 1, y = 2 }
+    local found = {
+      { questID = 966, objectiveIndex = 0, turnIn = true, point = at },
+      { questID = 966, objectiveIndex = 2, objective = q.objectives[2], point = q.points[2] },
+      { questID = 966, objectiveIndex = 3, objective = q.objectives[3], point = q.points[3] },
+    }
+    local model = { title = "Step", lines = {} }
+    TB.addAlong(model, found, 3, db, function() return nil end, ns.Util.dataName)
+    assert.same({ text = "Turn in " .. q.name .. " along the way", done = false, questID = 966, place = at },
+      model.lines[1])
+    assert.equal(3, #model.lines) -- the hand-in and ALONG_LINES of the others
     noErrors()
   end)
 end)

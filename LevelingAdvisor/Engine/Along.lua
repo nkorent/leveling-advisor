@@ -114,6 +114,18 @@ local function stepWork(steps, id, index)
   return false
 end
 
+-- Whether a step of `steps` hands quest id in as its work.
+local function stepTurnIn(steps, id)
+  for i = 1, type(steps) == "table" and #steps or 0 do
+    local actions = type(steps[i]) == "table" and steps[i].actions
+    for j = 1, type(actions) == "table" and #actions or 0 do
+      local a = actions[j]
+      if type(a) == "table" and a[1] == id and a[2] == "turnin" then return true end
+    end
+  end
+  return false
+end
+
 -- Entry i of the result, made once.
 local function entry(i)
   local e = pool[i]
@@ -147,7 +159,7 @@ local function consider(id, o, p, sp, rareName)
     found = entry(C.n)
     found.questID, found.objectiveIndex, found.objective = id, o.index, o
     found.name, found.need, found.along = o.name, o.count, huge
-    found.kill, found.rare, found.rareName = fought(o), nil, nil
+    found.kill, found.rare, found.rareName, found.turnIn = fought(o), nil, nil, nil
   end
   if along < found.along then
     found.rare, found.rareName = rareName ~= nil or nil, type(rareName) == "string" and rareName or nil
@@ -160,6 +172,27 @@ local function consider(id, o, p, sp, rareName)
     end
     found.along, found.x, found.y = along, x, y
   end
+end
+
+-- The hand-in of finished quest id at p (1.11.1; the owner, 2026-12-13: a finished quest the
+-- route does not know of is handed in when its place is near, or on the way to the route's zone):
+-- an entry when p lies within ALONG_TURNIN_YD of the way ahead, or of the player where the way
+-- starts (a hand-in is worth a few steps back).
+local function considerTurnIn(id, p)
+  local c, x, y = C.world(p)
+  if c ~= C.continent or not x then return end
+  local reach = ns.Tuning.ALONG_TURNIN_YD
+  local off, along = nearest(C.way, x, y)
+  if not off then
+    local w = C.way
+    off, along = sqrt((x - w.x[w.first]) ^ 2 + (y - w.y[w.first]) ^ 2), 0
+  end
+  if off > reach then return end
+  C.n = C.n + 1
+  local e = entry(C.n)
+  e.questID, e.objectiveIndex, e.objective, e.turnIn = id, 0, nil, true
+  e.name, e.need, e.kill, e.rare, e.rareName = nil, nil, nil, nil, nil
+  e.point, e.along, e.x, e.y = p, along, x, y
 end
 
 -- Before: the result's order, nearest along the way first (then by quest and objective).
@@ -185,6 +218,9 @@ end
 --     way, it is listed: collected in passing, its step is done before the route gets there.
 --   * opts.world(p) -> continent, x, y: a data point { mapID, x, y } (0-100) in world yards, or
 --     nil; opts.continent: the way's continent (points elsewhere are left out).
+--   * 1.11.1: a finished quest of the log (complete) whose hand-in lies within ALONG_TURNIN_YD
+--     of the way ahead or of the player: { questID, objectiveIndex = 0, turnIn = true, point,
+--     along, x, y }.
 --   Each entry: { questID, objectiveIndex, name (the data's), need (the data's count or nil),
 --   kill (true for one fought), rare (true when the point is where a creature hard to come by
 --   stands), rareName (that creature's name for an item it drops),
@@ -218,8 +254,15 @@ function Along.near(db, state, steps, fromX, fromY, toX, toY, path, opts)
     local wideZone = opts.wideZone
     C.world, C.continent, C.way, C.reach, C.x0, C.x1, C.y0, C.y1, C.n = world, continent, way, reach, x0, x1, y0, y1, 0
     C.rareReach = rareReach
+    local ignored = type(state.ignored) == "table" and state.ignored or EMPTY
     for id, e in pairs(log) do
       local q = type(e) == "table" and not e.complete and not listed(own, id) and db:quest(id) or nil
+      -- 1.11.1: a finished one, where it is handed in (not an ignored one, a dungeon quest or a
+      -- hand-in quest, as Engine/Guided.lua's othersOn)
+      local fin = type(e) == "table" and e.complete and not e.handIn and not ignored[id]
+        and not listed(own, id) and db:quest(id) or nil
+      local at = type(fin) == "table" and not fin.dungeonQuest and (fin.turnIn or fin.giver) or nil
+      if type(at) == "table" and at.mapID and at.x and at.y then considerTurnIn(id, at) end
       local points = type(q) == "table" and q.points
       for i = 1, type(points) == "table" and #points or 0 do
         local p = points[i]
@@ -267,7 +310,13 @@ function Along.near(db, state, steps, fromX, fromY, toX, toY, path, opts)
     local kept = 0
     for k = 1, n do
       local e = out[k]
-      if (e.x - ex) ^ 2 + (e.y - ey) ^ 2 > reach * reach or not stepWork(steps, e.questID, e.objectiveIndex) then
+      local theirs
+      if e.turnIn then
+        theirs = stepTurnIn(steps, e.questID)
+      else
+        theirs = stepWork(steps, e.questID, e.objectiveIndex)
+      end
+      if (e.x - ex) ^ 2 + (e.y - ey) ^ 2 > reach * reach or not theirs then
         kept = kept + 1
         out[kept] = e
       end
