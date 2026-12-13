@@ -6,6 +6,10 @@ Writes uncompressed 32-bit TGA files (64x64, alpha, top-left origin, y down):
   PinShieldGlow.tga  the same shape in gold with a soft outer glow
   ChainLink.tga      the chain badge on the dungeon quest list (32x32, shown at 17x17):
                      two interlocked rounded links, white with a dark outline (tinted in code)
+  MapMarker.tga      the "Show on Map" button's icon (32x32, shown at about 14x16): a gold
+                     map marker, a drop with a round hole, its point down
+  StepBadge.tga      the round badge a step's number stands in (32x32, shown at about 18x18):
+                     a dark disc with a gold rim, the pin's colours
   BookmarkTab.tga    the book's side tab on the quest log (shown at 36x40): dark body,
                      bronze-gold rim on the top, right and bottom edges, rounded right
                      corners; the left edge is open (it tucks under the frame)
@@ -262,6 +266,53 @@ def render_chain():
     return [[supersample(px, py, sample) for px in range(LINK_SIZE)] for py in range(LINK_SIZE)]
 
 
+BADGE_SIZE = 32
+BADGE_R = 15.0     # the disc's outer radius, px
+BADGE_RIM = 2.2    # the gold rim's width, px
+
+
+def render_badge():
+    c0 = BADGE_SIZE / 2.0
+
+    def sample(x, y):
+        d = math.hypot(x - c0, y - c0)
+        if d > BADGE_R:
+            return [0.0, 0.0, 0.0, 0.0]
+        if d > BADGE_R - BADGE_RIM:
+            return [GOLD[0], GOLD[1], GOLD[2], 1.0]
+        return [FILL[0], FILL[1], FILL[2], FILL[3]]
+
+    return [[supersample(px, py, sample) for px in range(BADGE_SIZE)] for py in range(BADGE_SIZE)]
+
+
+MARKER_SIZE = 32
+MARKER_C = (16.0, 12.0)   # the head's centre
+MARKER_R = 9.0            # the head's radius
+MARKER_TIP = (16.0, 30.0) # the point
+MARKER_HOLE = 3.6         # the hole's radius
+
+
+def render_marker():
+    cx, cy = MARKER_C
+    tx, ty = MARKER_TIP
+    # the two points where the lines from the tip touch the head
+    d = ty - cy
+    a = math.acos(MARKER_R / d)
+    left = (cx - MARKER_R * math.sin(a), cy + MARKER_R * math.cos(a))
+    right = (cx + MARKER_R * math.sin(a), cy + MARKER_R * math.cos(a))
+    tri = [left, right, (tx, ty)]
+
+    def sample(x, y):
+        r = math.hypot(x - cx, y - cy)
+        if r <= MARKER_HOLE:
+            return [0.0, 0.0, 0.0, 0.0]
+        if r <= MARKER_R or inside(tri, x, y):
+            return [GOLD[0], GOLD[1], GOLD[2], 1.0]
+        return [0.0, 0.0, 0.0, 0.0]
+
+    return [[supersample(px, py, sample) for px in range(MARKER_SIZE)] for py in range(MARKER_SIZE)]
+
+
 def tga_bytes(rows):
     # type 2 (uncompressed true colour), 32 bpp, descriptor: 8 alpha bits + top-left origin
     size = len(rows)
@@ -281,7 +332,9 @@ def main(argv):
     (out / "PinShieldGlow.tga").write_bytes(tga_bytes(render_glow()))
     (out / "BookmarkTab.tga").write_bytes(tga_bytes(render_bookmark()))
     (out / "ChainLink.tga").write_bytes(tga_bytes(render_chain()))
-    print("wrote", out / "PinShield.tga", out / "PinShieldGlow.tga", out / "BookmarkTab.tga",
+    (out / "StepBadge.tga").write_bytes(tga_bytes(render_badge()))
+    (out / "MapMarker.tga").write_bytes(tga_bytes(render_marker()))
+    print("wrote", out / "StepBadge.tga", out / "PinShield.tga", out / "PinShieldGlow.tga", out / "BookmarkTab.tga",
           out / "ChainLink.tga")
 
 

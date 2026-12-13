@@ -19,7 +19,7 @@ local NONE_TIP = "You have no quests to turn in."
 local PREFIX = "|cffffd100Leveling Advisor:|r "
 -- 1.0.0: "Best route from here" (the owner, 2026-12-03), "Recalculate route" since 1.2.0
 local BEST = "Recalculate route"
-local BEST_TIP = "Plans the best route again from where you stand."
+local BEST_TIP = "The guide keeps its plan while you move around, so the waypoint does not jump with every step you take. If you wandered off, used your Hearthstone or did quests on your own, that plan can be out of date. This works your next steps out again from where you stand now. With the optimised route on, the route itself stays the same; only the steps around you are put in order again."
 local BEST_OFF_TIP = BEST_TIP .. "\nWorks while the guide runs. Click Resume leveling guide first."
 -- 1.2.0: the tour's entry, the last of the modes in both menus (Menu.addModes: Menu.addTour)
 local TOUR = "Show the tour"

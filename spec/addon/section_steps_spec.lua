@@ -52,17 +52,17 @@ describe("Section: more steps", function()
   end
 
   describe("the setting sectionSteps", function()
-    it("is per account, 5 by default (1.5.0; 10 before), 1 to 10 in steps of 1, and no compute when it changes", function()
+    it("is per account, 5 by default (1.5.0; 10 before), 3 to 10 in steps of 1 (1.12.0; from 1 before), and no compute when it changes", function()
       load({ defaultSteps = true })
       assert.equal(5, ns.Settings.DEFAULTS.sectionSteps) -- 1.5.0: a step is a card
-      assert.same({ min = 1, max = 10, step = 1 }, ns.Settings.RANGES.sectionSteps)
+      assert.same({ min = 3, max = 10, step = 1 }, ns.Settings.RANGES.sectionSteps)
       assert.is_nil(ns.Settings.ENGINE.sectionSteps)
       assert.is_nil(ns.Settings.PER_CHARACTER.sectionSteps)
       assert.equal(5, ns.Settings.number("sectionSteps"))
       ns.db.settings.sectionSteps = 99
       assert.equal(10, ns.Settings.number("sectionSteps"))
       ns.db.settings.sectionSteps = 0
-      assert.equal(1, ns.Settings.number("sectionSteps"))
+      assert.equal(3, ns.Settings.number("sectionSteps"))
       assert.is_string(ns.Settings.tip("sectionSteps"))
     end)
   end)
@@ -78,9 +78,12 @@ describe("Section: more steps", function()
       -- a card per step, numbered from 2; a step the box has no words for is its title
       for i = 1, 10 do
         local text = f.next[i]:GetText()
-        assert.is_truthy(text:find("^" .. (i + 1) .. "%. "), text)
+        -- 1.12.0: the number stands in the card's round badge, not in its text
+        assert.equal(tostring(i + 1), f.nextBadges[i].number:GetText())
+        assert.is_true(fake.visible(f.nextBadges[i]))
+        assert.is_nil(text:find("^%d+%. "), text)
         local s = route.steps[i + 1]
-        if not (s.words or s.line) then assert.equal((i + 1) .. ". " .. s.title, text) end
+        if not (s.words or s.line) then assert.equal(s.title, text) end
       end
       assert.same({}, env.errors)
     end)
@@ -119,17 +122,18 @@ describe("Section: more steps", function()
       assert.same({}, env.errors)
     end)
 
-    it("with 1 step shown: the \"Next:\" label and exactly one line, and the lines come back at 3", function()
+    it("with 3 steps shown (the least, 1.12.0): the \"Next:\" label and exactly three lines, and more come back at 5", function()
       load()
       longPlan(14)
       ns.Settings.set("sectionSteps", 1)
       fake.flush()
-      assert.equal(1, visibleNext())
-      assert.is_true(fake.visible(f.nextLabel))
-      assert.is_false(fake.visible(f.next[2]))
-      ns.Settings.set("sectionSteps", 3)
-      fake.flush()
       assert.equal(3, visibleNext())
+      assert.is_true(fake.visible(f.nextLabel))
+      assert.is_false(fake.visible(f.next[4]))
+      assert.is_false(fake.visible(f.nextBadges[4]))
+      ns.Settings.set("sectionSteps", 5)
+      fake.flush()
+      assert.equal(5, visibleNext())
       assert.same({}, env.errors)
     end)
 
@@ -141,9 +145,9 @@ describe("Section: more steps", function()
       fake.flush()
       assert.equal(4, visibleNext())
       local h4 = f:GetHeight()
-      ns.Settings.set("sectionSteps", 2)
+      ns.Settings.set("sectionSteps", 3)
       fake.flush()
-      assert.equal(2, visibleNext())
+      assert.equal(3, visibleNext())
       assert.is_true(f:GetHeight() < h4)
       ns.Settings.set("sectionSteps", 10)
       fake.flush()
@@ -171,9 +175,9 @@ describe("Section: more steps", function()
         steps[2] = { mapID = 1439, x = 50, y = 50, actions = { { 966, "objective", 1 }, { 4763, "objective", 1 } } }
       end)
       -- one card: the number and the zone, then each quest in gold with its things to do and count
-      assert.equal("2. Darkshore\n    |cffffd100The Tower of Althalaxx|r\n        Kill Marine Tidehunter  0/10\n"
+      assert.equal("Darkshore\n    |cffffd100The Tower of Althalaxx|r\n        Kill Marine Tidehunter  0/10\n"
         .. "    |cffffd100The Blackwood Corrupted|r\n        Kill Young Panther  0/4", f.next[1]:GetText())
-      assert.is_truthy(f.next[2]:GetText():find("^3%. "))
+      assert.equal("3", f.nextBadges[2].number:GetText())
       assert.equal(3, visibleNext())
     end)
 
@@ -184,7 +188,7 @@ describe("Section: more steps", function()
       longPlan(3, function(steps)
         steps[2] = { mapID = 1439, x = 50, y = 50, actions = { { 966, "objective", 1 } } }
       end)
-      assert.equal("2. Darkshore\n    |cffffd100The Tower of Althalaxx|r\n        Kill Marine Tidehunter  3/10",
+      assert.equal("Darkshore\n    |cffffd100The Tower of Althalaxx|r\n        Kill Marine Tidehunter  3/10",
         f.next[1]:GetText())
     end)
 
@@ -238,7 +242,7 @@ describe("Section: more steps", function()
       longPlan(3, function(steps)
         steps[2] = { mapID = 1439, x = 50, y = 50, actions = { { 966, "objective", 1 } } }
       end)
-      assert.equal("2. Darkshore\n    |cffffd100The Tower of Althalaxx|r\n        Kill Marine Tidehunter  0/10",
+      assert.equal("Darkshore\n    |cffffd100The Tower of Althalaxx|r\n        Kill Marine Tidehunter  0/10",
         f.next[1]:GetText())
     end)
 

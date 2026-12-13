@@ -47,7 +47,7 @@ local ALLOW = {
   { "UI/Mark.lua", "\n/tm [exists,nodead] !", "macro commands" },
   { "UI/Mark.lua", "\n/targetlasttarget [noexists][dead]", "macro commands" },
   -- /advisor debug lines stay English for bug reports
-  { "Core/Slash.lua", "quests=%d, last compute=%s ms, computes=%d (all calls), scheduler runs=%d (timer-driven), level=%s, mapID=%s, log=%d, grey=%s", "/advisor debug line" },
+  { "Core/Slash.lua", "quests=%d, last compute=%s ms, computes=%d (all calls; %d with nothing changed, %d on the last recommendation), scheduler runs=%d (timer-driven), level=%s, mapID=%s, log=%d, grey=%s", "/advisor debug line" },
   { "Core/Slash.lua", "last link: ", "/advisor debug line" },
   { "UI/Guide.lua", "guide: %s, %s, target %s, waypoint %s%s%s", "/advisor debug line" },
   { "UI/Guide.lua", "paused (", "/advisor debug line" },

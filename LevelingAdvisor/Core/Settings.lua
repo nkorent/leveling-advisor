@@ -39,7 +39,7 @@ Settings_.RANGES = {
   fontScale = { min = 0.85, max = 1.25, step = 0.05 },
   windowScale = { min = 0.7, max = 1.5, step = 0.05 },
   compassScale = { min = 0.6, max = 2.0, step = 0.1 },
-  sectionSteps = { min = 1, max = 10, step = 1 },
+  sectionSteps = { min = 3, max = 10, step = 1 },
 }
 
 -- Kept per character (LevelingAdvisorCharDB.settings, made on the first write);
@@ -49,8 +49,8 @@ Settings_.PER_CHARACTER = { guide = true, fixedGuide = true }
 -- What each setting does: the tooltip of its control on the Options page, and of the book's footer
 -- toggles and resize grip (UI/Window.lua; Settings_.tip).
 local TIPS = {
-  elite = L["When checked, the advisor recommends elite and group quests too."],
-  dungeons = L["When checked, the advisor recommends dungeons and their quests too."],
+  elite = L["Checked: the guide also gives you elite and group quests, which usually need more than one player. Unchecked: they are left out of your route and your recommendations, so everything can be done alone."],
+  dungeons = L["Checked: the advisor recommends dungeons, and the optimised route sends you to a dungeon when its quests are worth the trip. Unchecked: no dungeon and no dungeon quest is part of your route."],
   pinsAll = L["When checked, the world map shows a pin at every quest giver the advisor recommends."],
   recorder = L["When checked, the addon records the quests you meet as you play. The record stays on your computer."],
   minimap = L["Shows the Leveling Advisor button on the minimap."],
@@ -68,7 +68,7 @@ local TIPS = {
   fontScale = L["Drag to change the size of the addon's text."],
   windowScale = L["Drag to make the leveling book bigger or smaller."],
   compassScale = L["Drag to change the size of the compass."],
-  sectionSteps = L["Drag to change how many next steps the section shows."],
+  sectionSteps = L["Drag to change how many of your next steps are listed, from 3 to 10: in the Leveling Advisor section beside the quest tracker and on the guide page of the book."],
 }
 
 -- The tooltip text of setting `key`'s control, or nil.

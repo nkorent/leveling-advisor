@@ -330,6 +330,18 @@ describe("Along.near: the hand-ins of finished quests", function()
     assert.same({ 1, 40, 60 }, { out[2].point.mapID, out[2].point.x, out[2].point.y })
   end)
 
+  it("lists one anywhere on the character's map after those by the way, as the zone's (1.12.0)", function()
+    local st = state(done(201, 203))
+    st.mapID = 1
+    local out, n = Along.near(tdb, st, nil, 100, 500, 900, 500, nil, { world = world, continent = 7 })
+    assert.same({ { 201, 0 }, { 203, 0 } }, ids(out, n))
+    assert.is_nil(out[1].zone)
+    assert.is_true(out[2].zone)
+    st.mapID = 2 -- the character is on another map: only the one by the way
+    out, n = Along.near(tdb, st, nil, 100, 500, 900, 500, nil, { world = world, continent = 7 })
+    assert.same({ { 201, 0 } }, ids(out, n))
+  end)
+
   it("leaves out an unfinished one, an ignored one, a hand-in quest and the step's own", function()
     local l = done(201)
     l[201].complete = false

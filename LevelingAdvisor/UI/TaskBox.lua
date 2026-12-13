@@ -395,17 +395,20 @@ end
 -- shows.
 function TaskBox.addAlong(model, found, n, db, liveFor, names, state)
   names = type(names) == "function" and names or dataName
-  local lines, shown = model.lines, 0
+  local lines, shown, handIns = model.lines, 0, 0
   for i = 1, n do
-    if shown >= ns.Tuning.ALONG_LINES then return end
     local f = found[i]
     local o, q = f.objective, method(db, "quest", f.questID)
     local name, done, count, served, sharedName
-    if f.turnIn then
+    if f.turnIn and handIns >= ns.Tuning.ALONG_TURNIN_LINES then
+      name = nil -- no line: enough hand-ins listed
+    elseif f.turnIn then
+      handIns = handIns + 1
       -- 1.11.1: a finished quest handed in by the way; beside the ALONG_LINES of the others
       local qn = type(q) == "table" and nonEmpty(q.name)
       qn = qn and (nonEmpty(names("quest", f.questID, qn)) or qn) or L["Quest"]
-      lines[#lines + 1] = { text = Locale.format("Turn in %s along the way", qn), done = false,
+      lines[#lines + 1] = { text = f.zone and Locale.format("Turn in %s before you leave this zone", qn)
+        or Locale.format("Turn in %s along the way", qn), done = false,
         questID = f.questID, place = f.point }
     else
       name = nonEmpty(ns.UI.QuestInfo.objectiveName(o, names)) or nonEmpty(o.name)
@@ -417,7 +420,7 @@ function TaskBox.addAlong(model, found, n, db, liveFor, names, state)
           type(q) == "table" and q.objectives or nil)
       end
     end
-    if not f.turnIn and not done and name then
+    if not f.turnIn and not done and name and shown < ns.Tuning.ALONG_LINES then
       local text
       if f.rare then
         text = Locale.format("Kill %s if it is up: hard to come by, and near your way", f.rareName or name)

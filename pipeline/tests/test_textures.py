@@ -9,7 +9,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "tools" / "make-textures.py"
 MEDIA = ROOT / "LevelingAdvisor" / "Media"
-TEXTURES = ("PinShield.tga", "PinShieldGlow.tga", "BookmarkTab.tga", "ChainLink.tga")
+TEXTURES = ("PinShield.tga", "PinShieldGlow.tga", "BookmarkTab.tga", "ChainLink.tga", "StepBadge.tga", "MapMarker.tga")
 
 
 @pytest.fixture(scope="module")
@@ -114,3 +114,22 @@ def test_deterministic_and_the_committed_textures_are_current(out):
     assert sorted(p.name for p in out.iterdir()) == sorted(TEXTURES)
     for name in TEXTURES:
         assert (out / name).read_bytes() == (MEDIA / name).read_bytes(), name
+
+
+def test_step_badge(out):
+    img = load(out / "StepBadge.tga")
+    assert (img["w"], img["h"], img["bpp"]) == (32, 32, 32)
+    assert px(img, 0, 0)[3] == 0            # outside the disc
+    assert px(img, 16, 16)[3] > 200         # the dark fill
+    assert px(img, 16, 16)[0] < 60
+    r, g, b, a = px(img, 16, 2)             # the gold rim
+    assert a == 255 and r > 200 and g > 150 and b < 60
+
+
+def test_map_marker(out):
+    img = load(out / "MapMarker.tga")
+    assert (img["w"], img["h"], img["bpp"]) == (32, 32, 32)
+    assert px(img, 16, 12)[3] == 0          # the hole
+    assert px(img, 16, 5)[3] == 255         # the head
+    assert px(img, 16, 27)[3] > 0           # the point
+    assert px(img, 2, 28)[3] == 0           # beside the point

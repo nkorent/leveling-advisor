@@ -46,6 +46,10 @@ Style.WIDTH = 860
 Style.HEIGHT = 620
 Style.PAGE_PAD = 18
 Style.CONTENT_W = 382
+-- A step's number stands in this round badge (Media/StepBadge.tga, tools/make-textures.py): the
+-- section's "Next:" cards and the guide page's steps (1.12.0).
+Style.STEP_BADGE = "Interface\\AddOns\\LevelingAdvisor\\Media\\StepBadge"
+Style.STEP_BADGE_SIZE = 16
 
 ---------------------------------------------------------------------------
 -- Formatters (pure).
@@ -353,7 +357,7 @@ end
 
 local DISC = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
 Style.DISC = DISC -- also the way's dots on the maps (UI/WayMap.lua)
-local SHIELD = "Interface\\AddOns\\" .. tostring(addonName) .. "\\Media\\PinShield"
+local MARKER = "Interface\\AddOns\\" .. tostring(addonName) .. "\\Media\\MapMarker"
 
 -- The round "Show on Map" button: gold ring, dark disc, the pin's shield.
 function Style.pinButton(parent, onClick)
@@ -367,8 +371,9 @@ function Style.pinButton(parent, onClick)
   disc:SetSize(23, 23)
   disc:SetPoint("CENTER", b, "CENTER", 0, 0)
   disc:SetVertexColor(0.16, 0.11, 0.05)
-  local icon = Style.texture(b, "ARTWORK", nil, SHIELD)
-  icon:SetSize(12, 14)
+  -- 1.12.0 (the owner, 2026-12-13): a map marker says "show on map"; the shield is the pin itself
+  local icon = Style.texture(b, "ARTWORK", nil, MARKER)
+  icon:SetSize(14, 14)
   icon:SetPoint("CENTER", b, "CENTER", 0, 0)
   b:SetHighlightTexture(DISC, "ADD")
   local hl = call(b.GetHighlightTexture, b)

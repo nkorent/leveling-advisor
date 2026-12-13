@@ -466,4 +466,51 @@ describe("Guided (real data)", function()
     assert.is_nil(rec2.zones[1].guided)
     assert.is_nil(ns.Guided.scan(db, off))
   end)
+
+  -- 1.12.0 (the owner, 2026-12-13: no needless returns to a place): the optimizer orders the
+  -- zone visit's steps; what is done there stays the route's.
+  it("orders a zone visit's steps for the least travel, keeping its actions and the quest rules", function()
+    local function key(a) return a[1] .. ":" .. a[2] .. ":" .. tostring(a[3]) end
+    local checked, shorter, longer, totalBefore, totalAfter = 0, 0, 0, 0, 0
+    local s = state({ faction = "Horde", raceMask = 2, classFile = "WARRIOR", classMask = 1, mapID = 1411, x = 43, y = 68 })
+    playUntil(s, function(res, now)
+      if res.mapID and #res.steps >= 4 and checked < 25 then
+        checked = checked + 1
+        local start = { mapID = now.mapID, x = now.x, y = now.y }
+        local out = ns.Engine.route(db, now, res.mapID)
+        -- the same actions
+        local want, got = {}, {}
+        for _, st in ipairs(res.steps) do for _, a in ipairs(st.actions) do want[#want + 1] = key(a) end end
+        local seen = {}
+        for _, st in ipairs(out) do
+          for _, a in ipairs(st.actions) do
+            got[#got + 1] = key(a)
+            -- a pickup before the quest's objectives, those before its turn-in
+            local id = a[1]
+            seen[id] = seen[id] or {}
+            if a[2] == "objective" then assert.is_nil(seen[id].turnin, "objective after turn-in " .. id) end
+            if a[2] == "pickup" then
+              assert.is_nil(seen[id].objective, "pickup after objective " .. id)
+              assert.is_nil(seen[id].turnin, "pickup after turn-in " .. id)
+            end
+            seen[id][a[2]] = true
+          end
+        end
+        table.sort(want); table.sort(got)
+        assert.same(want, got)
+        -- never longer than the written order (the route starts on the zone's map here or not)
+        local from = now.mapID == res.mapID and start or nil
+        local before = ns.RouteImprove.length(db, res.steps, from)
+        local after = ns.RouteImprove.length(db, out, from)
+        -- (the optimizer measures between quest hubs, so a few yards either way are not a change)
+        totalBefore, totalAfter = totalBefore + before, totalAfter + after
+        if after < before * 0.97 then shorter = shorter + 1 elseif after > before * 1.03 then longer = longer + 1 end
+      end
+      return checked >= 25
+    end, 600)
+    assert.equal(25, checked)
+    assert.is_true(shorter >= 5, "shorter in " .. shorter .. " of 25")
+    assert.equal(0, longer)
+    assert.is_true(totalAfter < totalBefore * 0.95, totalAfter .. " of " .. totalBefore)
+  end)
 end)

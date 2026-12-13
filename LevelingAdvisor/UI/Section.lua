@@ -9,7 +9,7 @@ local Mark = ns.UI.Mark
 -- The Leveling Advisor section (0.7.0): what to do at the waypoint, beside the game's quest
 -- tracker and in its look. It replaces the 0.5.0–0.6.x task box and shows the same content:
 -- the task box's model (UI/TaskBox.lua, pure) of the task MapPins.task() names, the place, then
--- up to Settings sectionSteps (1 to 10, default 10) dimmed "Next:" lines, one per step (the
+-- up to Settings sectionSteps (3 to 10, default 5) dimmed "Next:" lines, one per step (the
 -- guide's following steps, or Section.setNext's); fewer when they would run past the bottom of
 -- the screen. The
 -- header bar reads "Leveling Advisor", or Section.setHeader's text while one is set.
@@ -780,6 +780,14 @@ local function guideNext()
         step = step + 1
       end
     end
+    -- 1.12.0: the route's steps ran out before the list is full: the zones the optimised route
+    -- goes on in (Guide.aheadZones; the live forecast is the guide page's, it is not run here)
+    local ahead = k < NEXT_MAX and type(G.aheadZones) == "function" and G.aheadZones(NEXT_MAX - k, true) or EMPTY
+    for _, z in ipairs(ahead) do
+      k, number = k + 1, number + 1
+      guideLines[k], guidePlaces[k], guideSteps[k], guideTitles[k], guideTips[k], guideRewards[k] =
+        number .. ". " .. z.name .. " \226\128\148 " .. z.what, nil, nil, nil, nil, nil
+    end
     for i = k + 1, NEXT_MAX do
       guideLines[i], guidePlaces[i], guideSteps[i], guideTitles[i], guideTips[i], guideRewards[i] =
         nil, nil, nil, nil, nil, nil
@@ -872,12 +880,22 @@ local function layoutNext(y)
       label:Show()
       x = math.ceil(tonumber(label:GetStringWidth()) or 0) + PAD
     end
-    local below = layoutText(frame.next[i], text, x, y)
+    -- 1.12.0: a step's number stands in a round badge left of its card, not in the text
+    local number, rest = text:match("^(%d+)%. (.*)$")
+    local badge, tx = frame.nextBadges[i], x
+    if number then
+      text, tx = rest, x + Style.STEP_BADGE_SIZE + PAD
+    end
+    local below = layoutText(frame.next[i], text, tx, y)
     if top and top - (HEADER_H + FROM_HEADER - below) < 0 then
       frame.next[i]:Hide() -- past the bottom of the screen
       break
     end
-    layoutRewards(i, not nextLines and guideRewards[i] or nil, text, x, y, y - below - LINE_GAP)
+    badge.number:SetText(number or "")
+    badge:ClearAllPoints()
+    badge:SetPoint("TOPLEFT", frame.block, "TOPLEFT", x, y + 2)
+    badge:SetShown(number ~= nil)
+    layoutRewards(i, not nextLines and guideRewards[i] or nil, text, tx, y, y - below - LINE_GAP)
     local card, step = itemCards[i] or {}, type(steps) == "table" and steps[i] or nil
     itemCards[i], card.y, card.quests = card, y, type(step) == "table" and step.quests or nil
     y = below
@@ -887,7 +905,7 @@ local function layoutNext(y)
     hit.laStep = type(steps) == "table" and steps[i] or nil
     local tipTitle = not nextLines and guideTitles[i] or nil
     -- the step menu's title: the line's quest, else its words without the step's number
-    hit.laMenuTitle = tipTitle or (text:gsub("^%d+%. ", ""))
+    hit.laMenuTitle = tipTitle or text
     if tipTitle then
       -- the quest's name and its things to do, then what a click and Ctrl+Right-click do
       local click = hit.laSpot and clickTip(hit) or nil
@@ -901,6 +919,7 @@ local function layoutNext(y)
   if n == 0 then label:Hide() end
   for i = n + 1, NEXT_MAX do
     frame.next[i]:Hide()
+    frame.nextBadges[i]:Hide()
     frame.nextHits[i]:Hide()
     layoutRewards(i, nil)
     if itemCards[i] then itemCards[i].quests = nil end
@@ -1077,9 +1096,16 @@ local function layoutAnywhere(x, y)
 end
 
 -- The line from y down at x (its hover area with it); returns the y below it.
+-- 1.12.0 (the owner, 2026-12-13: the step "ne pise zasto"): without that line, why the guide's step
+-- comes now (Guide.why), while the guide runs.
 local function layoutWhy(x, y)
   local text = ns.Util.safe(whyLeave)
-  frame.whyHit:SetShown(text ~= nil)
+  frame.whyHit:SetShown(text ~= nil) -- its tooltip is the leaving rule's
+  local G = ns.UI.Guide
+  if not text and type(G) == "table" and G.enabled() and not G.paused() and type(G.why) == "function" then
+    local why = G.why()
+    text = why and Locale.format("Why: %s", why) or nil
+  end
   return layoutText(frame.why, text, x, y)
 end
 
@@ -1716,7 +1742,7 @@ local function build()
   f.nextLabel:SetText(L["Next:"])
   color(f.nextLabel, colors.dim)
   -- each "Next:" line with its click area over it (shown with a line that has a place: layoutNext)
-  f.next, f.nextHits = {}, {}
+  f.next, f.nextHits, f.nextBadges = {}, {}, {}
   for i = 1, NEXT_MAX do
     local fs = Style.text(block, fonts.line)
     fs:SetWordWrap(false)
@@ -1728,6 +1754,16 @@ local function build()
     partScripts(hit)
     tint(hit, fs, colors.dim)
     f.next[i], f.nextHits[i] = fs, hit
+    -- the step's number in a round badge (1.12.0)
+    local badge = CreateFrame("Frame", nil, block)
+    badge:SetSize(Style.STEP_BADGE_SIZE, Style.STEP_BADGE_SIZE)
+    badge.tex = badge:CreateTexture(nil, "ARTWORK")
+    badge.tex:SetAllPoints(badge)
+    badge.tex:SetTexture(Style.STEP_BADGE)
+    badge.number = Style.text(badge, "GameFontNormalSmall", GOLD, "CENTER")
+    badge.number:SetPoint("CENTER", badge, "CENTER", 0, 0)
+    badge:Hide()
+    f.nextBadges[i] = badge
   end
   for _, fs in ipairs({ f.title, f.place, f.keep, f.why, f.anywhere }) do fs:SetWordWrap(true) end
   f.place:Hide()

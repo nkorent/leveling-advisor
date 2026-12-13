@@ -159,7 +159,7 @@ local function consider(id, o, p, sp, rareName)
     found = entry(C.n)
     found.questID, found.objectiveIndex, found.objective = id, o.index, o
     found.name, found.need, found.along = o.name, o.count, huge
-    found.kill, found.rare, found.rareName, found.turnIn = fought(o), nil, nil, nil
+    found.kill, found.rare, found.rareName, found.turnIn, found.zone = fought(o), nil, nil, nil, nil
   end
   if along < found.along then
     found.rare, found.rareName = rareName ~= nil or nil, type(rareName) == "string" and rareName or nil
@@ -187,10 +187,16 @@ local function considerTurnIn(id, p)
     local w = C.way
     off, along = sqrt((x - w.x[w.first]) ^ 2 + (y - w.y[w.first]) ^ 2), 0
   end
-  if off > reach then return end
+  -- 1.12.0 (the owner, 2026-12-13: "nego jel unutar trenutne zone pa da se preda"): anywhere on
+  -- the map the character is on counts, listed after the ones by the way
+  local zone = off > reach
+  if zone then
+    if p.mapID ~= C.mapID then return end
+    along = huge
+  end
   C.n = C.n + 1
   local e = entry(C.n)
-  e.questID, e.objectiveIndex, e.objective, e.turnIn = id, 0, nil, true
+  e.questID, e.objectiveIndex, e.objective, e.turnIn, e.zone = id, 0, nil, true, zone or nil
   e.name, e.need, e.kill, e.rare, e.rareName = nil, nil, nil, nil, nil
   e.point, e.along, e.x, e.y = p, along, x, y
 end
@@ -219,7 +225,8 @@ end
 --   * opts.world(p) -> continent, x, y: a data point { mapID, x, y } (0-100) in world yards, or
 --     nil; opts.continent: the way's continent (points elsewhere are left out).
 --   * 1.11.1: a finished quest of the log (complete) whose hand-in lies within ALONG_TURNIN_YD
---     of the way ahead or of the player: { questID, objectiveIndex = 0, turnIn = true, point,
+--     of the way ahead or of the player, or anywhere on the character's map (state.mapID; 1.12.0:
+--     zone = true, along = huge): { questID, objectiveIndex = 0, turnIn = true, zone, point,
 --     along, x, y }.
 --   Each entry: { questID, objectiveIndex, name (the data's), need (the data's count or nil),
 --   kill (true for one fought), rare (true when the point is where a creature hard to come by
@@ -253,7 +260,7 @@ function Along.near(db, state, steps, fromX, fromY, toX, toY, path, opts)
     local done = ns.Eligibility.objectiveDone
     local wideZone = opts.wideZone
     C.world, C.continent, C.way, C.reach, C.x0, C.x1, C.y0, C.y1, C.n = world, continent, way, reach, x0, x1, y0, y1, 0
-    C.rareReach = rareReach
+    C.rareReach, C.mapID = rareReach, state.mapID
     local ignored = type(state.ignored) == "table" and state.ignored or EMPTY
     for id, e in pairs(log) do
       local q = type(e) == "table" and not e.complete and not listed(own, id) and db:quest(id) or nil

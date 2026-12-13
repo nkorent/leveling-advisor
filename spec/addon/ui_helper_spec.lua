@@ -22,8 +22,9 @@ describe("spec.helpers.ui", function()
     assert.is_true(pos["UI/MapPins.lua"] < pos["UI/Style.lua"])
     assert.is_true(pos["UI/Style.lua"] < pos["UI/Window.lua"])
     assert.is_true(pos["UI/Abandon.lua"] + 1 == pos["UI/ZonePrompt.lua"]) -- 1.2.0: Style.dialog, shared
-    assert.equal("UI/GiverRibbon.lua", ui.FILES[#ui.FILES - 1])
-    assert.equal("UI/Tour.lua", ui.FILES[#ui.FILES]) -- 1.2.0: the tour looks its targets up at run time
+    assert.equal("UI/GiverRibbon.lua", ui.FILES[#ui.FILES - 2])
+    assert.equal("UI/Tour.lua", ui.FILES[#ui.FILES - 1]) -- 1.2.0: the tour looks its targets up at run time
+    assert.equal("UI/WhatsNew.lua", ui.FILES[#ui.FILES]) -- 1.12.0: after the tour (1.2.0), whose panel it uses
   end)
 
   it("named frames become globals; children belong to their parent", function()

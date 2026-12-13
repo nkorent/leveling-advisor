@@ -91,15 +91,19 @@ describe("the optimised guide (addon)", function()
     ns.Advisor.guidedStop = realStop
   end)
 
-  it("skips a dungeon run and starts over on request", function()
+  it("skips a dungeon run and finds its place again on request", function()
     local ns, _, result = load({ guide = true, fixedGuide = true })
     result()
     ns.chardb.guided.dungeon = "WC"
     ns.Advisor.guidedSkipDungeon()
     assert.is_nil(ns.chardb.guided.dungeon)
     assert.is_true(ns.chardb.guided.dungeons.WC)
+    -- 1.12.0: the place is forgotten, what was visited or skipped is kept
+    ns.chardb.guided.part, ns.chardb.guided.done.f1 = "Some part", true
     ns.Advisor.guidedRestart()
-    assert.is_nil(ns.chardb.guided)
+    assert.is_nil(ns.chardb.guided.part)
+    assert.is_true(ns.chardb.guided.done.f1)
+    assert.is_true(ns.chardb.guided.dungeons.WC)
   end)
 
   it("words a quest that starts from an item: what to loot, from what, and what it starts", function()

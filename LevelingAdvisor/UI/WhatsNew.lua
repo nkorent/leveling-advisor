@@ -1,0 +1,149 @@
+local _, ns = ...
+local Style = ns.UI.Style
+local L, Locale = ns.L, ns.Locale
+
+-- "What's new" (1.12.0; the owner, 2026-12-13: a window that says in plain words what an update
+-- changed, the first time the player logs in after it).
+--   * NEWS: the releases worth telling, newest first, each with its items (a title and a text).
+--     A release's items are written when it is made: short, plain sentences about what the player
+--     gets, not how it is built.
+--   * The window shows once per account and version (LevelingAdvisorDB.newsSeen), SHOW_DELAY s
+--     after the player enters the world, with the items of every release newer than the one last
+--     seen (MAX_ITEMS at most, the newest first). A new install sees the welcome window instead
+--     (UI/Tour.lua) and starts with the news seen. Never in combat (it waits for the fight's end)
+--     and not while the tour runs.
+--   * /advisor news shows the latest items again (Core/Slash.lua).
+--   * The tour's panel (Tour.kit): our own frame, Escape closes it.
+ns.WhatsNew = ns.WhatsNew or {}
+local WhatsNew = ns.WhatsNew
+
+local SHOW_DELAY = 6 -- s after the player enters the world (after the welcome's 4)
+local MAX_ITEMS = 6
+local WIDTH = 520
+
+local NEWS = {
+  { "1.12.0", {
+    { L["News after every update"],
+      L["From now on this window opens once after each update and tells you in plain words what changed. To read it again, type /advisor news."] },
+    { L["Less walking on the optimised route"],
+      L["Inside each zone, the optimised route now puts its steps in the order with the least walking, so you return to the same quest giver less often. The quests are the same; only their order changed."] },
+    { L["Lighter on your computer"],
+      L["The advisor used to work out its whole recommendation again after every kill that counted for a quest, which could make the game stutter. It now does that work only when something that matters changes: a quest taken, finished or handed in, a new level or a new zone."] },
+    { L["Your next steps, and why"],
+      L["The guide page of the book now lists your next steps, each with its number, and says why the current step comes now. The button How the guide works explains every switch in plain words."] },
+    { L["Finished quests are handed in before you leave"],
+      L["A quest you have finished gets its own line under the current step when its hand-in is in the zone you are in, or close to your way. You no longer leave a zone with a finished quest in your log."] },
+  } },
+  { "1.11.0", {
+    { L["A zone is finished before you move on"],
+      L["The optimised route now keeps you in a zone until your quests there are done and handed in. It no longer sends you across the world for a single quest."] },
+    { L["Vendor stops"],
+      L["When your bags are almost full or your gear is badly worn, the guide leads you to a vendor near your way. You can turn this off in the options."] },
+    { L["Kills along the way"],
+      L["If creatures for one of your quests stand near your way, the current step shows a line for them. You kill them in passing instead of coming back later."] },
+  } },
+  { "1.10.0", {
+    { L["Fewer, better dungeon trips"],
+      L["The optimised route leaves for a dungeon only when its quests are worth the trip, and picks up that dungeon's quests while you are in their zones anyway."] },
+  } },
+  { "1.9.0", {
+    { L["The optimised route"],
+      L["A fixed route for your race and class from level 1 to 60, step by step. Turn it on on the guide page, or type /advisor route on."] },
+  } },
+}
+
+-- "1.12.0" as a number that orders versions; 0 for anything else.
+local function rank(v)
+  local a, b, c = tostring(v or ""):match("^(%d+)%.(%d+)%.(%d+)")
+  if not a then return 0 end
+  return a * 1000000 + b * 1000 + c
+end
+
+-- WhatsNew.since(seen) -> items, version
+--   The items ({ title, text }) of the releases newer than version `seen` (nil: all), the newest
+--   release first, MAX_ITEMS at most; and the newest release's version. A new list.
+function WhatsNew.since(seen)
+  local floor, out = rank(seen), {}
+  for _, release in ipairs(NEWS) do
+    if rank(release[1]) > floor then
+      for _, item in ipairs(release[2]) do
+        if #out < MAX_ITEMS then out[#out + 1] = item end
+      end
+    end
+  end
+  return out, NEWS[1][1]
+end
+
+local frame
+
+local function build()
+  local kit = ns.Tour.kit
+  local f = kit.panel("LevelingAdvisorWhatsNew", WIDTH, 28, 24)
+  f:SetPoint("CENTER", UIParent, "CENTER", 0, 40)
+  f.title = kit.text(f, "GameFontNormalHuge", Style.GOLD)
+  f.title:SetText(L["What's new in Leveling Advisor"])
+  f.version = kit.text(f, "GameFontHighlight", kit.DIM, 4)
+  f.items = {}
+  for i = 1, MAX_ITEMS do
+    f.items[i] = { kit.text(f, "GameFontNormalLarge", Style.GOLD, 16), kit.text(f, "GameFontHighlightMedium", nil, 4) }
+  end
+  f.close = kit.button(f, L["Got it"], L["Closes this window."], function() f:Hide() end, 120)
+  f.close:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", f.laPadX, f.laPadY)
+  return f
+end
+
+-- WhatsNew.show(seen) -> true when the window shows
+--   The items newer than version `seen` (nil: the latest ones). Not in combat, not while the tour
+--   runs, not without the tour's panel (an update applied with a /reload only) or without items.
+function WhatsNew.show(seen)
+  local Tour = ns.Tour
+  if type(Tour) ~= "table" or type(Tour.kit) ~= "table" or Tour.active() or ns.Util.inCombat() then return false end
+  local items = WhatsNew.since(seen)
+  if #items == 0 then return false end
+  frame = frame or build()
+  frame.version:SetText(Locale.format("Version %s", tostring(ns.VERSION)))
+  for i, pair in ipairs(frame.items) do
+    local item = items[i]
+    for k = 1, 2 do
+      pair[k]:SetText(item and item[k] or "")
+      pair[k]:SetShown(item ~= nil)
+    end
+  end
+  Tour.kit.fit(frame)
+  frame:Show()
+  return true
+end
+
+---------------------------------------------------------------------------
+-- Once after an update.
+---------------------------------------------------------------------------
+local pending = false -- due, waiting for the delay or the end of a fight
+
+local function once()
+  local db = ns.db
+  if not pending or type(db) ~= "table" then return end
+  if ns.Util.inCombat() then return end -- PLAYER_REGEN_ENABLED tries again
+  pending = false
+  WhatsNew.show(db.newsSeen)
+  db.newsSeen = ns.VERSION
+end
+
+local entered = false
+ns.Events.on("PLAYER_ENTERING_WORLD", function()
+  local db = ns.db
+  if entered or type(db) ~= "table" then return end
+  entered = true
+  if not db.tourSeen then
+    db.newsSeen = ns.VERSION -- a new install: the welcome window says it all
+    return
+  end
+  if db.newsSeen == ns.VERSION then return end
+  pending = true
+  if not ns.Util.after(SHOW_DELAY, once) then once() end
+end)
+
+ns.Events.on("PLAYER_REGEN_ENABLED", once)
+
+Style.onFontScale(function()
+  if frame and frame:IsShown() and type(ns.Tour) == "table" then ns.Tour.kit.fit(frame) end
+end)

@@ -94,8 +94,8 @@ local function debugInfo()
   local s = last and last.state
   local logSize = 0
   if s then for _ in pairs(s.log) do logSize = logSize + 1 end end
-  say(string.format("quests=%d, last compute=%s ms, computes=%d (all calls), scheduler runs=%d (timer-driven), level=%s, mapID=%s, log=%d, grey=%s",
-    n, tostring(ms), A.computes or 0, A.scheduler and A.scheduler.runs or 0,
+  say(string.format("quests=%d, last compute=%s ms, computes=%d (all calls; %d with nothing changed, %d on the last recommendation), scheduler runs=%d (timer-driven), level=%s, mapID=%s, log=%d, grey=%s",
+    n, tostring(ms), A.computes or 0, A.skipped or 0, A.reused or 0, A.scheduler and A.scheduler.runs or 0,
     tostring(s and s.level), tostring(s and s.mapID), logSize,
     tostring(s and s.greyAtOrBelow)))
   local link = ns.UI and ns.UI.Menu and ns.UI.Menu.lastLink
@@ -311,6 +311,18 @@ local function tourCmd()
   if type(T) == "table" then T.start(0) else say(L["The tour is not available."]) end
 end
 
+-- /advisor news (1.12.0): what the latest updates changed (UI/WhatsNew.lua, a file new in 1.12.0).
+local function newsCmd()
+  local W = ns.WhatsNew
+  if type(W) ~= "table" or type(W.show) ~= "function" then
+    say(L["Restart the game to finish this update."])
+  elseif ns.Util.inCombat() then
+    say(ns.Util.COMBAT_MSG)
+  else
+    W.show(nil)
+  end
+end
+
 -- The commands stay English; what they do is translated.
 local function help()
   say(L["Commands:"])
@@ -321,6 +333,7 @@ local function help()
     { "/advisor unignore <questID|all>", L["show it again"] },
     { "/advisor settings", L["open settings"] },
     { "/advisor tour", L["show the tour"] },
+    { "/advisor news", L["what the latest updates changed"] },
     { "/advisor export", L["export recorder data"] },
     { "/advisor dump", L["copy your character's state for a bug report"] },
     { "/advisor about", L["version and data sources"] },
@@ -351,6 +364,7 @@ function Slash.handle(msg)
   elseif name == "unignore" then unignore(arg)
   elseif name == "settings" then ns.Settings.open()
   elseif name == "tour" then tourCmd()
+  elseif name == "news" then newsCmd()
   elseif name == "export" then
     if ns.Export and ns.Export.run then ns.Export.run() else say(L["Export is not available yet."]) end
   elseif name == "dump" then

@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.12.0 — 13 December 2026 · Release
+*Lighter on the game, less walking inside a zone, a guide page that says what comes next and why, and news after every update.*
+
+### Fixed
+- **The addon used too much of the processor and could make the game stutter.** It worked out its whole recommendation again (reading every quest it knows) each time an objective's count moved: after every kill of a kill quest with the guide on, and at every quest log update with the map or the book open. Now a result is made from what changed. Nothing changed: nothing is done. Only a count moved or you walked a little: the views are redrawn from the last recommendation. The whole recommendation is made again only when something it is decided from changes: a quest taken, finished, handed in or abandoned, an objective finished, a level, a zone, a setting, full bags or worn gear, or about 150 yards from where it was last made. Measured on the shipped data with a level 34 character: a result with nothing changed went from 20.8 ms and 1.6 MB of memory to 0.06 ms and 19 KB. "Recalculate route" still works everything out again. `/advisor debug` counts both cases.
+
+### New
+- **What's new, after every update.** The first time you log in after an update, a window says in plain words what changed and what you get from it. It shows once; `/advisor news` opens it again. A new install sees the welcome window instead.
+
+### Changed
+- **Less walking inside a zone on the optimised route.** Which quests the route does in a zone is unchanged, but their order within the visit is now worked out for the least travel, as the live route's always was: a quest is still picked up before it is done and done before it is handed in. The written order, joined from several parts of the route, went back to the same quest giver again and again. Played from level 1 to 60 on the shipped data (Orc Warrior), the route walks 16 % fewer yards between its steps (725,000 to 610,000) and makes 8 % fewer visits to quest givers; for a Human Paladin 9 % fewer yards.
+- **The guide page lists your next steps.** "Your next steps" shows the coming steps as a numbered list (3 to 10 of them, the setting "Steps shown"), each with where it is and what it is for; a click shows it on the map. Under the current step a line says why it comes now. The section under the minimap shows the same numbers in round badges and its own "Why:" line, and fills the list with the zones the route goes on to when the zone has few steps left.
+- **"How the guide works".** A button on the guide page opens one page that explains Guide: On / Off, Optimised route, Recalculate route, Resume leveling guide, the Elite quests and Dungeons boxes and what they do to the route. The tooltips of those buttons and boxes say the same in a sentence or two.
+- **"Find my place on the route"** replaces "Start over from my level": it works your place out again from your level, the quests you have done and your log, and keeps the flight paths and inns you visited and the dungeons you did or skipped.
+- **The "show on map" button has a map marker for an icon**, not a shield.
+- **A finished quest in your zone is handed in before you leave.** The line for a finished quest no longer depends on distance alone: any finished quest whose hand-in is in the zone you are in gets a line under the step, "Turn in … before you leave this zone" (up to three). One close to your way in a zone you only pass through still reads "Turn in … along the way".
+
 ## 1.11.1 — 13 December 2026 · Release
 *Finished quests are handed in by the way.*
 

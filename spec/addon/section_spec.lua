@@ -614,9 +614,11 @@ describe("the Leveling Advisor section", function()
     assert.equal("Turn in Panther Mastery", f.next[1]:GetText())
     assert.equal("Kill Young Panther", f.next[2]:GetText())
     assert.equal("A third step", f.next[3]:GetText()) -- no longer cut to 2
-    ns.Settings.set("sectionSteps", 2)
+    Section.setNext({ "Turn in Panther Mastery", "Kill Young Panther", "A third step", "A fourth step" })
+    ns.Settings.set("sectionSteps", 3) -- 1.12.0: the least
     fake.flush()
-    assert.is_false(fake.visible(f.next[3]))
+    assert.is_true(fake.visible(f.next[3]))
+    assert.is_false(fake.visible(f.next[4]))
     ns.Settings.set("sectionSteps", 10)
     fake.flush()
     for _, fs in ipairs({ f.nextLabel, f.next[1], f.next[2] }) do assert.same(GREY, { fs:GetTextColor() }) end
@@ -648,8 +650,10 @@ describe("the Leveling Advisor section", function()
     assert.is_true(fake.visible(f.nextLabel))
     -- in the task box's words (Model.yourRoute's `words`), else the route's own title, numbered by
     -- step from the current one, 1 (1.4.0)
-    assert.equal("2. Darkshore (40.0, 40.0)", f.next[1]:GetText())
-    assert.equal("3. Objectives near (52.5, 33.4)", f.next[2]:GetText())
+    assert.equal("Darkshore (40.0, 40.0)", f.next[1]:GetText())
+    assert.equal("Objectives near (52.5, 33.4)", f.next[2]:GetText())
+    -- 1.12.0: each step's number stands in its round badge
+    assert.same({ "2", "3" }, { f.nextBadges[1].number:GetText(), f.nextBadges[2].number:GetText() })
     ns.UI.Guide.pause()
     fake.flush()
     assert.is_true(ns.UI.Guide.paused())
@@ -693,7 +697,7 @@ describe("the Leveling Advisor section", function()
     fake.flush() -- the section draws
     assert.equal(PICKUP, Section.frame.lines[1].text:GetText())
     -- a card: the NPC, then the quest in gold and "Turn in" with its XP
-    assert.is_truthy(Section.frame.next[1]:GetText():find("^2%. " .. KILL .. "\n    |cff%x+[^|]+|r\n        Turn in"))
+    assert.is_truthy(Section.frame.next[1]:GetText():find("^" .. KILL .. "\n    |cff%x+[^|]+|r\n        Turn in"))
     env.C_Timer.After = after
     assert.is_true(#held > 0)
     for _, fn in ipairs(held) do fn() end -- the job's slice: the steps replaced, onPlan heard
@@ -701,7 +705,7 @@ describe("the Leveling Advisor section", function()
     assert.is_nil(plan.improving)
     local want = Model.yourRoute(plan, A.last.state, A.db).steps[2]
     assert.equal("Darkshore (40.0, 40.0)", want.words or want.title)
-    assert.equal("2. Darkshore (40.0, 40.0)", Section.frame.next[1]:GetText())
+    assert.equal("Darkshore (40.0, 40.0)", Section.frame.next[1]:GetText())
     assert.same({}, env.errors)
   end)
 
@@ -987,7 +991,7 @@ describe("the Leveling Advisor section", function()
     local ns, env, fake, _, Section = load({ chardb = {} }) -- the guide's route (see above)
     local f = Section.frame
     local show = ui.spy(ns.UI.MapPulse, "show", function() end)
-    assert.equal("2. Darkshore (40.0, 40.0)", f.next[1]:GetText())
+    assert.equal("Darkshore (40.0, 40.0)", f.next[1]:GetText())
     leftClick(f.nextHits[1])
     leftClick(f.nextHits[2])
     assert.same({ { 1439, 40.0, 40.0 }, { 1439, 52.5, 33.4 } }, shown(show))

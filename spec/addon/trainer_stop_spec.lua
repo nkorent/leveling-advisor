@@ -45,7 +45,7 @@ describe("The trainer stop", function()
     local f = env.LevelingAdvisorSection
     assert.is_true(fake.visible(f))
     assert.equal("Visit your class trainer, Mathrengyl Bearwalker", f.title:GetText())
-    assert.matches("^2%. ", f.next[1]:GetText())
+    assert.equal("2", f.nextBadges[1].number:GetText())
     assert.matches("The Blackwood Corrupted", f.next[1]:GetText(), 1, true)
     assert.same({}, env.errors)
   end)

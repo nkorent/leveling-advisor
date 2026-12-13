@@ -123,11 +123,11 @@ describe("size sliders on the Options page", function()
     -- 0.9.0 Task 4b: "Steps shown" right after "Compass size": a count, not a percentage
     local steps = list[5]
     assert.equal("Steps shown", steps.laLabel:GetText())
-    assert.same({ 1, 10 }, { steps:GetMinMaxValues() })
+    assert.same({ 3, 10 }, { steps:GetMinMaxValues() }) -- 1.12.0: from 3
     assert.equal(1, steps:GetValueStep())
     assert.equal(5, steps:GetValue()) -- 1.5.0: 5 by default (a step is a card now)
     assert.equal("5", steps.laValue:GetText())
-    assert.equal("1", steps.Low:GetText())
+    assert.equal("3", steps.Low:GetText())
     assert.equal("10", steps.High:GetText())
     assert.is_true(y(steps.laLabel) < lastY - 20)
     lastY = y(steps)
@@ -148,7 +148,7 @@ describe("size sliders on the Options page", function()
     ns.Settings.set("sectionSteps", 3) -- changed elsewhere: the slider follows
     assert.equal(3, s:GetValue())
     assert.equal("3", s.laValue:GetText())
-    assert.equal("Drag to change how many next steps the section shows.", ns.Settings.tip("sectionSteps"))
+    assert.equal("Drag to change how many of your next steps are listed, from 3 to 10: in the Leveling Advisor section beside the quest tracker and on the guide page of the book.", ns.Settings.tip("sectionSteps"))
     assert.same({}, env.errors)
   end)
 

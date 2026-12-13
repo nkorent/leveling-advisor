@@ -18,9 +18,9 @@ local PICKUP = "Pick up The Blackwood Corrupted from Sentinel Shaya"
 -- Quest 966 (in S18's log) gets a kill, five items from objects and a mob drop. Each point: its
 -- world place and what it shows.
 local function withGatherers(data)
-  -- S18's finished Beached Sea Creature is handed in far off (1.11.1: one by the way is a line)
+  -- S18's finished Beached Sea Creature is handed in elsewhere (1.11.1: one by the way is a line)
   local sea = data.quests[4730][12]
-  sea[4], sea[5] = 90.0, 90.0
+  sea[3], sea[4], sea[5] = 1440, 90.0, 90.0 -- on another map (1.12.0: one on this map is a line too)
   local q = data.quests[966]
   q[26] = {
     { 1, 3371, KILL, 10 },

@@ -911,10 +911,10 @@ describe("the Turn-in journey", function()
       assert.equal("Filthy Paws", f.next[3]:GetText())
       assert.is_true(fake.visible(f.next[3]))
       local steps = ui.spy(Journey, "steps")
-      ns.Settings.set("sectionSteps", 2)
+      ns.Settings.set("sectionSteps", 3) -- 1.12.0: the least
       fake.flush()
-      assert.is_false(fake.visible(f.next[3]))
-      assert.is_true(fake.visible(f.next[2]))
+      assert.is_false(fake.visible(f.next[4]))
+      assert.is_true(fake.visible(f.next[3]))
       -- the journey is not asked again: its lines are the same, only fewer show
       assert.equal(0, steps.n)
       ns.Settings.set("sectionSteps", 10)

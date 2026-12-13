@@ -357,6 +357,99 @@ function Guide.target()
   return (ns.Util.safe(findTarget))
 end
 
+---------------------------------------------------------------------------
+-- Why the guide leads where it does, and what comes after (1.12.0; the owner, 2026-12-13: the
+-- step "ne pise zasto"). Words for the section's block and the guide page.
+---------------------------------------------------------------------------
+local function zoneOf(mapID)
+  return ns.Util.mapName(ns.Advisor.db, mapID, L["Zone"])
+end
+
+local STOP_WHY = {
+  train = L["New skills wait at your class trainer, and this one is close to your way."],
+  vendor = L["Your bags are nearly full or your gear is worn, and this vendor is close to your way."],
+  flightpath = L["Learn this flight path now. The route flies from here later."],
+  bind = L["Set your Hearthstone at this inn. The route comes back here."],
+  dungeon = L["You have this dungeon's quests. Run it now, then hand them in."],
+}
+
+local function whyNow()
+  if journeying() then return L["You asked to hand in your finished quests first."] end
+  local t = findTarget()
+  local A = ns.Advisor
+  if not (t and A and A.last) then return nil end
+  if t.kind == "travel" then
+    local travel = type(t.travel) == "table" and t.travel or {}
+    if STOP_WHY[travel.kind] then return STOP_WHY[travel.kind] end
+    if travel.kind == "level" and travel.level then
+      return Locale.format("The route's next quests need level %d.", travel.level)
+    end
+    return t.zone and Locale.format("Your next quests are in %s. This is the way there.", zoneOf(t.zone)) or nil
+  end
+  local _, res = A.guidedStop()
+  if type(res) == "table" and ns.Guided.on(A.last.state) then
+    local part = res.label or res.part
+    if res.dungeon then
+      local d = A.db:dungeon(res.dungeon)
+      return Locale.format("Getting ready for %s: its quests are picked up before the run.",
+        tostring(d and d.name or res.dungeon))
+    elseif res.hold then
+      return L["You carry quests that are done in this zone. They come first, so you do not have to come back."]
+    elseif res.closing then
+      return L["The quests you carry are finished first. Then the route goes on."]
+    elseif res.fill then
+      return Locale.format("The route's next quests need level %d. Other quests nearby fill the gap until then.", res.fill)
+    end
+    return part and Locale.format("Next on your optimised route: %s.", tostring(part.name)) or nil
+  end
+  local plan = type(A.routePlan) == "function" and A.routePlan()
+  return plan and Locale.format("Part of your route through %s, in the order with the least walking.",
+    zoneOf(plan.mapID)) or nil
+end
+
+-- Why the guide's target is what it is, in one or two plain sentences; nil without a target.
+function Guide.why()
+  return (ns.Util.safe(whyNow))
+end
+
+-- What a zone ahead is for (an entry of Guided.ahead or Ahead.zones): "to level 17", "hand in 3
+-- quests", "dungeon run, around level 20".
+function Guide.aheadWhat(zone)
+  if zone.dungeon then return Locale.format("dungeon run, around level %d", zone.level) end
+  if zone.errand then
+    if zone.turnins > 0 then return Locale.plural(zone.turnins, "hand in %d quests") end
+    return Locale.plural(zone.pickups, "pick up %d quests")
+  end
+  return Locale.format("to level %d", zone.level)
+end
+
+-- The zones the guide expects to lead through after the route's own (the optimised route's next
+-- parts while it leads, else the forecast: Core/Ahead.lua), n at most: { name, what, mapID }
+-- each. The zone the route is in now is left out. A new list; empty while nothing is known.
+-- cheap: only the optimised route's parts (the forecast works over many frames: it is not started
+-- for the section).
+function Guide.aheadZones(n, cheap)
+  local A, out = ns.Advisor, {}
+  local last = A and A.last
+  if not (last and A.db and type(last.state) == "table") then return out end
+  local zones, done
+  if ns.Guided and ns.Guided.on(last.state) and ns.Guided.scan(A.db, last.state) then
+    zones, done = ns.Guided.ahead(A.db, last.state, n + 1), true
+  elseif ns.Ahead and not cheap then
+    zones, done = ns.Ahead.zones()
+  end
+  local plan = type(A.routePlan) == "function" and A.routePlan()
+  local here = plan and plan.mapID
+  for i, z in ipairs(zones or {}) do
+    -- the last one may still grow (Ahead.zones): listed once the forecast is finished
+    if (done or i < #zones) and #out < n and not (i == 1 and not z.dungeon and z.mapID == here) then
+      out[#out + 1] = { name = z.dungeon and tostring(z.name) or zoneOf(z.mapID), what = Guide.aheadWhat(z),
+        mapID = z.mapID }
+    end
+  end
+  return out
+end
+
 -- The objective index is part of the target: objective 2 at objective 1's place is a new
 -- target (its waypoint task changes). So is a journey ride's kind and destination: two rides
 -- from one dock are two targets.
@@ -506,6 +599,9 @@ function Guide.setEnabled(on)
   ns.Settings.set("guide", on and true or false)
 end
 
+-- What the guide switch does, for its tooltip and the help page (UI/GuideView.lua).
+Guide.SWITCH_TIP = L["On, the advisor leads you: a waypoint and the Leveling Advisor section beside the quest tracker always show your next step, and move on by themselves when you finish it. Off, nothing leads you. The book still recommends zones and quests, and you decide where to go. Click to switch."]
+
 -- "Guide: On", "Guide: Paused" or "Guide: Off" (the book's toggle and the minimap menu).
 function Guide.label()
   if not Guide.enabled() then return L["Guide: Off"] end
@@ -515,10 +611,7 @@ end
 -- The tooltip of the guide switch (the book's button, the minimap menu's item): its label and
 -- what a click does (Style.tooltip).
 function Guide.toggleTip()
-  if Guide.enabled() then
-    return Guide.label(), L["Turns the guide off. The waypoint no longer moves to your next step on its own."]
-  end
-  return Guide.label(), L["Turns the guide on. The waypoint moves to your next step on its own."]
+  return Guide.label(), Guide.SWITCH_TIP
 end
 
 ---------------------------------------------------------------------------
@@ -560,7 +653,8 @@ end
 -- offer it (Menu.addModes).
 ---------------------------------------------------------------------------
 local BEST = L["Recalculate route"]
-local BEST_TIP = L["Plans the best route again from where you stand."]
+local BEST_TIP = L["The guide keeps its plan while you move around, so the waypoint does not jump with every step you take. If you wandered off, used your Hearthstone or did quests on your own, that plan can be out of date. This works your next steps out again from where you stand now. With the optimised route on, the route itself stays the same; only the steps around you are put in order again."]
+Guide.BEST_TIP = BEST_TIP
 
 -- The menus' entry: nil while a Turn-in route runs (no entry, paused in the middle of one too);
 -- else its label, whether it can be clicked (while the guide runs) and its tooltip text, which

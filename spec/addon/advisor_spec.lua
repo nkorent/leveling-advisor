@@ -411,7 +411,7 @@ describe("Advisor", function()
       local _, env, out = setup()
       run(env, "")
       run(env, "debug")
-      assert.is_truthy(out[#out]:match("computes=1 %(all calls%), scheduler runs=0 %(timer%-driven%)"))
+      assert.is_truthy(out[#out]:match("computes=1 %(all calls; 0 with nothing changed, 0 on the last recommendation%), scheduler runs=0 %(timer%-driven%)"))
     end)
 
     it("help lists /advisor help", function()

@@ -154,14 +154,96 @@ function Advisor.guidedPick(key, value)
   if Advisor.scheduler then Advisor.scheduler:request("open") end
 end
 
--- The optimised guide starts again from the character's level (the guide page's "Start over
--- from my level"): the kept part and stops are forgotten.
+-- The optimised guide finds the character's place again (the guide page's "Find my place on the
+-- route"; 1.12.0, the owner 2026-12-13: from the character's progress, not from scratch): the kept
+-- part, the dungeon under way and the widened fill are forgotten, so the place is worked out again
+-- from the level, the quests done and the log. The stops visited (flight paths, inns) and the
+-- dungeons done or skipped stay.
 function Advisor.guidedRestart()
-  if type(ns.chardb) == "table" then ns.chardb.guided = nil end
+  local saved = type(ns.chardb) == "table" and ns.chardb.guided
+  if type(saved) == "table" then
+    saved.part, saved.at, saved.dungeon, saved.fillWide, saved.filling = nil, nil, nil, nil, nil
+  end
   if Advisor.scheduler then Advisor.scheduler:request("open") end
 end
 
-function Advisor.compute(route)
+-- What a result costs (1.12.0, the owner 2026-12-13: "addon je poceo zderati previse resursa. igra
+-- flickera"). The engine reads every quest of the data for one recommendation (measured on the
+-- shipped data: 85 % of a result's time and 1.6 MB of garbage), and a result was made for every
+-- objective count that moved: every kill of a kill quest. So a result asked by the scheduler
+-- (`light`: an event, the guide's progress ask) is made from what changed:
+--   * engineKey(state): everything the recommendation is decided from but the place within the
+--     zone and the objectives' counts. The same key within Tuning.RESULT_REUSE_YD of where the
+--     recommendation was made: the last recommendation stands, with the new state (the views
+--     read the counts and the place from it);
+--   * with the counts, the bags' hand-in items, the XP and the place to RESULT_STILL of a map
+--     unit the same too: nothing changed, no result (QUEST_LOG_UPDATE comes for much that is
+--     none of the advisor's), unless the guide waits for one (Advisor.progressed).
+-- A result asked for directly (Advisor.compute(): "Recalculate route", /advisor) is always whole.
+local function plain(v, depth, out)
+  if type(v) ~= "table" then
+    out[#out + 1] = tostring(v)
+    return
+  end
+  if depth <= 0 then
+    out[#out + 1] = "{}"
+    return
+  end
+  local keys = {}
+  for k in pairs(v) do keys[#keys + 1] = k end
+  table.sort(keys, function(x, y) return tostring(x) < tostring(y) end)
+  out[#out + 1] = "{"
+  for i = 1, #keys do
+    out[#out + 1] = tostring(keys[i])
+    plain(v[keys[i]], depth - 1, out)
+  end
+  out[#out + 1] = "}"
+end
+
+-- -> the engine's key, the key of everything else a view shows
+local function stateKeys(state)
+  local out, rest = {}, {}
+  local n = 0
+  for _ in pairs(type(state.completed) == "table" and state.completed or {}) do n = n + 1 end
+  local due = ns.Vendoring and ns.Vendoring.due(state)
+  plain({ state.faction, state.raceMask, state.classMask, state.level, state.trained, state.mapID,
+    state.greyAtOrBelow, n, state.vendorSeen, due and due.sell, due and due.repair, due and due.urgent,
+    state.travelTo, state.travel and state.travel.speed }, 1, out)
+  plain(state.ignored, 1, out)
+  plain(state.settings, 2, out)
+  plain(state.guided, 3, out)
+  n = 0
+  for _ in pairs(type(state.travel) == "table" and type(state.travel.flights) == "table" and state.travel.flights or {}) do
+    n = n + 1
+  end
+  out[#out + 1] = tostring(n)
+  local ids = {}
+  for id in pairs(type(state.log) == "table" and state.log or {}) do ids[#ids + 1] = id end
+  table.sort(ids, function(x, y) return tostring(x) < tostring(y) end)
+  for i = 1, #ids do
+    local e = state.log[ids[i]]
+    out[#out + 1] = tostring(ids[i])
+    if type(e) == "table" then
+      out[#out + 1] = (e.complete and "c" or "") .. (e.handIn and "h" or "")
+      for index, o in pairs(type(e.objectives) == "table" and e.objectives or {}) do
+        if type(o) == "table" then
+          if o.finished then out[#out + 1] = "f" .. tostring(index) end
+          rest[#rest + 1] = tostring(ids[i]) .. ":" .. tostring(index) .. "=" .. tostring(o.have) .. "/" .. tostring(o.need)
+        end
+      end
+    end
+  end
+  table.sort(rest)
+  plain(state.handInItems, 1, rest)
+  local still = ns.Tuning.RESULT_STILL
+  rest[#rest + 1] = string.format("%s|%s|%s|%s", tostring(state.xp), tostring(state.xpMax),
+    tostring(type(state.x) == "number" and math.floor(state.x / still)),
+    tostring(type(state.y) == "number" and math.floor(state.y / still)))
+  return table.concat(out, ","), table.concat(rest, ",")
+end
+
+-- light (the scheduler's): reuse what stands, as above
+function Advisor.compute(route, light)
   if not Advisor.db then return nil, "no-data" end
   Advisor.computes = (Advisor.computes or 0) + 1
   local api = Advisor.api or ns.Adapter.realApi()
@@ -189,8 +271,24 @@ function Advisor.compute(route)
     state.travel = { speed = ns.Util.call(TM.speed), flights = ns.Util.call(TM.flights, Advisor.db) }
   end
   local saved = guidedTable(state)
-  local rec = ns.Engine.compute(Advisor.db, state)
-  if saved then
+  local key, rest = stateKeys(state)
+  local prev = Advisor.last
+  local rec
+  if light and prev and prev.key == key and prev.rec then
+    if prev.rest == rest and not progressPending then
+      Advisor.skipped = (Advisor.skipped or 0) + 1
+      return prev.rec
+    end
+    local at = prev.madeAt
+    local yards = at and ns.Geo.distance(Advisor.db, { state.mapID, state.x, state.y }, at)
+    if yards and yards <= ns.Tuning.RESULT_REUSE_YD then
+      rec = prev.rec
+      Advisor.reused = (Advisor.reused or 0) + 1
+    end
+  end
+  local reused = rec ~= nil
+  rec = rec or ns.Engine.compute(Advisor.db, state)
+  if saved and not reused then
     -- the optimised guide's place is kept: the part the character is on, the stops passed over
     local res = ns.Guided.scan(Advisor.db, state)
     if res then
@@ -222,7 +320,10 @@ function Advisor.compute(route)
     end
   end
   local t1 = now()
-  Advisor.last = { state = state, rec = rec, ms = (t0 and t1) and (t1 - t0) or nil }
+  Advisor.last = { state = state, rec = rec, ms = (t0 and t1) and (t1 - t0) or nil, key = key, rest = rest,
+    madeAt = reused and prev.madeAt or { state.mapID, state.x, state.y } }
+  -- the guide's place moved in this result (its stops, its part): the key of the state as it is now
+  if saved and not reused then Advisor.last.key = stateKeys(state) end
   if progressPending then
     -- marked on the result (last.progressed): it has seen every progress asked about before it
     progressPending, Advisor.last.progressed = false, true
@@ -412,11 +513,12 @@ function Advisor.init(deps)
   end
 
   local after = deps.after or function(...) return C_Timer.After(...) end
+  local compute = Advisor.compute
   Advisor.scheduler = ns.Scheduler.new({
     after = after,
     inCombat = deps.inCombat or inCombat,
     isShown = computeAllowed,
-    run = Advisor.compute,
+    run = function() return compute(nil, true) end,
   })
 
   local function request(reason)

@@ -42,6 +42,9 @@ ns.Tuning = {
   -- A finished quest is handed in by the way when its place lies within ALONG_TURNIN_YD of the
   -- way ahead, or of the player (1.11.1).
   ALONG_TURNIN_YD = 150,
+  -- Anywhere on the character's map counts too (1.12.0); the section shows at most
+  -- ALONG_TURNIN_LINES hand-ins, beside the ALONG_LINES of the others.
+  ALONG_TURNIN_LINES = 3,
   -- The forecast of the zones ahead (Engine/Forecast.lua) counts this much XP from creatures for
   -- each quest XP point: quests are about half of a character's XP (the playthroughs' model).
   FORECAST_KILL_SHARE = 1,
@@ -80,6 +83,11 @@ ns.Tuning = {
   ALONG_YD = 60,
   ALONG_LINES = 2,
   ALONG_AGAIN_YD = 30,
+  -- A result the events ask for (Core/Advisor.lua, 1.12.0): the last recommendation stands while
+  -- what it was decided from is the same and the character is within RESULT_REUSE_YD of where it
+  -- was made; a place within RESULT_STILL of a map unit counts as the same place.
+  RESULT_REUSE_YD = 150,
+  RESULT_STILL = 0.5,
   -- An objective whose objects (Data/Spawns.lua, 1.4.0) number ALONG_WIDE_MIN or more on a map and
   -- spread ALONG_WIDE_SPREAD % of it or more on either axis stands all over that zone: the section
   -- lists it under "All the time" while the player is there (Un'Goro's Power Crystals: 64 kept of

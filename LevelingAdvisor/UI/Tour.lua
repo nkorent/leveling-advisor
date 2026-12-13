@@ -292,6 +292,9 @@ local function fit(f)
   f:SetHeight(y + BUTTON_GAP + BUTTON_H + f.laPadY)
 end
 
+-- The panel's parts, for the "What's new" window (UI/WhatsNew.lua, 1.12.0): the same look.
+Tour.kit = { panel = panel, text = text, button = button, fit = fit, DIM = DIM }
+
 local go -- below
 
 -- A welcome line: its lead in gold, then its text.
