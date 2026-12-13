@@ -33,11 +33,14 @@ describe("What's new", function()
     local ns = load({ tourSeen = true, newsSeen = "0.0.0" })
     local W = ns.WhatsNew
     local all, version = W.since(nil)
-    assert.equal("1.12.0", version)
+    assert.equal("1.13.0", version)
     assert.equal(6, #all)
-    assert.equal("News after every update", all[1][1])
+    assert.equal("Your route on the map, numbered", all[1][1])
+    assert.equal("Roomier next steps", all[2][1])
+    assert.equal("Cliffs count on the route", all[3][1])
     local some = W.since("1.11.1")
-    assert.equal(5, #some)
+    assert.equal(6, #some)
+    assert.equal(3, #W.since("1.12.0"))
     assert.same({}, (W.since(ns.VERSION)))
     assert.same({}, (W.since("9.0.0")))
     for _, item in ipairs(all) do
@@ -52,9 +55,9 @@ describe("What's new", function()
     assert.is_false(shown(fake)) -- a few seconds after the player enters the world
     fake.flush()
     assert.is_true(shown(fake))
-    assert.same({ "News after every update", "Less walking on the optimised route", "Lighter on your computer",
-      "Your next steps, and why",
-      "Finished quests are handed in before you leave" }, titles(fake))
+    -- six at most: the oldest two of 1.12.0's are left out
+    assert.same({ "Your route on the map, numbered", "Roomier next steps", "Cliffs count on the route",
+      "News after every update", "Less walking on the optimised route", "Lighter on your computer" }, titles(fake))
     assert.equal("Version " .. ns.VERSION, window(fake).version:GetText())
     assert.equal(ns.VERSION, ns.db.newsSeen)
     window(fake).close:GetScript("OnClick")(window(fake).close)

@@ -709,4 +709,10 @@ ns.Locale.register("zhCN", {
   ["The guide page of the book now lists your next steps, each with its number, and says why the current step comes now. The button How the guide works explains every switch in plain words."] = "书中的指引页面现在会列出你的后续步骤，每一步都有编号，并说明为什么现在做当前这一步。“指引如何运作”按钮用简单的话解释每个开关。",
   ["Lighter on your computer"] = "更省电脑资源",
   ["The advisor used to work out its whole recommendation again after every kill that counted for a quest, which could make the game stutter. It now does that work only when something that matters changes: a quest taken, finished or handed in, a new level or a new zone."] = "以前每击杀一个计入任务的怪物，Advisor 都会重新计算整个推荐，这可能让游戏卡顿。现在只有重要的事情变化时才计算：接取、完成或交付任务，升级，或进入新区域。",
+  ["Cliffs count on the route"] = "路线会考虑悬崖",
+  ["The route used to measure every walk inside a zone in a straight line, so a quest giver on top of a cliff looked close when the way up was half the zone long. It now knows how far the walk really is, and goes to such places when you are near the way up."] = "以前路线按直线计算区域内的每段路，所以悬崖上的任务发布者看起来很近，实际上山的路却要绕过半个区域。现在路线知道真正要走多远，会在你靠近上山的路时再带你去这些地方。",
+  ["Roomier next steps"] = "下一步列表更宽松",
+  ["The Next list under the minimap now reads like the game's own quest tracker: the label has its own line, each step uses the full width, the steps stand apart, and what to do is a dashed line under the quest's name."] = "小地图下方的“Next”列表现在像游戏自带的任务追踪一样：标题单独占一行，每一步使用整个宽度，各步之间留有间距，要做的事以带短横线的一行显示在任务名称下面。",
+  ["Your route on the map, numbered"] = "地图上带编号的路线",
+  ["With the world map open, the guide now draws your route through the current step and the next ones. Each stop carries the same number as in the Next list, and gold dots show the walk between the stops where the addon knows the ground."] = "打开世界地图时，向导现在会画出经过当前步骤和后续步骤的路线。每个停靠点都带有与“Next”列表相同的编号，在插件了解地形的地方，金色圆点会显示各停靠点之间的步行路线。",
 })

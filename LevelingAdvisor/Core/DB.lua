@@ -366,5 +366,7 @@ function DB:zone(mapID)
 end
 function DB:zoneIDs() return self.zones end
 function DB:continent(mapID) return self.data.continents and self.data.continents[mapID] end
+-- Data/Detours.lua's table (Engine/Detours.lua), or nil.
+function DB:detours() return self.data.detours end
 function DB:dungeon(key) return self.data.dungeons and self.data.dungeons[key] end
 function DB:dungeonKeys() return sortedKeys(self.data.dungeons) end

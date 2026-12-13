@@ -9,6 +9,7 @@ local Mark = ns.UI.Mark
 -- The Leveling Advisor section (0.7.0): what to do at the waypoint, beside the game's quest
 -- tracker and in its look. It replaces the 0.5.0–0.6.x task box and shows the same content:
 -- the task box's model (UI/TaskBox.lua, pure) of the task MapPins.task() names, the place, then
+-- the "Next:" label on a line of its own (1.13.0) and under it
 -- up to Settings sectionSteps (3 to 10, default 5) dimmed "Next:" lines, one per step (the
 -- guide's following steps, or Section.setNext's); fewer when they would run past the bottom of
 -- the screen. The
@@ -49,6 +50,13 @@ local ICON = 20 -- the [✖] icon, px at text size 1 (Style.fit: it grows with t
 local DASH_W = 8 -- a line's "- " is its own font string, as on the tracker: wraps keep the indent
 local PAD = 4 -- between a line's text, its count and its icon; after the "Next:" label
 local LINE_GAP = 4 -- between lines (the tracker's lineSpacing)
+-- The "Next:" cards (1.13.0, the owner: the cards stood "skuceno", "teksta je malo ... samo prvih
+-- nekoliko slova", "ikone male"): GAP more px between two cards (as the tracker sets its quests
+-- apart); a card's text wraps instead of being cut, its lines SPACING apart; an objective's item
+-- icon is ITEM px and a reward's REWARD px (at text size 1: Style.fit), the rewards on a clear
+-- line of their own (SPACER: a clear texture as high as they are). One table: the file is near
+-- Lua's 200 locals.
+local CARD = { GAP = 8, SPACING = 2, ITEM = 16, REWARD = 26, SPACER = "Interface\\Common\\spacer" }
 local LINE_H = 12 -- the least height of a line
 local NEXT_MAX = ns.Settings.RANGES.sectionSteps.max -- the most "Next:" lines (the setting's largest)
 local coord = ns.Util.readableNumber
@@ -619,9 +627,10 @@ local function itemIcon(id)
   return nil
 end
 
--- An icon as a text escape, at the line's height.
+-- An icon as a text escape, CARD.ITEM px (the line grows to it).
 local function iconText(icon)
-  return "|T" .. tostring(icon) .. ":0|t"
+  local size = math.floor(Style.fit(CARD.ITEM) + 0.5)
+  return "|T" .. tostring(icon) .. ":" .. size .. ":" .. size .. "|t"
 end
 
 -- A text in the tracker's title colour (an escape the line's own colour returns after).
@@ -643,7 +652,10 @@ end
 -- and, under it, what to do there: its objectives with the item's icon and the count, else "Turn
 -- in" with the XP it gives, else "Pick up". Without rows, the step's title.
 -- -> the card's text (lines joined with "\n"), and its tooltip's title and text.
-local QUEST_INDENT, DO_INDENT = "    ", "        "
+-- 1.13.0 (the owner: "zasto ne moze biti jednostavno ... kao na wowovom Quests banneru"): a card
+-- reads like a quest in the game's tracker: the place in white, each quest's name in gold flush
+-- under it, and what to do as a dashed line under the name. No indents by spaces.
+local DO_INDENT = "- "
 local REWARDS_MAX = 6 -- reward icons on a line
 
 -- The items quest id gives (the data's choice, then its fixed items, at most REWARDS_MAX), or nil.
@@ -669,7 +681,7 @@ local function stepCard(s, number, rows, open, state)
   else
     where = s.title
   end
-  local lines = { number .. ". " .. tostring(where or "") }
+  local lines = { number .. ". " .. "|cffffffff" .. tostring(where or "") .. "|r" }
   if not rows[1] then
     lines[1] = number .. ". " .. tostring(s.line or s.words or s.title)
     return lines[1], nil, nil
@@ -697,17 +709,20 @@ local function stepCard(s, number, rows, open, state)
     else
       doing = L["Pick up"]
     end
-    lines[#lines + 1] = QUEST_INDENT .. titled(questName(row.questID))
+    lines[#lines + 1] = titled(questName(row.questID))
     lines[#lines + 1] = DO_INDENT .. doing
     tips[#tips + 1] = questName(row.questID) .. ": " .. doing
     -- 1.6.2 (the owner: the quest's rewards, to choose for himself): under a turn-in, "Rewards" and
-    -- the items it gives (its choice, then its fixed items), as icons the section lays over the line
+    -- the items it gives (its choice, then its fixed items), as icons the section lays over the
+    -- clear line under it (1.13.0: a line of their own, so they can be large)
     if kinds.turnin and not kinds.objective then
       local ids = rewardIDs(A.db, row.questID)
       if ids then
+        local size = math.floor(Style.fit(CARD.REWARD) + 0.5)
         lines[#lines + 1] = DO_INDENT .. L["Rewards"]
+        lines[#lines + 1] = "|T" .. CARD.SPACER .. ":" .. size .. ":1|t"
         rewards = rewards or {}
-        rewards[#rewards + 1] = { line = #lines, ids = ids }
+        rewards[#rewards + 1] = { line = #lines, ids = ids, size = size }
       end
     end
   end
@@ -796,6 +811,12 @@ local function guideNext()
   return guideLines, guidePlaces, guideSteps
 end
 
+-- The guide's next steps for the world map's numbers (1.13.0, UI/JourneyMap.lua): guideNext's
+-- lines and places (card i is step i + 1), or nil while the guide is off or paused.
+function Section.guideNext()
+  return ns.Util.safe(guideNext)
+end
+
 -- A card's reward icons (1.6.2): small frames over its "Rewards" lines, each the item's icon; hover
 -- shows the game's tooltip of the item. card i's icons, made once each.
 local function rewardIcon(i, k)
@@ -823,31 +844,36 @@ local function rewardIcon(i, k)
   return b
 end
 
--- Card i's reward icons over its "Rewards" lines (rewards: guideRewards[i]; nil hides them), the card
--- at (x, y) with height h and text `text`.
-layoutRewards = function(i, rewards, text, x, y, h)
+-- Card i's reward icons over the clear line under each "Rewards" line (rewards: guideRewards[i];
+-- nil hides them), the card's text `text` at (x, y). A line's top is the height of the text
+-- before it, measured as the card is drawn (the same font, width, wrap and spacing).
+layoutRewards = function(i, rewards, text, x, y)
   local used = 0
   if rewards and text then
-    local lines = 1
-    for _ in text:gmatch("\n") do lines = lines + 1 end
-    local lineH = h / lines
-    local size = math.max(8, math.floor(math.min(lineH, Style.fit(16)) + 0.5))
     local measure = frame.measure
-    measure:SetText(DO_INDENT .. L["Rewards"])
-    local left = x + math.ceil(tonumber(measure:GetStringWidth()) or 0) + PAD
+    measure:SetWidth(CONTENT_W - x)
     for _, r in ipairs(rewards) do
-      local top = y - (r.line - 1) * lineH
-      for k, id in ipairs(r.ids) do
-        local icon = itemIcon(id)
-        if icon then
-          used = used + 1
-          local b = rewardIcon(i, used)
-          b.laItem = id
-          b.tex:SetTexture(icon)
-          b:SetSize(size, size)
-          b:ClearAllPoints()
-          b:SetPoint("TOPLEFT", frame.block, "TOPLEFT", left + (k - 1) * (size + 2), top)
-          b:Show()
+      -- the text before the icons' line: up to the newline that ends line r.line - 1
+      local at = 0
+      for _ = 1, r.line - 1 do
+        at = text:find("\n", at + 1, true)
+        if not at then break end
+      end
+      if at then
+        measure:SetText(text:sub(1, at - 1))
+        local top = y - height(measure, LINE_H) - CARD.SPACING
+        for k, id in ipairs(r.ids) do
+          local icon = itemIcon(id)
+          if icon then
+            used = used + 1
+            local b = rewardIcon(i, used)
+            b.laItem = id
+            b.tex:SetTexture(icon)
+            b:SetSize(r.size, r.size)
+            b:ClearAllPoints()
+            b:SetPoint("TOPLEFT", frame.block, "TOPLEFT", x + (k - 1) * (r.size + 3), top)
+            b:Show()
+          end
         end
       end
     end
@@ -874,11 +900,12 @@ local function layoutNext(y)
   for i = 1, ns.Settings.number("sectionSteps") do
     local text = type(list) == "table" and list[i]
     if type(text) ~= "string" or text == "" then break end
+    -- 1.13.0: the label stands on a line of its own, so a card has the section's whole width
     if i == 1 then
       label:ClearAllPoints()
       label:SetPoint("TOPLEFT", frame.block, "TOPLEFT", 0, y)
       label:Show()
-      x = math.ceil(tonumber(label:GetStringWidth()) or 0) + PAD
+      y = y - height(label, LINE_H) - LINE_GAP
     end
     -- 1.12.0: a step's number stands in a round badge left of its card, not in the text
     local number, rest = text:match("^(%d+)%. (.*)$")
@@ -895,10 +922,10 @@ local function layoutNext(y)
     badge:ClearAllPoints()
     badge:SetPoint("TOPLEFT", frame.block, "TOPLEFT", x, y + 2)
     badge:SetShown(number ~= nil)
-    layoutRewards(i, not nextLines and guideRewards[i] or nil, text, tx, y, y - below - LINE_GAP)
+    layoutRewards(i, not nextLines and guideRewards[i] or nil, text, tx, y)
     local card, step = itemCards[i] or {}, type(steps) == "table" and steps[i] or nil
     itemCards[i], card.y, card.quests = card, y, type(step) == "table" and step.quests or nil
-    y = below
+    y = below - CARD.GAP
     -- its click area only with a place to show (a click) or a step (Ctrl+Right-click)
     local hit = frame.nextHits[i]
     setSpot(hit, type(places) == "table" and places[i] or nil)
@@ -1737,6 +1764,8 @@ local function build()
   f.anywhere, f.anywhereHit = noteLine(block, ANYWHERE_TIP)
   -- measures a card's text up to its reward icons (layoutRewards), never shown
   f.measure = Style.text(block, fonts.line)
+  f.measure:SetWordWrap(true)
+  call(f.measure.SetSpacing, f.measure, CARD.SPACING)
   f.measure:Hide()
   f.nextLabel = Style.text(block, fonts.line)
   f.nextLabel:SetText(L["Next:"])
@@ -1745,7 +1774,8 @@ local function build()
   f.next, f.nextHits, f.nextBadges = {}, {}, {}
   for i = 1, NEXT_MAX do
     local fs = Style.text(block, fonts.line)
-    fs:SetWordWrap(false)
+    fs:SetWordWrap(true) -- 1.13.0: a long name wraps, it is not cut
+    call(fs.SetSpacing, fs, CARD.SPACING)
     local hit = CreateFrame("Frame", nil, block)
     hit:SetAllPoints(fs)
     hit:Hide()
@@ -1760,7 +1790,7 @@ local function build()
     badge.tex = badge:CreateTexture(nil, "ARTWORK")
     badge.tex:SetAllPoints(badge)
     badge.tex:SetTexture(Style.STEP_BADGE)
-    badge.number = Style.text(badge, "GameFontNormalSmall", GOLD, "CENTER")
+    badge.number = Style.text(badge, "GameFontNormal", GOLD, "CENTER")
     badge.number:SetPoint("CENTER", badge, "CENTER", 0, 0)
     badge:Hide()
     f.nextBadges[i] = badge

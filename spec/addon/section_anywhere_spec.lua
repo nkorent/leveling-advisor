@@ -42,7 +42,7 @@ describe("Section: All the time", function()
 
   it("shows an item's icon when the client has one", function()
     load({ globals = { C_Item = { GetItemIconByID = function(id) return id == 5101 and 134085 or nil end } } })
-    assert.is_truthy(f.anywhere:GetText():find("|T134085:0|t 0/7", 1, true))
+    assert.is_truthy(f.anywhere:GetText():find("|T134085:16:16|t 0/7", 1, true))
   end)
 
   it("shows nothing without objects all over the zone, or out of the zone", function()

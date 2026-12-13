@@ -24,6 +24,7 @@ Commands (from the repo root):
     .venv/bin/python -m pipeline poi                    # OpenMap + census -> data/curated/*.generated.toml
     .venv/bin/python -m pipeline walk --fetch           # SPF's walking maps -> LevelingAdvisor/Data/Walk*.lua
     .venv/bin/python -m pipeline passes                 # the walk graph's passes between zones -> LevelingAdvisor/Data/Passes.lua
+    luajit tools/make-detours.lua                       # the walks round cliffs inside a zone -> LevelingAdvisor/Data/Detours.lua (after the quests or the walk graph change)
     .venv/bin/python -m pipeline spawns                 # where the objectives' objects stand (QuestieDB) -> LevelingAdvisor/Data/Spawns.lua
     .venv/bin/python -m pipeline vendors                # where to sell and repair (QuestieDB) -> LevelingAdvisor/Data/Vendors.lua
     .venv/bin/python -m pipeline trainers               # where each class trains (QuestieDB) -> LevelingAdvisor/Data/Trainers.lua

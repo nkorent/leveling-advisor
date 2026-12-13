@@ -174,9 +174,21 @@ describe("Section: more steps", function()
       longPlan(4, function(steps)
         steps[2] = { mapID = 1439, x = 50, y = 50, actions = { { 966, "objective", 1 }, { 4763, "objective", 1 } } }
       end)
-      -- one card: the number and the zone, then each quest in gold with its things to do and count
-      assert.equal("Darkshore\n    |cffffd100The Tower of Althalaxx|r\n        Kill Marine Tidehunter  0/10\n"
-        .. "    |cffffd100The Blackwood Corrupted|r\n        Kill Young Panther  0/4", f.next[1]:GetText())
+      -- one card, as a quest reads in the game's tracker (1.13.0): the zone in white, then each
+      -- quest in gold flush under it and its things to do with the count as a dashed line
+      assert.equal("|cffffffffDarkshore|r\n|cffffd100The Tower of Althalaxx|r\n- Kill Marine Tidehunter  0/10\n"
+        .. "|cffffd100The Blackwood Corrupted|r\n- Kill Young Panther  0/4", f.next[1]:GetText())
+      -- the label has a line of its own: the cards start at the section's left edge, under it,
+      -- and stand apart
+      local _, _, _, labelX, labelY = f.nextLabel:GetPoint(1)
+      local _, _, _, badgeX, badgeY = f.nextBadges[1]:GetPoint(1)
+      local _, _, _, textX, textY = f.next[1]:GetPoint(1)
+      local _, _, _, _, secondY = f.next[2]:GetPoint(1)
+      assert.equal(0, labelX)
+      assert.equal(0, badgeX)
+      assert.equal(ns.UI.Style.STEP_BADGE_SIZE + 4, textX)
+      assert.is_true(textY < labelY and badgeY < labelY)
+      assert.is_true(textY - secondY >= f.next[1]:GetStringHeight() + 4 + 8)
       assert.equal("3", f.nextBadges[2].number:GetText())
       assert.equal(3, visibleNext())
     end)
@@ -188,7 +200,7 @@ describe("Section: more steps", function()
       longPlan(3, function(steps)
         steps[2] = { mapID = 1439, x = 50, y = 50, actions = { { 966, "objective", 1 } } }
       end)
-      assert.equal("Darkshore\n    |cffffd100The Tower of Althalaxx|r\n        Kill Marine Tidehunter  3/10",
+      assert.equal("|cffffffffDarkshore|r\n|cffffd100The Tower of Althalaxx|r\n- Kill Marine Tidehunter  3/10",
         f.next[1]:GetText())
     end)
 
@@ -201,8 +213,10 @@ describe("Section: more steps", function()
         steps[2] = { mapID = 1439, x = 50, y = 50, actions = { { 966, "turnin" } } }
       end)
       local text = f.next[1]:GetText()
-      assert.is_truthy(text:find("\n        Turn in", 1, true))
-      assert.is_truthy(text:find("\n        Rewards$"))
+      assert.is_truthy(text:find("\n- Turn in", 1, true))
+      -- "Rewards", then a clear line as high as the icons the section lays over it (1.13.0)
+      assert.is_truthy(text:find("\n- Rewards\n|TInterface\\Common\\spacer:26:1|t", 1, true))
+      assert.equal(26, f.nextIcons[1][1]:GetWidth())
       local icons = f.nextIcons[1]
       assert.same({ 15204, 15202, 15203 }, { icons[1].laItem, icons[2].laItem, icons[3].laItem })
       assert.is_true(fake.visible(icons[1]))
@@ -242,18 +256,18 @@ describe("Section: more steps", function()
       longPlan(3, function(steps)
         steps[2] = { mapID = 1439, x = 50, y = 50, actions = { { 966, "objective", 1 } } }
       end)
-      assert.equal("Darkshore\n    |cffffd100The Tower of Althalaxx|r\n        Kill Marine Tidehunter  0/10",
+      assert.equal("|cffffffffDarkshore|r\n|cffffd100The Tower of Althalaxx|r\n- Kill Marine Tidehunter  0/10",
         f.next[1]:GetText())
     end)
 
-    it("a long line is cut to the section's width: one line, never wrapped", function()
+    it("a long line wraps within the section's width, it is not cut (1.13.0)", function()
       load()
       longPlan(4, function(steps)
         steps[2] = { mapID = 1439, x = 50, y = 50, actions = { { 966, "objective", 1 }, { 4763, "objective", 1 },
           { 966, "turnin" }, { 4763, "pickup" } } }
       end)
       local fs = f.next[1]
-      assert.is_false(fs.wordWrap)
+      assert.is_true(fs.wordWrap)
       assert.is_true(fs:GetWidth() <= WIDTH_LINE)
       assert.is_true(fs:GetWidth() > 0)
       assert.is_true(f.next[1]:GetText():find(" + ", 1, true) ~= nil)
@@ -277,10 +291,14 @@ describe("Section: more steps", function()
     -- the section's top at `top` (px, the client's GetTop)
     local function topAt(top) f.GetTop = function() return top end end
 
-    local function pitch()
-      local _, _, _, _, y1 = f.next[1]:GetPoint(1)
-      local _, _, _, _, y2 = f.next[2]:GetPoint(1)
-      return y1 - y2
+    -- card i's top, and the y under it (its text's height, at least a line's 12, and the gap of 4):
+    -- the cards differ in height since their text wraps (1.13.0)
+    local function topOf(i)
+      local _, _, _, _, y = f.next[i]:GetPoint(1)
+      return y
+    end
+    local function below(i)
+      return topOf(i) - math.max(f.next[i]:GetStringHeight(), 12) - 4
     end
 
     it("shows fewer lines when the section would run past the bottom, never more than asked", function()
@@ -288,14 +306,14 @@ describe("Section: more steps", function()
       longPlan(14)
       assert.equal(10, visibleNext())
       local full = f:GetHeight()
-      local p = pitch()
+      local p = below(6) - below(10)
       assert.is_true(p > 0)
-      -- room for exactly 6 lines under the block: the section 4 lines shorter than with all 10
-      topAt(full - 4 * p + 1)
+      -- room for exactly 6 lines under the block: the section shorter by the last 4 than with all 10
+      topAt(full - p + 1)
       Section.refresh()
       fake.flush()
       assert.equal(6, visibleNext())
-      assert.is_true(f:GetHeight() <= full - 4 * p)
+      assert.is_true(f:GetHeight() <= full - p)
       -- the screen grows: the lines come back
       topAt(5000)
       Section.refresh()
@@ -311,7 +329,7 @@ describe("Section: more steps", function()
     it("shows none when not even one fits, and all of them without a readable top", function()
       load()
       longPlan(14)
-      topAt(f:GetHeight() - 10 * pitch() - 1) -- no room even under the block
+      topAt(f:GetHeight() - (topOf(1) - below(10)) - 1) -- no room even under the block
       Section.refresh()
       fake.flush()
       assert.equal(0, visibleNext())

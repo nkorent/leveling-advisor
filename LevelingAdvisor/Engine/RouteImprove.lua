@@ -31,9 +31,11 @@ local _, ns = ...
 local RouteImprove = {}
 ns.RouteImprove = RouteImprove
 
+-- A leg's yards: the straight line, plus inside a zone what the walk is longer by where a cliff
+-- lies between (1.13.0, Engine/Detours.lua).
 local function legLength(db, a, b)
   if a == nil or b == nil then return 0 end
-  return ns.Geo.distance(db, a, b) or 0
+  return ns.Detours.walk(db, a, b) or 0
 end
 
 -- Sum of distances between consecutive steps (plus start -> first step). A step is its own
@@ -47,8 +49,8 @@ function RouteImprove.length(db, steps, start)
   return total
 end
 
--- The cost model (0.9.0), shared with tools/route-eval.lua: a leg in one zone is its straight
--- line at opts.speed yards per second (Tuning.JOURNEY.WALK_YDS, a running player), and every
+-- The cost model (0.9.0), shared with tools/route-eval.lua: a leg in one zone is its walk
+-- (legLength) at opts.speed yards per second (Tuning.JOURNEY.WALK_YDS, a running player), and every
 -- action (pickup, objective, turn-in) takes opts.actionS seconds (Tuning.ROUTE_ACTION_S). With
 -- opts.leg (1.7.0: Route.legs, the walk at the player's speed or a flight between known flight
 -- points, whichever is faster) a leg costs opts.leg(a, b) seconds.

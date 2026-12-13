@@ -444,9 +444,9 @@ local function nextHub(db, live, prog, pos, keep)
       if hasReady then
         local d
         if hub.mapID == posMap then
-          -- same-map distance, as Geo.distance computes it
+          -- same-map distance, as Geo.distance computes it, plus the zone's detour (1.13.0)
           local dx, dy = (hub.x - posX) / 100 * posW, (hub.y - posY) / 100 * posH
-          d = math.sqrt(dx * dx + dy * dy)
+          d = math.sqrt(dx * dx + dy * dy) + ns.Detours.extra(db, posMap, posX, posY, hub.x, hub.y)
         else
           d = ns.Geo.distance(db, pos, hub) or math.huge
         end
@@ -812,7 +812,9 @@ function Route.legs(db, travel)
   local J = ns.Tuning.JOURNEY
   local speed = type(travel.speed) == "number" and travel.speed > 0 and travel.speed or J.WALK_YDS
   local flights = type(travel.flights) == "table" and travel.flights or EMPTY
-  local n, distance = #flights, ns.Geo.distance
+  -- a walk is the straight line plus a zone's detour (1.13.0, Engine/Detours.lua); a flight the
+  -- straight line
+  local n, distance, walk = #flights, ns.Geo.distance, ns.Detours.walk
   local air = {} -- [i * (n + 1) + j]: seconds of the flight from i to j, false without one
   local function fly(i, j)
     local key = i * (n + 1) + j
@@ -825,16 +827,16 @@ function Route.legs(db, travel)
     return v
   end
   return function(a, b)
-    local best = (distance(db, a, b) or 0) / speed
+    local best = (walk(db, a, b) or 0) / speed
     if n < 2 or best <= J.FLIGHT_OVERHEAD_S then return best end
     for i = 1, n do
-      local up = distance(db, a, flights[i])
+      local up = walk(db, a, flights[i])
       up = up and up / speed
       if up and up + J.FLIGHT_OVERHEAD_S < best then
         for j = 1, n do
           local f = j ~= i and fly(i, j)
           if f and up + f < best then
-            local down = distance(db, flights[j], b)
+            local down = walk(db, flights[j], b)
             if down and up + f + down / speed < best then best = up + f + down / speed end
           end
         end

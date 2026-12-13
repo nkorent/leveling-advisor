@@ -712,4 +712,10 @@ ns.Locale.register("koKR", {
   ["The guide page of the book now lists your next steps, each with its number, and says why the current step comes now. The button How the guide works explains every switch in plain words."] = "책의 길 안내 페이지에 다음 단계가 번호와 함께 나열되고, 현재 단계가 왜 지금인지 알려 줍니다. 길 안내 사용법 버튼이 각 설정을 쉬운 말로 설명합니다.",
   ["Lighter on your computer"] = "컴퓨터에 주는 부담 감소",
   ["The advisor used to work out its whole recommendation again after every kill that counted for a quest, which could make the game stutter. It now does that work only when something that matters changes: a quest taken, finished or handed in, a new level or a new zone."] = "이전에는 퀘스트에 포함되는 몬스터를 처치할 때마다 Advisor가 추천 전체를 다시 계산해서 게임이 끊길 수 있었습니다. 이제는 중요한 것이 바뀔 때만 계산합니다: 퀘스트를 받거나, 완료하거나, 보고했을 때, 그리고 새 레벨이나 새 지역일 때입니다.",
+  ["Cliffs count on the route"] = "경로가 절벽을 고려합니다",
+  ["The route used to measure every walk inside a zone in a straight line, so a quest giver on top of a cliff looked close when the way up was half the zone long. It now knows how far the walk really is, and goes to such places when you are near the way up."] = "지금까지 경로는 지역 안의 모든 이동을 직선으로 쟀기 때문에, 절벽 위의 퀘스트 NPC가 가까워 보여도 올라가는 길은 지역의 절반을 돌아가야 했습니다. 이제 실제로 걸어야 하는 거리를 알고, 올라가는 길 근처에 있을 때 그런 곳으로 안내합니다.",
+  ["Roomier next steps"] = "더 여유로운 다음 단계",
+  ["The Next list under the minimap now reads like the game's own quest tracker: the label has its own line, each step uses the full width, the steps stand apart, and what to do is a dashed line under the quest's name."] = "미니맵 아래의 'Next' 목록이 이제 게임의 퀘스트 추적기처럼 보입니다. 제목은 따로 한 줄을 쓰고, 각 단계는 전체 너비를 사용하며, 단계 사이에 간격이 있고, 할 일은 퀘스트 이름 아래에 줄표가 붙은 줄로 나옵니다.",
+  ["Your route on the map, numbered"] = "번호가 붙은 지도 위의 경로",
+  ["With the world map open, the guide now draws your route through the current step and the next ones. Each stop carries the same number as in the Next list, and gold dots show the walk between the stops where the addon knows the ground."] = "세계 지도를 열면 가이드가 현재 단계와 다음 단계들을 잇는 경로를 그립니다. 각 지점에는 'Next' 목록과 같은 번호가 붙고, 애드온이 지형을 아는 곳에서는 금색 점이 지점 사이를 걷는 길을 보여 줍니다.",
 })

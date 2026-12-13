@@ -29,6 +29,14 @@ local _, ns = ...; ns.UI = ns.UI or {}; ns.UI.JourneyMap = ns.UI.JourneyMap or {
 -- dots along the walk instead, in the way's look (UI/WayMap.lua's transform, dot and spacing), while
 -- the setting wayMap is on (nil is on); the first leg is the way's. Rides keep their line. The dots
 -- are laid out again only when the view or the legs change, not when the player moves.
+-- The guide's route (1.13.0; the owner, 2026-12-13: "jel mi mozes moj put na mapi isto oznaciti
+-- brojevima na mjestima gdje moram ici i kako moram ici"): while no Turn-in journey runs and the
+-- guide leads, the same line and dots are drawn for the guide's current step and the steps the
+-- section's "Next:" cards show (JourneyMap.routeStops), and each stop on the shown map carries its
+-- number (1 the current step, then the cards' numbers) in the step badge, a little above its spot
+-- so the pin under it stays in view; stops at one spot share a badge ("2, 5"). The badges are our
+-- frame's own children, scaled against the zoom so they keep their size on screen. The walks between
+-- the stops are searched (Core/JourneyWalks.lua) only while the map is open.
 -- Without CreateLine, WorldMapFrame or its canvas nothing is drawn and nothing errors.
 local JourneyMap = ns.UI.JourneyMap
 local Journey = ns.UI.Journey
@@ -137,6 +145,46 @@ local dots = {}      -- the dot textures, made on first use
 local dotsShown = 0  -- the dots in use: dots[1..dotsShown]
 local noDots = false -- a dot could not be made: not tried again
 local cx, cy, ox, oy = {}, {}, {}, {} -- a walk in canvas units, and its dots' places
+local stops = {}     -- the guide's route as steps: { mapID, x, y, number }, reused
+local routed = false -- the points are the guide's route, not a journey: its stops are numbered
+local marks, nMarks = {}, 0 -- the numbers on the shown map: { nx, ny, label }, reused
+local badges, badgesShown = {}, 0 -- the badge frames, made on first use
+local mapOpen = false -- the world map shows (its walks are searched only then)
+local SAME = 0.004   -- stops this close on the map (0-1) share a badge
+local BADGE_PX, BADGE_UP_PX = 20, 16 -- a badge's height on screen, and how far above its spot
+
+-- The guide's route as the line's steps: its current step (number 1) and the places of the
+-- section's "Next:" cards shown (card i is number i + 1), in order -> the list (reused; empty
+-- when the guide has no place to show), or nil while the guide is off or paused.
+function JourneyMap.routeStops()
+  local G, S = ns.UI.Guide, ns.UI.Section
+  if not (type(G) == "table" and type(S) == "table" and type(S.guideNext) == "function") then return nil end
+  local list, places = S.guideNext()
+  if type(list) ~= "table" then return nil end
+  local n = 0
+  local function put(p, number)
+    if type(p) ~= "table" then return end
+    local m, x, y = Geo.unpackPoint(p)
+    if not (m and type(x) == "number" and type(y) == "number") then return end
+    n = n + 1
+    local s = stops[n] or {}
+    stops[n], s.mapID, s.x, s.y, s.number = s, m, x, y, number
+  end
+  put(call(G.target), 1)
+  for i = 1, ns.Settings.number("sectionSteps") do
+    if list[i] == nil then break end
+    put(type(places) == "table" and places[i] or nil, i + 1)
+  end
+  for i = n + 1, #stops do stops[i] = nil end
+  return stops
+end
+
+-- The steps the line shows and whether they are the guide's route: a Turn-in journey's while one
+-- runs, else the route's stops.
+local function source()
+  if Journey.active() then return Journey.steps(1), false end
+  return JourneyMap.routeStops() or {}, true
+end
 
 local function data() return ns.Advisor and ns.Advisor.db end
 
@@ -220,6 +268,74 @@ local function layout(w, h, scale)
     pool[i].line:Hide()
   end
   shown = n
+end
+
+-- Badge i: a frame of ours with the step badge and a number, made on first use; nil when none can
+-- be made.
+local function badge(i)
+  local b = badges[i]
+  if b ~= nil then return b or nil end
+  b = call(CreateFrame, "Frame", nil, frame)
+  if type(b) ~= "table" then
+    badges[i] = false
+    return nil
+  end
+  b.tex = b:CreateTexture(nil, "ARTWORK")
+  b.tex:SetAllPoints(b)
+  b.tex:SetTexture(Style.STEP_BADGE)
+  b.number = Style.text(b, "GameFontNormal", GOLD, "CENTER")
+  b.number:SetPoint("CENTER", b, "CENTER", 0, 0)
+  badges[i] = b
+  return b
+end
+
+-- The route's numbers on a canvas of w x h at scale: each badge BADGE_PX high on screen whatever
+-- the zoom (its own scale is 1 / scale, so its offsets are canvas units times scale), BADGE_UP_PX
+-- above its spot.
+local function layMarks(w, h, scale)
+  local n = 0
+  if routed and w and h and w > 0 and h > 0 then
+    for i = 1, nMarks do
+      local m = marks[i]
+      local b = badge(n + 1)
+      if not b then break end
+      n = n + 1
+      b.number:SetText(m[3])
+      local wide = math.ceil(tonumber(b.number:GetStringWidth()) or 0) + 10
+      b:SetScale(1 / scale)
+      b:SetSize(math.max(BADGE_PX, wide), BADGE_PX)
+      b:ClearAllPoints()
+      b:SetPoint("CENTER", frame, "TOPLEFT", m[1] * w * scale, -m[2] * h * scale + BADGE_UP_PX)
+      b:Show()
+    end
+  end
+  for i = n + 1, badgesShown do
+    if badges[i] then badges[i]:Hide() end
+  end
+  badgesShown = n
+end
+
+-- The route's stops on map mapID as marks: one per spot, its stops' numbers joined.
+local function readMarks(db, mapID, steps)
+  nMarks = 0
+  if not routed then return end
+  for _, s in ipairs(steps) do
+    local nx, ny = place(db, mapID, s.mapID, s.x, s.y)
+    if nx then
+      local at
+      for i = 1, nMarks do
+        local m = marks[i]
+        if math.abs(m[1] - nx) <= SAME and math.abs(m[2] - ny) <= SAME then at = m end
+      end
+      if at then
+        at[3] = at[3] .. ", " .. tostring(s.number)
+      else
+        nMarks = nMarks + 1
+        local m = marks[nMarks] or {}
+        marks[nMarks], m[1], m[2], m[3] = m, nx, ny, tostring(s.number)
+      end
+    end
+  end
 end
 
 -- Dot i (UI/WayMap.lua's look, gold), made on first use; nil past MAP_MAX_DOTS or when none can be made.
@@ -312,7 +428,9 @@ end
 local function recompute(mapID)
   stale, view.mapID = false, mapID
   local db = data()
-  local steps = Journey.steps(1)
+  local steps
+  steps, routed = source()
+  readMarks(db, mapID, type(steps) == "table" and steps or {})
   local byWay = wayShows(type(steps) == "table" and steps[1] or nil)
   walkedLegs(type(steps) == "table" and steps or {}, byWay)
   pts = JourneyMap.points(mapID, steps, not byWay and spot or nil, db, passes(), walked)
@@ -343,6 +461,7 @@ local function update(elapsed)
     recompute(mapID)
     layout(w, h, scale)
     layDots(w, h, scale)
+    layMarks(w, h, scale)
     return
   end
   local resized = w ~= view.w or h ~= view.h or scale ~= view.scale
@@ -350,12 +469,26 @@ local function update(elapsed)
   local again = resized
   if waited >= SPOT_S and readSpot() and moved(mapID) then again = true end
   if again then layout(w, h, scale) end
-  if resized then layDots(w, h, scale) end -- a move leaves the dots where they are
+  if resized then
+    layDots(w, h, scale) -- a move leaves the dots and the numbers where they are
+    layMarks(w, h, scale)
+  end
 end
 
--- The map opens: the spot is read at its first update, so the line starts where the player is.
+local sync -- below
+
+-- The map opens: the spot is read at its first update, so the line starts where the player is,
+-- and the route's walks are wanted (sync).
 local function onMapShow()
   waited = SPOT_S
+  mapOpen = true
+  sync()
+end
+
+-- The map closes: the route's walks are no longer searched.
+local function onMapHide()
+  mapOpen = false
+  sync()
 end
 
 -- An error is reported once, not once a frame: the line is off until the next reload.
@@ -381,7 +514,6 @@ local function install()
   end
   f:SetScript("OnUpdate", onUpdate)
   frame, canvas = f, c
-  Style.onMapEvent("WorldMapOnShow", onMapShow, JourneyMap)
   local WM = ns.UI.WayMap
   if type(WM) == "table" then WM.onChange(function() stale = true end) end -- a way came or went
   local JW = ns.JourneyWalks
@@ -389,12 +521,17 @@ local function install()
   return f
 end
 
--- Shown while a journey runs (its points computed again at the next update), hidden otherwise.
--- Core/JourneyWalks.lua is told the journey's steps: the legs to search.
-local function sync()
+-- Shown while a journey runs, or while the map is open and the guide's route has a stop (its
+-- points computed again at the next update), hidden otherwise. Core/JourneyWalks.lua is told the
+-- steps: the legs to search (a journey's always, the route's only while the map is open).
+sync = function()
   local JW = ns.JourneyWalks
-  if type(JW) == "table" then call(JW.want, Journey.active() and Journey.steps(1) or nil) end
-  if not Journey.active() then
+  local journey = Journey.active()
+  -- the route is read only while the map is open: a result with the map closed costs nothing here
+  local route = not journey and mapOpen and JourneyMap.routeStops() or nil
+  if route and route[1] == nil then route = nil end
+  if type(JW) == "table" then call(JW.want, journey and Journey.steps(1) or route) end
+  if not (journey or route) then
     if frame then frame:Hide() end
     return
   end
@@ -406,6 +543,20 @@ end
 
 if type(Journey) == "table" and type(Journey.onChange) == "function" then
   Journey.onChange(sync)
+  Style.onMapEvent("WorldMapOnShow", onMapShow, JourneyMap)
+  Style.onMapEvent("WorldMapOnHide", onMapHide, JourneyMap)
+  -- the route moved on, the guide was paused or resumed, more or fewer steps are shown
+  ns.Advisor.onUpdate(sync)
+  if type(ns.Advisor.onPlan) == "function" then ns.Advisor.onPlan(sync) end
+  ns.Settings.onChange(function(key)
+    -- a journey's line does not follow them
+    if (key == "sectionSteps" or key == "guide") and not Journey.active() then sync() end
+  end)
+  -- UI/Guide.lua loads after this file
+  ns.Init.onReady(function()
+    local G = ns.UI.Guide
+    if type(G) == "table" and type(G.onChange) == "function" then G.onChange(sync) end
+  end)
   ns.Events.on("PLAYER_REGEN_ENABLED", function()
     if not pending then return end
     pending = false

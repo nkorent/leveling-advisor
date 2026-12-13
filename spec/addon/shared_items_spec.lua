@@ -565,7 +565,7 @@ end)
 
   setup(function()
     ns = addon.load({ "Core/Locale.lua", "Core/DB.lua", "Engine/Tuning.lua", "Engine/Difficulty.lua",
-      "Engine/XP.lua", "Engine/Geo.lua", "Engine/Eligibility.lua", "Engine/Unlock.lua", "Engine/Hubs.lua",
+      "Engine/XP.lua", "Engine/Geo.lua", "Engine/Detours.lua", "Engine/Eligibility.lua", "Engine/Unlock.lua", "Engine/Hubs.lua",
       "Engine/Travel.lua", "Engine/Candidates.lua", "Engine/ZoneScore.lua", "Engine/Sections.lua",
       "Engine/Dungeons.lua", "Engine/Route.lua", "Engine/RouteImprove.lua", "Engine/Engine.lua",
       "Core/Util.lua", "Core/Init.lua", "Core/Settings.lua", "Core/Adapter.lua" })

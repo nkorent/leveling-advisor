@@ -622,7 +622,7 @@ describe("the Leveling Advisor section", function()
     ns.Settings.set("sectionSteps", 10)
     fake.flush()
     for _, fs in ipairs({ f.nextLabel, f.next[1], f.next[2] }) do assert.same(GREY, { fs:GetTextColor() }) end
-    assert.is_false(f.next[1].wordWrap) -- one line each
+    assert.is_true(f.next[1].wordWrap) -- 1.13.0: a long line wraps, it is not cut
     assert.is_true(f:GetHeight() > h0)
     -- one line
     Section.setNext({ "Turn in Panther Mastery" })
@@ -696,8 +696,8 @@ describe("the Leveling Advisor section", function()
     assert.is_true(plan.improving)
     fake.flush() -- the section draws
     assert.equal(PICKUP, Section.frame.lines[1].text:GetText())
-    -- a card: the NPC, then the quest in gold and "Turn in" with its XP
-    assert.is_truthy(Section.frame.next[1]:GetText():find("^" .. KILL .. "\n    |cff%x+[^|]+|r\n        Turn in"))
+    -- a card: the NPC in white, then the quest in gold and "Turn in" with its XP as a dashed line
+    assert.is_truthy(Section.frame.next[1]:GetText():find("^|cffffffff" .. KILL .. "|r\n|cff%x+[^|]+|r\n%- Turn in"))
     env.C_Timer.After = after
     assert.is_true(#held > 0)
     for _, fn in ipairs(held) do fn() end -- the job's slice: the steps replaced, onPlan heard

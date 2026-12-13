@@ -4,7 +4,7 @@ local H = require("spec.helpers.engine")
 local FILES = {
   "Data/Meta.lua", "Data/Zones.lua", "Data/NPCs.lua", "Data/Dungeons.lua", "Data/Quests.lua",
   "Core/DB.lua", "Engine/Tuning.lua", "Engine/Difficulty.lua", "Engine/XP.lua",
-  "Engine/Geo.lua", "Engine/Eligibility.lua", "Engine/Unlock.lua", "Engine/Hubs.lua",
+  "Engine/Geo.lua", "Engine/Detours.lua", "Engine/Eligibility.lua", "Engine/Unlock.lua", "Engine/Hubs.lua",
   "Engine/Travel.lua", "Engine/Candidates.lua", "Engine/ZoneScore.lua",
   "Engine/Sections.lua", "Engine/Dungeons.lua", "Engine/Route.lua",
   "Engine/RouteImprove.lua", "Engine/Engine.lua",

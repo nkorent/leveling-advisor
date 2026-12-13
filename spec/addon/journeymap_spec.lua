@@ -618,6 +618,101 @@ describe("the journey line on the world map", function()
     end)
   end)
 
+  -- 1.13.0 (the owner, 2026-12-13: "jel mi mozes moj put na mapi isto oznaciti brojevima na
+  -- mjestima gdje moram ici i kako moram ici"): the guide's route on the map.
+  describe("the guide's route", function()
+    -- The visible number badges: our frame's children, as { text, x, y, scale }.
+    local function badges()
+      local out = {}
+      for _, b in ipairs({ ours():GetChildren() }) do
+        if b.number and b:IsVisible() then
+          local _, _, _, x, y = b:GetPoint(1)
+          out[#out + 1] = { b.number:GetText(), x, y, b.scale }
+        end
+      end
+      return out
+    end
+    local function openMap(mapID)
+      wm:SetMapID(mapID)
+      wm:Show()
+      registry.fire("WorldMapOnShow")
+      tick()
+    end
+
+    it("with the map open and the guide leading: a line through the current step and the next ones, each numbered", function()
+      load()
+      stand(1439, 38, 41)
+      ns.Advisor.compute()
+      fake.flush()
+      assert.is_nil(ours()) -- the map closed: nothing is read or drawn
+      openMap(1439)
+      local stops = ns.UI.JourneyMap.routeStops()
+      assert.is_true(#stops >= 3)
+      assert.equal(1, stops[1].number)
+      local t = ns.UI.Guide.target()
+      assert.same({ t.mapID, t.x, t.y }, { stops[1].mapID, stops[1].x, stops[1].y })
+      assert.equal(2, stops[2].number)
+      -- the line: from the player to stop 1, then on through the stops (those at one spot make no segment)
+      local segs = segments()
+      assert.is_true(#segs >= 2)
+      assert.same({ 380, -205 }, { segs[1][1], segs[1][2] })
+      assert.near(stops[1].x * 10, segs[1][3], 1e-6)
+      assert.near(-stops[1].y * 5, segs[1][4], 1e-6)
+      -- the numbers: every stop's is on a badge, 16 px above its spot; stops at one spot share one
+      local seen, shown = {}, badges()
+      assert.is_true(#shown >= 2)
+      for _, b in ipairs(shown) do
+        for n in b[1]:gmatch("%d+") do seen[tonumber(n)] = { b[2], b[3] } end
+      end
+      for _, s in ipairs(stops) do
+        assert.is_table(seen[s.number], "stop " .. s.number)
+        assert.near(s.x * 10, seen[s.number][1], 1e-6)
+        assert.near(-s.y * 5 + 16, seen[s.number][2], 1e-6)
+      end
+      -- a zoom keeps a badge's size on screen and its spot on the map
+      view.scale = 2
+      tick()
+      local zoomed = badges()
+      assert.equal(0.5, zoomed[1][4])
+      assert.near(shown[1][2] * 2, zoomed[1][2], 1e-6)
+      assert.same({}, env.errors)
+    end)
+
+    it("follows the setting Steps shown, goes with the guide off, and gives way to a Turn-in journey", function()
+      load()
+      stand(1439, 38, 41)
+      ns.Advisor.compute()
+      fake.flush()
+      openMap(1439)
+      ns.Settings.set("sectionSteps", 3)
+      tick()
+      assert.is_true(#ns.UI.JourneyMap.routeStops() <= 4)
+      ns.Settings.set("guide", false)
+      tick()
+      assert.is_nil(ns.UI.JourneyMap.routeStops())
+      assert.same({}, segments())
+      assert.same({}, badges())
+      ns.Settings.set("guide", true)
+      fake.flush()
+      tick()
+      assert.is_true(#badges() > 0)
+      -- a journey's line has no numbers
+      assert.is_true(J.start())
+      tick()
+      assert.same({}, badges())
+      assert.is_true(#segments() > 0)
+      -- the map closes: the route is not read at a new result
+      J.stop("manual")
+      wm:Hide()
+      registry.fire("WorldMapOnHide")
+      local reads = ui.spy(ns.UI.Section, "guideNext")
+      ns.Advisor.compute()
+      fake.flush()
+      assert.equal(0, reads.n)
+      assert.same({}, env.errors)
+    end)
+  end)
+
   describe("the world map stays untouched", function()
     it("adds no data provider, pin or overlay, and writes nothing to the map's frames", function()
       load()

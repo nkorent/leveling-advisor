@@ -22,6 +22,14 @@ local MAX_ITEMS = 6
 local WIDTH = 520
 
 local NEWS = {
+  { "1.13.0", {
+    { L["Your route on the map, numbered"],
+      L["With the world map open, the guide now draws your route through the current step and the next ones. Each stop carries the same number as in the Next list, and gold dots show the walk between the stops where the addon knows the ground."] },
+    { L["Roomier next steps"],
+      L["The Next list under the minimap now reads like the game's own quest tracker: the label has its own line, each step uses the full width, the steps stand apart, and what to do is a dashed line under the quest's name."] },
+    { L["Cliffs count on the route"],
+      L["The route used to measure every walk inside a zone in a straight line, so a quest giver on top of a cliff looked close when the way up was half the zone long. It now knows how far the walk really is, and goes to such places when you are near the way up."] },
+  } },
   { "1.12.0", {
     { L["News after every update"],
       L["From now on this window opens once after each update and tells you in plain words what changed. To read it again, type /advisor news."] },
@@ -52,7 +60,7 @@ local NEWS = {
   } },
 }
 
--- "1.12.0" as a number that orders versions; 0 for anything else.
+-- "1.13.0" as a number that orders versions; 0 for anything else.
 local function rank(v)
   local a, b, c = tostring(v or ""):match("^(%d+)%.(%d+)%.(%d+)")
   if not a then return 0 end

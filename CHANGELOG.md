@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.13.0 — 13 December 2026 · Release
+*The route knows where the cliffs are, shows on the map with numbers, and the next steps have room.*
+
+### New
+- **Your route on the world map, numbered.** With the map open and the guide leading, a gold line runs from you through the current step and the steps the "Next:" list shows. Each stop carries its number in a round badge just above its spot (1 is the current step, the rest are the list's numbers; stops at one spot share a badge, "2, 5"). Where the addon knows the ground, the walk between two stops is drawn as gold dots along it instead of the straight line (the setting "Show the way on the world map"). The route is read and its walks are searched only while the map is open. A Turn-in journey keeps its own line.
+
+### Changed
+- **The "Next:" list under the minimap reads like the game's quest tracker.** The label stands on a line of its own, so each step has the section's whole width instead of what was left beside the label. The steps stand apart. A step shows its place in white, each quest's name in gold flush under it, and what to do there as a dashed line under the name, without the deep indents. A long name wraps instead of being cut off. Icons are larger: an objective's item 16 px (was the text's height), a turn-in's rewards 26 px on a line of their own (was 16 at most), a step's number badge 20 px (was 16).
+- **Walks inside a zone are measured as walked, not in a straight line.** The route measured every leg inside a zone by the straight line, so a quest giver on a plateau looked near when the only way up led round half the zone. In Mount Hyjal the giver of Spear of the Skylord is 211 yards from the ground below the cliff and 3,349 yards on foot, and the route led there from below. The addon now ships, per zone, how much longer the shortest walk is than the straight line between the places quests send you to (45 zones, about 24,000 pairs of places, 110 KB), worked out from the same walking maps the gold dots follow. The order of a zone's steps, the choice of the next stop and the time a leg is priced at all use it, on the optimised route and on the live one. A river or a lake is swum, not walked round, so only ground you cannot cross counts. Played on the shipped data, Hyjal's visit walks 27 % less (12,400 to 9,100 yards) and comes to the plateau from the west; levels 51 to 60 walk 8 % less for an Orc Warrior and 5 % less for a Human Paladin. Not known: lifts, boats and tunnels the walking maps do not join (the straight line, as before), and Zephras Isle.
+
 ## 1.12.0 — 13 December 2026 · Release
 *Lighter on the game, less walking inside a zone, a guide page that says what comes next and why, and news after every update.*
 

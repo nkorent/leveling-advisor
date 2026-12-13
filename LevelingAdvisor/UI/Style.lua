@@ -49,7 +49,7 @@ Style.CONTENT_W = 382
 -- A step's number stands in this round badge (Media/StepBadge.tga, tools/make-textures.py): the
 -- section's "Next:" cards and the guide page's steps (1.12.0).
 Style.STEP_BADGE = "Interface\\AddOns\\LevelingAdvisor\\Media\\StepBadge"
-Style.STEP_BADGE_SIZE = 16
+Style.STEP_BADGE_SIZE = 20
 
 ---------------------------------------------------------------------------
 -- Formatters (pure).

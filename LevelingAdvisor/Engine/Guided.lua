@@ -416,7 +416,7 @@ local function nearestFirst(db, list, from)
   while #list > 0 do
     local best, bestD
     for i, a in ipairs(list) do
-      local d = ns.Geo.distance(db, from, { a.mapID, a.x, a.y }) or math.huge
+      local d = ns.Detours.walk(db, from, { a.mapID, a.x, a.y }) or math.huge
       if not bestD or d < bestD then best, bestD = i, d end
     end
     local a = table.remove(list, best)
@@ -608,7 +608,7 @@ local function dungeonRun(db, state, key, rank)
   while #todo > 0 do
     local best, bestD
     for i, a in ipairs(todo) do
-      local d = ns.Geo.distance(db, from, { a.mapID, a.x, a.y }) or math.huge
+      local d = ns.Detours.walk(db, from, { a.mapID, a.x, a.y }) or math.huge
       if not bestD or d < bestD then best, bestD = i, d end
     end
     local a = table.remove(todo, best)

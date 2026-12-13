@@ -6,6 +6,9 @@
 --   luajit tools/guided-metrics.lua [faction raceMask classFile classMask]
 --   IMPROVE=1 luajit tools/guided-metrics.lua ...   the visit's steps in the optimizer's order
 --                                                   (Engine.route's, as in game since 1.12.0)
+--   STRAIGHT=1 ...                                  the order worked out by straight lines (before
+--                                                   1.13.0: no detours, Engine/Detours.lua)
+-- The yards walked are the walk's either way: the straight line plus a zone's detour.
 -- A place: pickups and hand-ins within 4 map units of each other on one map; an objective between
 -- two ends the visit.
 local H = require("spec.helpers.engine")
@@ -16,6 +19,8 @@ local start = { Horde = { 1411, 43, 68 }, Alliance = { 1429, 48, 42 } }
 local s = { faction = faction, raceMask = race, classFile = class, classMask = cmask, level = 1,
   mapID = start[faction][1], x = start[faction][2], y = start[faction][3], completed = {}, log = {}, ignored = {},
   recordedXP = {}, settings = { elite = false, dungeons = false, fixedGuide = true }, guided = { done = {} } }
+local detours = db.data.detours
+if os.getenv("STRAIGHT") then db.data.detours = nil end
 local acts = {} -- { kind, mapID, x, y, level }
 for _ = 1, 3000 do
   local now = {} for k, v in pairs(s) do now[k] = v end s = now
@@ -47,6 +52,7 @@ for _ = 1, 3000 do
     s.mapID, s.x, s.y = a.mapID, a.x, a.y
   end
 end
+db.data.detours = detours
 local function report(lo, hi)
   local visits, cur, obj, yards, zoneChanges, lastMap = {}, nil, 0, 0, 0, nil
   local px, py, pm
@@ -55,7 +61,7 @@ local function report(lo, hi)
     if a[5] >= lo and a[5] <= hi then
       n = n + 1
       if pm == a[2] then
-        yards = yards + (ns.Geo.distance(db, { pm, px, py }, { a[2], a[3], a[4] }) or 0)
+        yards = yards + (ns.Detours.walk(db, { pm, px, py }, { a[2], a[3], a[4] }) or 0)
       elseif pm then zoneChanges = zoneChanges + 1 end
       pm, px, py = a[2], a[3], a[4]
       if a[1] == "objective" then
