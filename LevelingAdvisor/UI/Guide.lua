@@ -645,6 +645,51 @@ function Guide.resumeTip()
 end
 
 ---------------------------------------------------------------------------
+-- The player's own zone (1.14.0, Core/Advisor.lua: Advisor.chooseZone). "Guide me here" on a
+-- zone's page leads there; "Recommended guide" (the book's main page and "All zones and dungeons"
+-- page, the zone's page, the menus) hands the choice of zones back to the guide.
+---------------------------------------------------------------------------
+Guide.OWN_START = L["Guide me here"]
+Guide.OWN_START_TIP = L["The guide leads you to this zone and through its quests, whatever it would recommend itself. It goes back to its own choice when the zone is done, or when you click Recommended guide."]
+Guide.OWN_BACK = L["Recommended guide"]
+
+-- The zone the player chose, or nil.
+function Guide.ownZone() return call(ns.Advisor.ownZone) end
+
+-- "Recommended guide" is offered: its label, tooltip title and text; nil while the guide chooses
+-- the zones itself.
+function Guide.ownEntry()
+  local own = Guide.ownZone()
+  if not own then return nil end
+  return Guide.OWN_BACK, L["Continue the recommended leveling guide"],
+    Locale.format("You chose to quest in %s. Click to let the guide choose your zones again.", zoneOf(own))
+end
+
+-- The guide leads to zone mapID (nil: it chooses again), turned on or resumed when it was not
+-- leading; chat says which.
+function Guide.chooseZone(mapID)
+  if not ns.Advisor.chooseZone then return end
+  ns.Advisor.chooseZone(mapID)
+  if Guide.resumable() then Guide.resumeLeveling() end
+  ns.Util.say(mapID and Locale.format("The guide leads you to %s.", zoneOf(mapID))
+    or L["The guide chooses your zones again."])
+  notify("own")
+end
+
+-- A "Recommended guide" button on `parent`, shown only while a zone is chosen (b:laRefresh()).
+function Guide.ownButton(parent)
+  local b = ns.UI.Style.button(parent, Guide.OWN_BACK, 160)
+  b:SetScript("OnClick", function() Guide.chooseZone(nil) end)
+  function b:laRefresh()
+    local label, title, text = Guide.ownEntry()
+    self:SetShown(label ~= nil)
+    if label then ns.UI.Style.tooltip(self, title, text) end
+  end
+  b:laRefresh()
+  return b
+end
+
+---------------------------------------------------------------------------
 -- "Recalculate route" (1.0.0 "Best route from here", the owner's report of 2026-12-03: a short
 -- drift threw away the target they were heading to; 1.2.0 its new name). The guide keeps its route
 -- while the player walks about the zone, and its zone until the player says otherwise (the zone
@@ -676,7 +721,8 @@ function Guide.bestRoute()
     ns.Util.say(L["Not in combat: try again after the fight."])
     return
   end
-  local planned = ns.Util.safe(ns.Advisor.planFromHere) ~= nil
+  -- a zone the player chose (Advisor.chooseZone) stays the route's
+  local planned = ns.Util.safe(ns.Advisor.planFromHere, ns.Advisor.ownZone()) ~= nil
   ns.Util.say(planned and L["New route from here."] or L["Guide: no next step right now."])
 end
 

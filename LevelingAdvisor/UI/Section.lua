@@ -777,6 +777,7 @@ local function guideNext()
       local t = l and ns.UI.Journey.targetOf(l)
       k, number = k + 1, number + 1
       if t then
+        t.leg = l -- the ride itself, for the map's line (UI/JourneyMap.lua)
         guideLines[k], guidePlaces[k], guideSteps[k], guideTitles[k], guideTips[k], guideRewards[k] =
           number .. ". " .. tostring(t.label), t, TRAVEL, nil, nil, nil
         leg = leg + 1

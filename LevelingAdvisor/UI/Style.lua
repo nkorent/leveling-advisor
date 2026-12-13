@@ -294,6 +294,16 @@ function Style.texture(parent, layer, atlas, file)
   return tex
 end
 
+-- A 22 px cog button: settings (the main page's way to the guide's page, 1.14.0).
+function Style.cogButton(parent)
+  local b = CreateFrame("Button", nil, parent)
+  b:SetSize(22, 22)
+  b.icon = Style.texture(b, "ARTWORK", "questlog-icon-setting", "Interface\\Buttons\\UI-OptionsButton")
+  b.icon:SetAllPoints(b)
+  b:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight", "ADD")
+  return b
+end
+
 -- A native red button (UIPanelButtonTemplate), 22 px high.
 function Style.button(parent, label, width)
   local b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")

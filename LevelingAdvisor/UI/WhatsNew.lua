@@ -23,6 +23,10 @@ local MAX_ITEMS = 6
 local WIDTH = 520
 
 local NEWS = {
+  { "1.14.0", {
+    { L["Quest where you want"],
+      L["On the main page, All zones and dungeons lists every zone and dungeon, not only the recommended ones. Open a zone and click Guide me here: the guide leads you there and through its quests. Open a dungeon and click Pick up its quests to add them to your route. Recommended guide hands the choice of zones back to the guide."] },
+  } },
   { "1.13.1", {
     { L["A better-looking news window"],
       L["This window now uses the game's own window frame, with its metal border, title bar and close button, and shows the news on a dark panel. You can drag it by its frame."] },

@@ -135,7 +135,8 @@ end
 local function refresh()
   if demo then return end
   local ask = ns.Plan.question()
-  if ask == nil or waits(ask) then
+  -- a zone the player chose themselves (Advisor.chooseZone) is not questioned
+  if ask == nil or waits(ask) or ns.Advisor.ownZone() ~= nil then
     putAway()
     return
   end

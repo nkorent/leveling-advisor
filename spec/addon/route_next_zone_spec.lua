@@ -157,6 +157,18 @@ describe("The route goes on past the zone (0.9.0 Task 3)", function()
       assert.same({ mapID = DARKSHORE, x = 32, y = 44, kind = "travel",
         travel = { kind = "boat", to = LOCH_MODAN, label = "Loch Modan" }, label = "Take the boat to Loch Modan",
         zone = LOCH_MODAN }, t)
+      -- 1.14.0 (the owner, 2026-12-13: number 1 on the ride's start, number 2 what comes after
+      -- it): the map's numbered route has the ride as a stop that leaves here and lands there, so
+      -- its line goes to the landing and the next step is walked to from there
+      local stops = ns.UI.JourneyMap.routeStops()
+      assert.same({ 1, DARKSHORE, 32, 44, "boat" },
+        { stops[1].number, stops[1].mapID, stops[1].x, stops[1].y, stops[1].kind })
+      assert.same({ mapID = LOCH_MODAN, x = 50, y = 50 }, stops[1].arrive)
+      assert.same({ 2, LOCH_MODAN }, { stops[2].number, stops[2].mapID })
+      assert.is_nil(stops[2].kind)
+      local pts = ns.UI.JourneyMap.points(LOCH_MODAN, stops, nil, A.db)
+      assert.same({ 0.5, 0.5 }, { pts[1][1], pts[1][2] }) -- the landing, then step 2
+      assert.is_true(#pts >= 2)
       waypointAt(DARKSHORE, 32, 44)
       assert.equal("Take the boat to Loch Modan", ui.boxModel(ns).title)
       assert.equal("Take the boat to Loch Modan", sectionTitle())

@@ -159,6 +159,19 @@ local function build(leftParent, rightParent)
   view.back:SetPoint("TOPLEFT", left, "TOPLEFT", 0, 0)
   view.back:SetScript("OnClick", function() UI.back() end)
   Style.tooltip(view.back, L["Back"], BACK_TIP)
+  -- 1.14.0: "Guide me here" leads to this zone; on the zone the player chose it reads
+  -- "Recommended guide" (UI/Guide.lua)
+  if UI.Guide and UI.Guide.chooseZone then
+    view.own = Style.button(left, UI.Guide.OWN_START, 160)
+    view.own:SetPoint("TOPRIGHT", left, "TOPRIGHT", -20, 0)
+    view.own:SetScript("OnClick", function()
+      local v = UI.current()
+      local mapID = v and v.kind == "zone" and v.mapID
+      if not mapID then return end
+      if UI.Guide.ownZone() == mapID then UI.Guide.chooseZone(nil) else UI.Guide.chooseZone(mapID) end
+      UI.refresh()
+    end)
+  end
   view.heading = Style.text(left, "QuestTitleFont", Style.INK)
   view.heading:SetPoint("TOPLEFT", left, "TOPLEFT", 0, -34)
   view.heading:SetWidth(W)
@@ -220,6 +233,17 @@ local function update(v, ctx)
   markSelected(route, sel)
 
   view.heading:SetText(route and route.header or name)
+  if view.own then
+    local G = UI.Guide
+    local chosen = G.ownZone() == v.mapID
+    view.own:SetText(chosen and G.OWN_BACK or G.OWN_START)
+    if chosen then
+      local _, title, text = G.ownEntry()
+      Style.tooltip(view.own, title, text)
+    else
+      Style.tooltip(view.own, G.OWN_START, G.OWN_START_TIP)
+    end
+  end
   view.progress:SetText(route and route.progress or "")
   view.noPlan:SetShown(route == nil)
   if view.list then
@@ -251,14 +275,25 @@ UI.registerView("zone", { build = build, update = update, title = RouteView.titl
 ---------------------------------------------------------------------------
 local dv = {}
 RouteView.dungeonParts = dv -- the dungeon page widgets (specs)
-local NOT_RECOMMENDED = L["This dungeon is not recommended right now."]
+local NOT_RECOMMENDED = L["This dungeon is not for your character."]
+local PICK, UNPICK = L["Pick up its quests"], L["Stop picking them up"]
+local PICK_TIP = L["The guide adds this dungeon's quests to your route: you pick them up when the route passes their quest givers. The steps on the left show where every one of them is; the pin beside a step shows it on the map."]
+local UNPICK_TIP = L["The guide decides again by itself whether this dungeon's quests are worth picking up."]
 -- The left page's tops: the "Before You Go" header, and the steps below it and the progress.
 local HEADER_TOP, LIST_TOP = -34, -84
 
+-- The page's dungeon: the recommended one as the result has it, any other of the player's side
+-- worked out for the page (1.14.0: Dungeons.entry, once per state).
+local other = {}
 local function currentDungeon(v, ctx)
   local d = ctx and ctx.rec and ctx.rec.dungeon
   if type(d) == "table" and d.key == v.key then return d end
-  return nil
+  if not (ctx and ctx.db and ctx.state and v.key and ns.Dungeons and ns.Dungeons.entry) then return nil end
+  if other.state ~= ctx.state or other.key ~= v.key then
+    other.state, other.key = ctx.state, v.key
+    other.entry = ns.Util.safe(ns.Dungeons.entry, ctx.db, ctx.state, v.key) or nil
+  end
+  return other.entry
 end
 
 local function dungeonTitle(v, ctx)
@@ -361,6 +396,16 @@ local function buildDungeon(leftParent, rightParent)
   dv.mapButton:SetPoint("BOTTOMLEFT", dv.info, "BOTTOMLEFT", 0, 0)
   dv.mapButton:SetScript("OnClick", showEntrance)
   Style.tooltip(dv.mapButton, L["Show Entrance on Map"], Style.TIP_MAP)
+  -- 1.14.0: the player's own choice for this dungeon (Advisor.pickDungeon)
+  dv.pick = Style.button(dv.info, PICK, 170)
+  dv.pick:SetPoint("LEFT", dv.mapButton, "RIGHT", 8, 0)
+  dv.pick:SetScript("OnClick", function()
+    local v = UI.current()
+    local key = v and v.kind == "dungeon" and v.key
+    if not (key and ns.Advisor.pickDungeon) then return end
+    ns.Advisor.pickDungeon(key, not ns.Advisor.dungeonPicked(key))
+    UI.refresh()
+  end)
 
   -- right page, a quest selected
   dv.detailBox = CreateFrame("Frame", nil, right)
@@ -418,6 +463,9 @@ local function updateDungeon(v, ctx)
   dv.place, dv.placeLabel = place, Locale.format("%s entrance", m.title)
   dv.pin:SetShown(place ~= nil)
   if place then dv.mapButton:Enable() else dv.mapButton:Disable() end
+  local picked = ns.Advisor.dungeonPicked ~= nil and ns.Advisor.dungeonPicked(v.key)
+  dv.pick:SetText(picked and UNPICK or PICK)
+  Style.tooltip(dv.pick, picked and UNPICK or PICK, picked and UNPICK_TIP or PICK_TIP)
   if dv.questList then
     local rows = {}
     for _, id in ipairs(m.quests) do

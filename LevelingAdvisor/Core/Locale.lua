@@ -50,6 +50,8 @@ end
 -- The English forms of every plural key (the key is the "other" form).
 Locale.ENGLISH_PLURALS = {
   ["%d quests"] = { one = "%d quest", other = "%d quests" },
+  ["%d quests for you now"] = { one = "%d quest for you now", other = "%d quests for you now" },
+  ["%d quests to do"] = { one = "%d quest to do", other = "%d quests to do" },
   ["Pick up %d quests from %s"] = { one = "Pick up %d quest from %s", other = "Pick up %d quests from %s" },
   ["Pick up %d quests here"] = { one = "Pick up %d quest here", other = "Pick up %d quests here" },
   ["Turn in %d quests here"] = { one = "Turn in %d quest here", other = "Turn in %d quests here" },

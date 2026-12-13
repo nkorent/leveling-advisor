@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.14.0 — 13 December 2026 · Release
+*Quest where you want: every zone and dungeon, and a guide that follows your choice.*
+
+### New
+- **All zones and dungeons.** A new button on the book's main page, beside "Recommended Zones", opens a page that lists every leveling zone of your side (lowest level first, with the number of quests it has for you now) and every dungeon (with its quests to do). A row opens that zone's or dungeon's page. Until now only the three recommended zones and the one recommended dungeon could be opened.
+- **Guide me here.** A zone's page has the button "Guide me here". The guide then leads you to that zone and through its quests, whatever it would recommend itself; it is turned on or resumed if it was not leading. The optimised route waits meanwhile and the zone question ("Plan your route here?") is not asked. "Recalculate route" keeps your zone.
+- **Recommended guide.** While you quest in a zone of your own choice, the button "Recommended guide" hands the choice of zones back to the guide (tooltip: "Continue the recommended leveling guide"). It is on the main page (where "Resume leveling guide" otherwise shows), on the page of all zones and dungeons, on the chosen zone's page, and in the menus of the minimap button and the Leveling Advisor section. The guide also goes back by itself when your zone has nothing left to do, and says so in chat.
+- **Pick up its quests.** Every dungeon of your side now has a page, not only the recommended one: its quests, where to pick each of them up, and its entrance. "Pick up its quests" makes that dungeon the one whose quests join your route, whatever your level; the optimised route runs it. "Stop picking them up" gives the decision back to the guide. It is the same choice "/advisor dungeon <key> on" makes.
+
+### Fixed
+- **The numbered route on the world map treats a ride as a ride.** When your next step was a flight, a boat or a zeppelin, the map drew the way from the flight master to the step after it as if you walked there, across the zones between. Now number 1 is on the flight master (or the dock), the line goes from there to where the ride lands, and number 2 is the next thing to do after landing, walked to from the landing.
+
+### Changed
+- **The "Leveling Guide" button is a cog.** The way to the guide's page (its switches, your next step, your class training) on the main page is now a small cog button, "Guide settings", which leaves room for "All zones and dungeons".
+
 ## 1.13.1 — 13 December 2026 · Release
 *The "What's new" window looks like a window of the game.*
 

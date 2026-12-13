@@ -63,6 +63,8 @@ guidedTable = function(state)
   local chardb = ns.chardb
   if not (ns.Guided and type(state) == "table" and type(chardb) == "table"
       and type(state.settings) == "table" and state.settings.fixedGuide == true) then return nil end
+  -- the character's own zone (Advisor.chooseZone) leads meanwhile: the optimised route waits
+  if chardb.ownZone ~= nil then return nil end
   local saved = chardb.guided
   if type(saved) ~= "table" then
     saved = {}
@@ -167,6 +169,79 @@ function Advisor.guidedRestart()
   if Advisor.scheduler then Advisor.scheduler:request("open") end
 end
 
+---------------------------------------------------------------------------
+-- The character's own way (1.14.0; the owner, 2026-12-13: "bas ne zelim lvlati u tanarisu ...
+-- zelim bas ici sad questati u silithus recimo ili winterspring. kako pokrenem guide za
+-- winterspring onda"): a zone the player chose to quest in, and dungeons whose quests they chose
+-- to pick up.
+--   * The zone (LevelingAdvisorCharDB.ownZone): the route is committed to it (Plan.commit), so
+--     the guide leads there and through its quests; the optimised route waits meanwhile
+--     (guidedTable). It ends when the player says so (Advisor.chooseZone(nil): "Recommended
+--     guide") or by itself once the route goes on to another zone (the zone's quests ran out:
+--     Core/PlanRoute.lua's own rule), said once in chat.
+--   * The dungeons (LevelingAdvisorCharDB.routeDungeons[key] = true, the table "/advisor dungeon"
+--     writes): the recommendation prefers a picked dungeon with quests to do (Engine/Dungeons.lua,
+--     state.dungeonPicks), so its pickups join the zone routes; the optimised route runs it.
+---------------------------------------------------------------------------
+local choiceListeners = {}
+local ownFresh = false -- chosen since the last result the route went on with
+
+-- fn(): the chosen zone or a dungeon pick changed.
+function Advisor.onChoice(fn)
+  if type(fn) == "function" then choiceListeners[#choiceListeners + 1] = fn end
+end
+
+local function toldChoice()
+  for i = 1, #choiceListeners do ns.Util.safe(choiceListeners[i]) end
+end
+
+-- The zone the character chose to quest in, or nil (the guide chooses).
+function Advisor.ownZone()
+  local c = ns.chardb
+  return type(c) == "table" and tonumber(c.ownZone) or nil
+end
+
+-- The guide leads to zone mapID and through its quests; nil: it chooses the zones itself again.
+-- The route is planned at once (Advisor.planFromHere), after the fight when in combat.
+function Advisor.chooseZone(mapID)
+  local c = ns.chardb
+  if type(c) ~= "table" or c.ownZone == mapID then return end
+  c.ownZone, ownFresh = mapID, mapID ~= nil
+  if inCombat() or not ns.Util.safe(Advisor.planFromHere, mapID) then
+    ns.Util.safe(ns.Plan and ns.Plan.commit, mapID)
+    if Advisor.scheduler then Advisor.scheduler:request("open") end
+  end
+  toldChoice()
+end
+
+-- The route went on with a result: a chosen zone it left behind is over.
+local function ownZoneOver()
+  local own, Plan = Advisor.ownZone(), ns.Plan
+  local last = Advisor.last
+  if not (own and Plan and last and Plan.route.at == last) then return end
+  local fresh = ownFresh
+  ownFresh = false
+  if Plan.route.zone == own or Plan.route.zone == nil then return end
+  ns.chardb.ownZone = nil
+  local name = ns.Util.mapName(Advisor.db, own, L["Zone"])
+  ns.Util.say(fresh and Locale.format("%s has nothing for you to do right now. The guide chooses your zone.", name)
+    or Locale.format("%s is done. The guide chooses your zones again.", name))
+  if Advisor.scheduler then Advisor.scheduler:request("open") end
+  toldChoice()
+end
+
+-- Whether the character chose to pick up dungeon `key`'s quests.
+function Advisor.dungeonPicked(key)
+  local c = ns.chardb
+  return type(c) == "table" and type(c.routeDungeons) == "table" and c.routeDungeons[key] == true
+end
+
+-- The choice for dungeon `key`: on (true) or back to the guide's own (false).
+function Advisor.pickDungeon(key, on)
+  Advisor.guidedPick(key, on and true or nil)
+  toldChoice()
+end
+
 -- What a result costs (1.12.0, the owner 2026-12-13: "addon je poceo zderati previse resursa. igra
 -- flickera"). The engine reads every quest of the data for one recommendation (measured on the
 -- shipped data: 85 % of a result's time and 1.6 MB of garbage), and a result was made for every
@@ -212,6 +287,7 @@ local function stateKeys(state)
   plain(state.ignored, 1, out)
   plain(state.settings, 2, out)
   plain(state.guided, 3, out)
+  plain(state.dungeonPicks, 1, out)
   n = 0
   for _ in pairs(type(state.travel) == "table" and type(state.travel.flights) == "table" and state.travel.flights or {}) do
     n = n + 1
@@ -271,6 +347,9 @@ function Advisor.compute(route, light)
     state.travel = { speed = ns.Util.call(TM.speed), flights = ns.Util.call(TM.flights, Advisor.db) }
   end
   local saved = guidedTable(state)
+  -- the dungeons the character chose (Engine/Dungeons.lua prefers them)
+  local chardb = ns.chardb
+  state.dungeonPicks = type(chardb) == "table" and type(chardb.routeDungeons) == "table" and chardb.routeDungeons or nil
   local key, rest = stateKeys(state)
   local prev = Advisor.last
   local rec
@@ -331,7 +410,10 @@ function Advisor.compute(route, light)
   -- the route across zones (Core/PlanRoute.lua) goes on with each result while it is followed
   -- (Plan.followed), or for `route` (the /advisor chat summary); the zone it is committed to is
   -- pinned while the player stands elsewhere (state.travelTo above)
-  if Plan and (route == true or Plan.followed()) then ns.Util.safe(Plan.onResult, Advisor.last) end
+  if Plan and (route == true or Plan.followed()) then
+    ns.Util.safe(Plan.onResult, Advisor.last)
+    ns.Util.safe(ownZoneOver)
+  end
   for i = 1, #listeners do ns.Util.safe(listeners[i], rec, Advisor.last) end
   return rec
 end

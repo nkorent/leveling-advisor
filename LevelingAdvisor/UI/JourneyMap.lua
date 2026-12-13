@@ -155,22 +155,35 @@ local BADGE_PX, BADGE_UP_PX = 20, 16 -- a badge's height on screen, and how far 
 
 -- The guide's route as the line's steps: its current step (number 1) and the places of the
 -- section's "Next:" cards shown (card i is number i + 1), in order -> the list (reused; empty
--- when the guide has no place to show), or nil while the guide is off or paused.
+-- when the guide has no place to show), or nil while the guide is off or paused. A ride (a
+-- flight, a boat: the place's `leg`, 1.14.0) is a stop as a journey's ride is: its number where
+-- it leaves (the flight master), its line to where it lands, and the step after it is walked to
+-- from the landing, not from the flight master.
 function JourneyMap.routeStops()
   local G, S = ns.UI.Guide, ns.UI.Section
   if not (type(G) == "table" and type(S) == "table" and type(S.guideNext) == "function") then return nil end
   local list, places = S.guideNext()
   if type(list) ~= "table" then return nil end
   local n = 0
-  local function put(p, number)
+  local function put(p, number, leg)
     if type(p) ~= "table" then return end
-    local m, x, y = Geo.unpackPoint(p)
+    leg = leg or (type(p.leg) == "table" and p.leg) or nil
+    local m, x, y = Geo.unpackPoint(leg or p)
     if not (m and type(x) == "number" and type(y) == "number") then return end
     n = n + 1
     local s = stops[n] or {}
     stops[n], s.mapID, s.x, s.y, s.number = s, m, x, y, number
+    s.kind, s.arrive, s.via = leg and leg.kind or nil, leg and leg.arrive or nil, leg and leg.via or nil
   end
-  put(call(G.target), 1)
+  -- the target is the route's ride not boarded yet (not a trainer or vendor stop before it)
+  local A, t = ns.Advisor, call(G.target)
+  local plan = type(A) == "table" and call(A.routePlan) or nil
+  local leg = plan and call(A.leg, plan) or nil
+  if not (leg and type(t) == "table" and type(t.travel) == "table" and t.travel.kind == leg.kind
+      and t.mapID == leg.mapID and t.x == leg.x and t.y == leg.y) then
+    leg = nil
+  end
+  put(t, 1, leg)
   for i = 1, ns.Settings.number("sectionSteps") do
     if list[i] == nil then break end
     put(type(places) == "table" and places[i] or nil, i + 1)

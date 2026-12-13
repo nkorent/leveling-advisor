@@ -159,6 +159,12 @@ function Menu.resumeLeveling()
   if type(G) == "table" then G.resumeLeveling() end
 end
 
+-- "Recommended guide": the guide chooses the zones again (Guide.chooseZone).
+function Menu.recommended()
+  local G = ns.UI.Guide
+  if type(G) == "table" then G.chooseZone(nil) end
+end
+
 function Menu.bestRoute()
   local G = ns.UI.Guide
   if type(G) == "table" then G.bestRoute() end
@@ -184,6 +190,9 @@ function Menu.addModes(root)
     local label, text = G.resumeTip()
     Style.menuButton(root, label, Menu.resumeLeveling, text)
   end
+  -- "Recommended guide" while the player quests in a zone of their own choice (1.14.0)
+  local own, ownTitle, ownText = G.ownEntry()
+  if own then Style.menuButton(root, own, Menu.recommended, ownText, ownTitle) end
   local label, enabled, text = G.bestRouteEntry()
   if label then
     local item = Style.menuButton(root, label, Menu.bestRoute, text)

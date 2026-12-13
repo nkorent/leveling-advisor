@@ -33,16 +33,18 @@ describe("What's new", function()
     local ns = load({ tourSeen = true, newsSeen = "0.0.0" })
     local W = ns.WhatsNew
     local all, version = W.since(nil)
-    assert.equal("1.13.1", version)
+    assert.equal("1.14.0", version)
     assert.equal(6, #all)
-    assert.equal("A better-looking news window", all[1][1])
-    assert.equal("Your route on the map, numbered", all[2][1])
-    assert.equal("Roomier next steps", all[3][1])
-    assert.equal("Cliffs count on the route", all[4][1])
-    assert.equal(1, #W.since("1.13.0"))
+    assert.equal("Quest where you want", all[1][1])
+    assert.equal("A better-looking news window", all[2][1])
+    assert.equal("Your route on the map, numbered", all[3][1])
+    assert.equal("Roomier next steps", all[4][1])
+    assert.equal("Cliffs count on the route", all[5][1])
+    assert.equal(2, #W.since("1.13.0"))
+    assert.equal(1, #W.since("1.13.1"))
     local some = W.since("1.11.1")
     assert.equal(6, #some)
-    assert.equal(4, #W.since("1.12.0"))
+    assert.equal(5, #W.since("1.12.0"))
     assert.same({}, (W.since(ns.VERSION)))
     assert.same({}, (W.since("9.0.0")))
     for _, item in ipairs(all) do
@@ -57,9 +59,9 @@ describe("What's new", function()
     assert.is_false(shown(fake)) -- a few seconds after the player enters the world
     fake.flush()
     assert.is_true(shown(fake))
-    -- six at most: the oldest three of 1.12.0's are left out
-    assert.same({ "A better-looking news window", "Your route on the map, numbered", "Roomier next steps",
-      "Cliffs count on the route", "News after every update", "Less walking on the optimised route" }, titles(fake))
+    -- six at most: the oldest of 1.12.0's are left out
+    assert.same({ "Quest where you want", "A better-looking news window", "Your route on the map, numbered",
+      "Roomier next steps", "Cliffs count on the route", "News after every update" }, titles(fake))
     assert.equal("Version " .. ns.VERSION, window(fake).version:GetText())
     assert.equal(ns.VERSION, ns.db.newsSeen)
     window(fake).close:GetScript("OnClick")(window(fake).close)
@@ -151,8 +153,8 @@ describe("What's new", function()
       assert.equal("Interface\\AddOns\\LevelingAdvisor\\Media\\Logo", made.portrait)
       assert.equal("Version " .. ns.VERSION, w.version:GetText())
       assert.equal(made.well, w.Well)
-      assert.same({ "A better-looking news window", "Your route on the map, numbered", "Roomier next steps",
-        "Cliffs count on the route" }, titles(fake))
+      assert.same({ "Quest where you want", "A better-looking news window", "Your route on the map, numbered",
+        "Roomier next steps", "Cliffs count on the route" }, titles(fake))
       -- the texts are the well's, under each other, and the window holds them and the button
       local _, rel, _, _, y1 = w.items[1][1]:GetPoint(1)
       local _, _, _, _, y2 = w.items[2][1]:GetPoint(1)

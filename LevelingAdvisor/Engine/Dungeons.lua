@@ -239,11 +239,8 @@ local function pickupsFor(db, state, open)
   return orderPickups(db, state, pickups), xp
 end
 
--- The recommended dungeon (the result's `dungeon`), or nil: the first of the rank, with
--- every quest to do as a pickup.
-function Dungeons.recommend(db, state)
-  local top = Dungeons.rank(db, state)[1]
-  if not top then return nil end
+-- A rank entry as the result's `dungeon`: every quest to do as a pickup.
+local function describe(db, state, top)
   local d = top.d
   local pickups, xp = pickupsFor(db, state, top.open)
   local em, ex, ey = ns.Geo.unpackPoint(d.entrance or {})
@@ -255,4 +252,57 @@ function Dungeons.recommend(db, state)
     entrance = { mapID = em, x = ex, y = ey },
     pickups = pickups,
   }
+end
+
+-- Every live dungeon of the player's side, lowest level first (then the key), whatever their
+-- level: rank entries (Dungeons.rank). For the page of all dungeons (1.14.0).
+function Dungeons.all(db, state)
+  local out = {}
+  if not state.level then return out end
+  local factionID = ns.Eligibility.FACTION_ID[state.faction]
+  local pathOf = pathCache(db, state)
+  for _, key in ipairs(db:dungeonKeys()) do
+    local d = db:dungeon(key)
+    if d.live and not ns.Eligibility.otherFaction(d.faction, factionID) and d.minLevel and d.maxLevel then
+      out[#out + 1] = rankEntry(db, state, key, d, pathOf)
+    end
+  end
+  table.sort(out, function(a, b)
+    if a.d.minLevel ~= b.d.minLevel then return a.d.minLevel < b.d.minLevel end
+    return a.key < b.key
+  end)
+  return out
+end
+
+-- Dungeon `key` as the result's `dungeon` (its page, 1.14.0: any dungeon, not only the recommended
+-- one), or nil for one that is not the player's side's.
+function Dungeons.entry(db, state, key)
+  local d = db:dungeon(key)
+  if not (d and state.level and d.live and d.minLevel and d.maxLevel
+      and not ns.Eligibility.otherFaction(d.faction, ns.Eligibility.FACTION_ID[state.faction])) then
+    return nil
+  end
+  return describe(db, state, rankEntry(db, state, key, d, pathCache(db, state)))
+end
+
+-- The recommended dungeon (the result's `dungeon`), or nil: the first of the rank, with
+-- every quest to do as a pickup. A dungeon the character chose (state.dungeonPicks[key] == true,
+-- 1.14.0) with quests to do goes before the rank, whatever its level; of several, the one the
+-- rank's order puts first.
+function Dungeons.recommend(db, state)
+  local top = Dungeons.rank(db, state)[1]
+  local picks = type(state.dungeonPicks) == "table" and state.dungeonPicks or nil
+  if picks and not (state.settings and state.settings.dungeons == false) and state.level then
+    local factionID, pathOf, best = ns.Eligibility.FACTION_ID[state.faction], pathCache(db, state), nil
+    for key, on in pairs(picks) do
+      local d = on == true and db:dungeon(key) or nil
+      if d and d.live and d.minLevel and d.maxLevel and not ns.Eligibility.otherFaction(d.faction, factionID) then
+        local e = rankEntry(db, state, key, d, pathOf)
+        if #e.open > 0 and (best == nil or ranksBefore(e, best)) then best = e end
+      end
+    end
+    top = best or top
+  end
+  if not top then return nil end
+  return describe(db, state, top)
 end

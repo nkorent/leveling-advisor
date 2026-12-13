@@ -289,7 +289,15 @@ local function refreshGuide()
     view.turnIn:SetEnabled(enabled)
     Style.tooltip(view.turnIn, title, text)
   end
-  view.resume:SetShown(G ~= nil and G.resumable() and true or false)
+  -- one slot: "Resume leveling guide" while the guide does not lead; else, while the player
+  -- quests in a zone of their own choice, "Recommended guide" (1.14.0)
+  local resumable = G ~= nil and G.resumable() and true or false
+  local own, ownTitle, ownText
+  if G and not resumable then own, ownTitle, ownText = G.ownEntry() end
+  view.resume:SetShown(resumable or own ~= nil)
+  view.resume:SetText(own or L["Resume leveling guide"])
+  if own then Style.tooltip(view.resume, ownTitle, ownText) elseif G then Style.tooltip(view.resume, G.resumeTip()) end
+  view.resume.laOwn = own ~= nil
   placeResume(offered)
 end
 
@@ -323,13 +331,16 @@ function MainView.buildGuideControls(right)
   view.turnIn:SetPoint("TOPRIGHT", view.questsHeading.rule, "BOTTOMRIGHT", 0, -GUIDE_GAP)
   view.turnIn:SetScript("OnClick", UI.Menu.turnIn)
   view.resume = Style.button(right, L["Resume leveling guide"], 160)
-  fitWidth(view.resume, { L["Resume leveling guide"] }, 100, 160)
-  view.resume:SetScript("OnClick", UI.Menu.resumeLeveling)
+  fitWidth(view.resume, { L["Resume leveling guide"], L["Recommended guide"] }, 100, 160)
+  view.resume:SetScript("OnClick", function(self)
+    if self.laOwn then UI.Menu.recommended() else UI.Menu.resumeLeveling() end
+  end)
   if ns.UI.Guide then
     Style.tooltip(view.resume, ns.UI.Guide.resumeTip())
     ns.UI.Guide.onChange(refreshGuide)
   end
   if ns.UI.Journey then ns.UI.Journey.onChange(refreshGuide) end
+  if ns.Advisor.onChoice then ns.Advisor.onChoice(refreshGuide) end
   refreshGuide()
 end
 
@@ -375,13 +386,28 @@ local function build(leftParent, rightParent)
   view.zonesHeading = Style.heading(left, L["Recommended Zones"])
   view.zonesHeading:SetPoint("TOPLEFT", left, "TOPLEFT", 0, -46)
   -- the Leveling Guide page (1.8.0, UI/GuideView.lua): at the heading's right end
+  -- 1.14.0 (the owner, 2026-12-13): a cog, for it is the guide's switches
+  local used = 0
   if UI.GuideView then
-    view.guidePage = Style.button(left, L["Leveling Guide"], 130)
+    view.guidePage = Style.cogButton(left)
     view.guidePage:SetPoint("BOTTOMRIGHT", view.zonesHeading.rule, "TOPRIGHT", 0, 2)
     view.guidePage:SetScript("OnClick", UI.GuideView.open)
-    Style.tooltip(view.guidePage, L["Advisor Leveling Guide"],
-      L["Opens the guide's page: your next step, your class training and the zones ahead."])
-    view.zonesHeading:SetWidth(W - 138)
+    Style.tooltip(view.guidePage, L["Guide settings"],
+      L["Opens the guide's page: its switches, your next step, your class training and the zones ahead."])
+    used = view.guidePage:GetWidth() + GUIDE_GAP
+  end
+  -- every zone and dungeon (1.14.0, UI/BrowseView.lua): left of the cog
+  if UI.BrowseView then
+    view.browse = Style.button(left, L["All zones and dungeons"], 170)
+    fitWidth(view.browse, { L["All zones and dungeons"] }, 100, 170)
+    view.browse:SetPoint("BOTTOMRIGHT", view.zonesHeading.rule, "TOPRIGHT", -used, 2)
+    view.browse:SetScript("OnClick", UI.BrowseView.open)
+    Style.tooltip(view.browse, L["All zones and dungeons"],
+      L["Lists every zone and dungeon, not only the recommended ones. Open one to be guided in that zone, or to pick up that dungeon's quests."])
+    used = used + view.browse:GetWidth() + 8
+  end
+  if used > 0 then
+    view.zonesHeading:SetWidth(W - used)
     view.zonesHeading:SetWordWrap(false)
   end
   view.cards = {}
