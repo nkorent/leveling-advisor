@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.11.0 — 13 December 2026 · Release
+*The optimised route stays in a zone until it is done there, and travels less between levels.*
+
+### Changed
+- **A zone is finished before you leave it.** If you carry a quest that is none of the route's and it has something to do or to hand in where you stand, that comes first; the page says "Finishing the quests you carry in this zone, then: …". Such a quest whose place is elsewhere waits until the route is in its zone, and is done there with the zone's own steps. Before, each one could send you across the world for a single hand-in.
+- **More of each zone.** While the route is in a zone it also takes that zone's other quests that fit your level and are taken, done and handed in there, as long as your log has room. That leaves less of a gap before the next level.
+- **The gap before a level is filled close by.** The other quests come from the zone you are in first, then from the zone the route goes on in, and only then from another zone, and only one with at least two quests for you.
+- **Parts one level ahead are joined.** Steps of the part that starts within one level of yours, and that are in the zone you are in, are done in the same visit.
+- **A lone hand-in elsewhere waits.** When the next thing the route has is one hand-in in another zone, it goes on with what follows and makes that hand-in when it is in that zone for more.
+
+### New
+- **Vendor stops.** When your bags are nearly full (4 free slots or fewer) the guide leads you to a vendor on your way, and when your gear is badly worn (the most worn piece at 30 % or less) to one who repairs: "Sell and repair at …". It stops at one within about 250 yards, at any in a city you stand in, and at any in the zone once the bags are full or a piece is nearly broken. It ends when you open a vendor's window. The option "Guide: stop at a vendor when your bags are full or your gear is worn" turns it off. The addon knows 1,076 vendors, 330 of whom repair.
+- **Kills along the way.** The lines under the current step now also name the creatures of the quests you carry when your way passes where they are: "Kill Gray Wolf along the way". Before, only things picked up from the ground were named.
+- **Creatures that are hard to come by.** A rare, or a named creature that stands in one or two places, is named from farther off (about 150 yards from your way): "Kill … if it is up: hard to come by, and near your way".
+- **Dungeons in the "Ahead" list.** With the optimised route on, the list shows the dungeons it will run where they are expected: "Blackfathom Deeps — dungeon run, around level 27".
+
+### Good to know
+- In the simulation of all 90 race and class pairs a character changes zone about 160 times on the way to 60 without dungeons (212 before) and about 180 times with them (203 before).
+- The Hearthstone is already part of the journeys the guide plans.
+
 ## 1.10.0 — 13 December 2026 · Release
 *The optimised route crosses the world less: leftovers zone by zone, fewer dungeons, their quests on the way.*
 

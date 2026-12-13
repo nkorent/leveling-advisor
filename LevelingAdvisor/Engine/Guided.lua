@@ -324,20 +324,114 @@ end
 -- Whether the log holds a quest that is none of the chain's and that the live recommendation can
 -- lead on with: finished with a place to hand it in, or with an objective that has a place. Not
 -- an ignored one, a dungeon quest or a hand-in quest (Adapter.addHandIns).
-local function carriesOthers(db, state, chain)
-  local own = chainQuests(chain)
+-- The quests of the log that are none of the chain's and that can be led on with on `mapID`:
+-- { id, kind, objective index, mapID, x, y } each, a finished one with its hand-in there, another
+-- with each objective place there that is still open. Not an ignored one, a dungeon quest or a
+-- hand-in quest (Adapter.addHandIns).
+local function othersOn(db, state, chain, mapID)
+  local own, out = chainQuests(chain), {}
   local ignored = type(state.ignored) == "table" and state.ignored or EMPTY
   for id, e in pairs(type(state.log) == "table" and state.log or EMPTY) do
     local q = not own[id] and not ignored[id] and type(e) == "table" and not e.handIn and db:quest(id)
     if type(q) == "table" and not q.dungeonQuest then
       if e.complete then
-        if hasPoint(q.turnIn or q.giver or EMPTY) then return true end
-      elseif type(q.points) == "table" and q.points[1] and hasPoint(q.points[1]) then
-        return true
+        local p = q.turnIn or q.giver
+        if type(p) == "table" and hasPoint(p) and p.mapID == mapID then
+          out[#out + 1] = { id, "turnin", nil, mapID = p.mapID, x = p.x, y = p.y }
+        end
+      else
+        local seen = {}
+        for _, p in ipairs(type(q.points) == "table" and q.points or EMPTY) do
+          local i = type(p.objective) == "table" and p.objective.index or 0
+          local prog = type(e.objectives) == "table" and e.objectives[i] or nil
+          if not seen[i] and hasPoint(p) and p.mapID == mapID and not (type(prog) == "table" and prog.finished) then
+            seen[i] = true
+            out[#out + 1] = { id, "objective", i ~= 0 and i or nil, mapID = p.mapID, x = p.x, y = p.y }
+          end
+        end
       end
     end
   end
-  return false
+  table.sort(out, function(x, y)
+    if x[1] ~= y[1] then return x[1] < y[1] end
+    return (x[3] or 0) < (y[3] or 0)
+  end)
+  return out
+end
+
+-- The quests that are taken, done and handed in on one map, by that map, once per db: what a
+-- zone has to offer besides the route's own quests.
+local zoneQuestsOf = setmetatable({}, { __mode = "k" })
+local function zoneQuests(db, mapID)
+  local index = zoneQuestsOf[db]
+  if not index then
+    index = {}
+    for _, id in ipairs(db:questIDs()) do
+      local q = db:quest(id)
+      local g = type(q) == "table" and q.giver
+      -- one the guide can lead through: nothing to do but talk, or a place for what there is to do
+      local led = not (type(q) == "table" and type(q.objectives) == "table" and q.objectives[1])
+        or (type(q.points) == "table" and q.points[1] ~= nil)
+      if type(g) == "table" and g.kind ~= 3 and hasPoint(g) and led and not q.dungeonQuest
+          and ns.Candidates.oneMap(q) and not ns.Candidates.skipped(db, q) then
+        index[g.mapID] = index[g.mapID] or {}
+        table.insert(index[g.mapID], id)
+      end
+    end
+    zoneQuestsOf[db] = index
+  end
+  return index[mapID] or EMPTY
+end
+
+-- More of the zone (1.11.0): quests of the segment's zone that are none of the route's, to take
+-- with its steps: taken, done and handed in in that zone, yellow or green for the character, and
+-- only while the log has room (Tuning.ROUTE_MERGE_LOG_MAX). The route alone has too few quests
+-- for the levels it asks for; taking the zone's others while there keeps the character at its
+-- level without a trip elsewhere later. -> the pickup actions.
+local function zoneExtras(db, state, chain, mapID, room)
+  local out = {}
+  if room <= 0 then return out end
+  local own = chainQuests(chain)
+  local ignored = type(state.ignored) == "table" and state.ignored or EMPTY
+  local log = type(state.log) == "table" and state.log or EMPTY
+  local done = type(state.completed) == "table" and state.completed or EMPTY
+  local eliteOff = type(state.settings) == "table" and state.settings.elite == false
+  for _, id in ipairs(zoneQuests(db, mapID)) do
+    if not own[id] and not ignored[id] and log[id] == nil and not done[id] then
+      local q = db:quest(id)
+      if ns.Candidates.fits(ns.Candidates.fitOf(q, state)) and not (eliteOff and ns.Candidates.isGroupQuest(q))
+          and ns.Eligibility.check(db, q, state) == "eligible" then
+        local g = q.giver
+        out[#out + 1] = { id, "pickup", nil, mapID = g.mapID, x = g.x, y = g.y }
+        if #out >= room then break end
+      end
+    end
+  end
+  return out
+end
+
+-- `list` in nearest-first order from `from` ({ mapID, x, y }).
+local function nearestFirst(db, list, from)
+  local out = {}
+  while #list > 0 do
+    local best, bestD
+    for i, a in ipairs(list) do
+      local d = ns.Geo.distance(db, from, { a.mapID, a.x, a.y }) or math.huge
+      if not bestD or d < bestD then best, bestD = i, d end
+    end
+    local a = table.remove(list, best)
+    out[#out + 1] = a
+    from = { a.mapID, a.x, a.y }
+  end
+  return out
+end
+
+-- Whether the log holds such a quest for the zone the character stands in (1.11.0: the quests
+-- carried from a gap are finished where the character is; one whose place is elsewhere waits
+-- until the route is in its zone, where it is handed in with the zone's own steps. Before, each
+-- sent the character across the world for one hand-in).
+local function carriesOthers(db, state, chain)
+  return othersOn(db, state, chain, state.mapID)[1] ~= nil
 end
 
 local scans = setmetatable({}, { __mode = "k" })
@@ -349,7 +443,24 @@ local function blocked(step, held)
   return false
 end
 
-local function scanOnce(db, state, chain, passed)
+-- Whether an accept step from a part ahead is left for its own part: a quest of it is too far
+-- above the character, or the log (the virtual one, without the hand-in entries) is full enough.
+local function tooMuch(db, step, v, level)
+  local T = ns.Tuning
+  local n = 0
+  for _, e in pairs(v.log) do
+    if not (type(e) == "table" and e.handIn) then n = n + 1 end
+  end
+  if n >= T.ROUTE_MERGE_LOG_MAX then return true end
+  for _, id in ipairs(step.ids) do
+    local q = db:quest(id)
+    if type(q) == "table" and (q.level or 0) > level + T.ROUTE_MERGE_QUEST_ABOVE then return true end
+  end
+  return false
+end
+
+local function scanOnce(db, state, chain, passed, exclude)
+  local T = ns.Tuning
   local saved = state.guided
   local done = type(saved.done) == "table" and saved.done or EMPTY
   local at = saved.part and indexOfPart(chain, saved.part) or startIndex(chain, state.level or 1)
@@ -360,23 +471,40 @@ local function scanOnce(db, state, chain, passed)
   local i = at
   while i <= #chain and not stopped do
     local guide = chain[i]
-    -- a part the character has outgrown (1.10.0): what is left of it is done zone by zone, with
-    -- the leftovers of the other outgrown parts in the same zone, instead of in the part's order
-    -- (a character who joins the route late would cross the world for two quests at a time)
-    local behind = not guide.side and (guide.hi or math.huge) <= (state.level or 0)
+    -- Zone by zone (1.10.0, 1.11.0): the steps of one zone are done in one visit. A part the
+    -- character has outgrown (`behind`), and a part that begins within Tuning.ROUTE_MERGE_AHEAD
+    -- levels of the character (`ahead`), give their steps in the segment's zone to the segment;
+    -- their steps elsewhere wait for the visit there. The written order sent a character to the
+    -- same zone every level or two for a few quests each. From an `ahead` part a quest is taken
+    -- only when it is at most ROUTE_MERGE_QUEST_ABOVE levels above the character and the log has
+    -- room (ROUTE_MERGE_LOG_MAX).
+    local level = state.level or 0
+    local behind = not guide.side and (guide.hi or math.huge) <= level
+    local ahead = not behind and not guide.side and (guide.lo or math.huge) <= level + T.ROUTE_MERGE_AHEAD
+    -- past the parts within reach the zone's visit ends
+    if first and guide ~= first and not behind and not ahead and not guide.side then break end
     for _, step in ipairs(Guided.steps(guide)) do
       -- a step on a map the data has no zone for (a continent map) leads nowhere
       if stepFits(step, state, eliteOff) and db:zone(step.mapID) then
-        if KIND[step.kind] and held and blocked(step, held) then
+        if KIND[step.kind] and exclude and step.mapID == exclude then
+          -- the zone left for later (a lone hand-in, Guided.scan): its steps and their quests wait
+          held = held or {}
+          for _, id in ipairs(step.ids) do held[id] = true end
+        elseif KIND[step.kind] and held and blocked(step, held) then
           -- a quest whose earlier step was left for another zone waits for that zone
-        elseif KIND[step.kind] and segMap and step.mapID ~= segMap and behind then
-          -- catching up: this step is another zone's; its quests wait for the visit there
+        elseif KIND[step.kind] and segMap and (behind or ahead) and (step.mapID ~= segMap
+            or (ahead and step.kind == "a" and guide ~= first and tooMuch(db, step, v, level))) then
+          -- this step is another zone's, or one to leave for its own part: its quests wait
           held = held or {}
           for _, id in ipairs(step.ids) do held[id] = true end
         elseif KIND[step.kind] then
           local before = #res.actions
           local why, need = play(db, step, v, state, res.actions, chain)
-          if why == "level" then
+          if why == "level" and first and guide ~= first and (behind or ahead) then
+            -- a quest of a later part that asks for a level the character lacks waits for its part
+            held = held or {}
+            for _, id in ipairs(step.ids) do held[id] = true end
+          elseif why == "level" then
             if not first then
               res.special = { kind = "l", level = need, mapID = step.mapID, x = step.x, y = step.y, key = step.key }
               first = guide
@@ -391,6 +519,9 @@ local function scanOnce(db, state, chain, passed)
               stopped = true
             end
           end
+        elseif step.kind == "l" and first and guide ~= first and ahead then
+          -- a level asked for in a later part does not end the zone's visit: what is taken from
+          -- that part is held to the character's level one quest at a time (tooMuch)
         elseif step.kind == "l" then
           if (state.level or 0) < (step.level or 0) then
             if not first then
@@ -620,6 +751,16 @@ function Guided.scan(db, state)
     res.special = nil
   end
   res.passed = passed
+  -- A lone hand-in in another zone (1.11.0): not worth the trip on its own. The route goes on
+  -- with what comes after it; the hand-in is made when the route is in that zone for more, or
+  -- when nothing else is left. The part stays the hand-in's, so nothing of it is lost.
+  if #res.actions == 1 and res.actions[1][2] == "turnin" and not res.special and segMap ~= state.mapID then
+    local alt, altMap = scanOnce(db, state, chain, passed, segMap)
+    if #alt.actions > 0 and not alt.special then
+      alt.label, alt.part, alt.index, alt.passed = alt.part, res.part, res.index, passed
+      res, segMap = alt, altMap
+    end
+  end
   -- a dungeon run: one under way (saved.dungeon), or one due between two parts; when one ends, the
   -- next one due follows at once
   local saved = state.guided
@@ -651,15 +792,56 @@ function Guided.scan(db, state)
       key = dungeonDue(db, state, saved, rank, ended, true, segMap)
     end
   end
-  if ns.Dungeons and not res.dungeon and segMap and #res.actions > 0 then
-    onTheWay(db, state, saved, ns.Dungeons.rank(db, state, true), res, segMap)
+  if not res.dungeon then
+    -- the zone is finished before it is left: the other quests carried that have something to do
+    -- where the character stands come before a segment elsewhere
+    local here = othersOn(db, state, chain, state.mapID)
+    if here[1] and segMap ~= state.mapID then
+      res.actions, res.special, res.finished, res.hold, segMap = {}, nil, false, true, state.mapID
+    end
+    if segMap and (#res.actions > 0 or res.hold) then
+      local own = #res.actions
+      local tail = segMap == state.mapID and here or othersOn(db, state, chain, segMap)
+      -- a finished quest of the route that is handed in in this zone and is not among the
+      -- segment's steps (one left for later, above) goes with it
+      local have, ids = {}, chainQuests(chain)
+      for _, a in ipairs(res.actions) do have[a[1]] = true end
+      for id, e in pairs(type(state.log) == "table" and state.log or EMPTY) do
+        local q = ids[id] and not have[id] and type(e) == "table" and e.complete and not e.handIn and db:quest(id)
+        local p = type(q) == "table" and (q.turnIn or q.giver)
+        if type(p) == "table" and hasPoint(p) and p.mapID == segMap and own > 0 then
+          tail[#tail + 1] = { id, "turnin", nil, mapID = p.mapID, x = p.x, y = p.y }
+        end
+      end
+      -- more of the zone, while the character is not ahead of the route's part
+      local n = 0
+      for _, e in pairs(type(state.log) == "table" and state.log or EMPTY) do
+        if not (type(e) == "table" and e.handIn) then n = n + 1 end
+      end
+      for _, a in ipairs(res.actions) do
+        if a[2] == "pickup" then n = n + 1 end
+      end
+      if not res.hold and res.part and (state.level or 0) <= (res.part.hi or 0) then
+        for _, a in ipairs(zoneExtras(db, state, chain, segMap, ns.Tuning.ROUTE_MERGE_LOG_MAX - n)) do
+          tail[#tail + 1] = a
+        end
+      end
+      local last = res.actions[own]
+      local from = last and { last.mapID, last.x, last.y } or { state.mapID, state.x, state.y }
+      for _, a in ipairs(nearestFirst(db, tail, from)) do
+        if #res.actions < MAX_ACTIONS then res.actions[#res.actions + 1] = a end
+      end
+      if ns.Dungeons and own > 0 then
+        onTheWay(db, state, saved, ns.Dungeons.rank(db, state, true), res, segMap)
+      end
+    end
   end
   res.steps = toSteps(db, res.actions, state)
   -- a level to reach first: the live recommendation fills the gap (no zone pinned, no route);
   -- then what it left in the log is finished before the guide goes on
   if not res.dungeon and not res.finished then
     if res.special and res.special.kind == "l" then
-      res.fill = res.special.level
+      res.fill, res.fillNext = res.special.level, res.special.mapID
     elseif saved.filling and carriesOthers(db, state, chain) then
       res.fill, res.closing, res.special = state.level or 0, true, nil
     end
@@ -678,14 +860,16 @@ end
 
 -- While the live recommendation fills a gap: what it may not take, { skip = the guide's own
 -- quests (a set), closed = true when no new quest is taken at all, wide = true once the quests of
--- one zone ran out and those that lead elsewhere count too (the caller's state.guided.fillWide) }. nil while the guide leads or
--- is off.
+-- one zone ran out and those that lead elsewhere count too (the caller's state.guided.fillWide),
+-- here = the character's zone, next = the zone the route goes on in }. nil while the guide leads
+-- or is off.
 function Guided.filling(db, state)
   if not Guided.on(state) then return nil end
   local res = db and Guided.scan(db, state)
   if not (res and res.fill) then return nil end
   return { skip = chainQuests(res.chain), closed = res.closing == true,
-    wide = type(state.guided) == "table" and state.guided.fillWide == true }
+    wide = type(state.guided) == "table" and state.guided.fillWide == true,
+    here = state.mapID, next = res.fillNext }
 end
 
 -- The place worked out for `state` is dropped (its saved table changed under it).
@@ -734,14 +918,58 @@ function Guided.route(db, state, mapID)
 end
 
 -- The parts that follow the one the character is on, for the "Ahead" list:
--- { { mapID, level, name }, ... }, at most `n`.
+-- { { mapID, level, name }, ... }, at most `n`. A dungeon the route will run (dungeonWanted) stands
+-- where it is expected (1.11.0): after the first part in the zone of its entrance that reaches the
+-- level its quests can be taken at, else before the first part that reaches its best level:
+-- { mapID (the entrance's), level, name, dungeon = key }.
 function Guided.ahead(db, state, n)
   local res = Guided.scan(db, state)
   if not res then return nil end
+  local saved = type(state.guided) == "table" and state.guided or EMPTY
+  local was = type(saved.dungeons) == "table" and saved.dungeons or EMPTY
+  local after, before = {}, {}
+  if ns.Dungeons and not (type(state.settings) == "table" and state.settings.dungeons == false) then
+    local factionID = ns.Eligibility.FACTION_ID[state.faction]
+    for _, key in ipairs(db:dungeonKeys()) do
+      local d = db:dungeon(key)
+      if type(d) == "table" and d.live and d.minLevel and d.maxLevel and not was[key] and key ~= res.dungeon
+          and (state.level or 0) <= d.maxLevel and not ns.Eligibility.otherFaction(d.faction, factionID) then
+        local e = { key = key, d = d, bestLevel = ns.Dungeons.bestLevel(d) }
+        local wanted, req = dungeonWanted(db, state, saved, e)
+        if wanted then
+          local m = ns.Geo.unpackPoint(d.entrance or EMPTY)
+          local early, placed = math.max(d.minLevel + 1, req), false
+          local entry = { mapID = m, level = e.bestLevel, name = d.name, dungeon = key }
+          for i = res.index, #res.chain do
+            local g = res.chain[i]
+            if not g.side and g.map == m and (g.hi or 0) >= early and (g.lo or 0) <= e.bestLevel then
+              after[i] = after[i] or {}
+              table.insert(after[i], entry)
+              placed = true
+              break
+            end
+          end
+          for i = res.index, #res.chain do
+            local g = res.chain[i]
+            if not placed and not g.side and (g.hi or 0) >= e.bestLevel and i > res.index then
+              before[i] = before[i] or {}
+              table.insert(before[i], entry)
+              placed = true
+            end
+          end
+        end
+      end
+    end
+  end
   local out = {}
+  local function add(x)
+    if #out < n then out[#out + 1] = x end
+  end
   for i = res.index, #res.chain do
     local g = res.chain[i]
-    if not g.side then out[#out + 1] = { mapID = g.map, level = g.hi, name = g.name } end
+    for _, d in ipairs(before[i] or EMPTY) do add(d) end
+    if not g.side then add({ mapID = g.map, level = g.hi, name = g.name }) end
+    for _, d in ipairs(after[i] or EMPTY) do add(d) end
     if #out >= n then break end
   end
   return out

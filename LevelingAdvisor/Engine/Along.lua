@@ -21,6 +21,13 @@ local function gathered(o)
   return type(o) == "table" and (o.kind == 2 or (o.kind == 3 and o.fromKind == 2))
 end
 
+-- An objective that is fought (1.11.0; the owner, 2026-12-13: "dodaj ubijanje mobova na putu,
+-- pogotovo ako prolazis ili su rijetki spawn"): a creature to kill (kind 1) or an item creatures
+-- drop (kind 3 from kind 1).
+local function fought(o)
+  return type(o) == "table" and (o.kind == 1 or (o.kind == 3 and o.fromKind == 1))
+end
+
 -- The objects objective o is gathered from (1.4.0): an object to use, its id; an item found in
 -- objects, its source ids (field 26's fromIds). nil without any.
 local ONE = {}
@@ -124,12 +131,13 @@ local C, SP = {}, {}
 
 -- Point p of objective o of quest id, by the way ahead (C): the objective's entry so far (one per
 -- objective: its point nearest along the way) takes it when it is nearer along. p nil: the spawn
--- SP, copied into a table of its own when kept.
-local function consider(id, o, p, sp)
+-- SP, copied into a table of its own when kept. rareName: the spawn is a creature's that is hard
+-- to come by (its name, or true): it counts from farther off (C.rareReach).
+local function consider(id, o, p, sp, rareName)
   local c, x, y = C.world(p or sp)
   if c ~= C.continent or not x or x < C.x0 or x > C.x1 or y < C.y0 or y > C.y1 then return end
   local off, along = nearest(C.way, x, y)
-  if not (off and off <= C.reach) then return end
+  if not (off and off <= (rareName and C.rareReach or C.reach)) then return end
   local found
   for k = 1, C.n do
     if out[k].questID == id and out[k].objectiveIndex == o.index then found = out[k] end
@@ -139,8 +147,10 @@ local function consider(id, o, p, sp)
     found = entry(C.n)
     found.questID, found.objectiveIndex, found.objective = id, o.index, o
     found.name, found.need, found.along = o.name, o.count, huge
+    found.kill, found.rare, found.rareName = fought(o), nil, nil
   end
   if along < found.along then
+    found.rare, found.rareName = rareName ~= nil or nil, type(rareName) == "string" and rareName or nil
     if p then
       found.point = p
     else
@@ -160,8 +170,10 @@ local function before(a, b)
 end
 
 -- Along.near(db, state, steps, fromX, fromY, toX, toY, path, opts) -> list, n
---   The unfinished objectives of the quests in state.log gathered from objects (gathered) with a
---   data point (field 13) within Tuning.ALONG_YD of the way ahead, nearest along it first.
+--   The unfinished objectives of the quests in state.log gathered from objects (gathered) or
+--   fought (1.11.0: fought) with a data point (field 13) within Tuning.ALONG_YD of the way ahead,
+--   nearest along it first; a creature hard to come by (DB:rare) counts within ALONG_RARE_YD of
+--   where it stands.
 --   * The way ahead: path's points (Contract W, Core/Way.lua: x, y, n; from path.first, the
 --     player's place on it) when there is a way, else the straight line from (fromX, fromY), the
 --     player, to (toX, toY), the active step's point; world yards. A point whose nearest place on
@@ -174,6 +186,8 @@ end
 --   * opts.world(p) -> continent, x, y: a data point { mapID, x, y } (0-100) in world yards, or
 --     nil; opts.continent: the way's continent (points elsewhere are left out).
 --   Each entry: { questID, objectiveIndex, name (the data's), need (the data's count or nil),
+--   kill (true for one fought), rare (true when the point is where a creature hard to come by
+--   stands), rareName (that creature's name for an item it drops),
 --   objective (field-26 entry), point (the data point found: the nearest one ahead along the way),
 --   along (yards along the way to it), x, y (its world place) }. The list and its entries are
 --   reused by the next call (no table per call); n is its length.
@@ -188,7 +202,7 @@ function Along.near(db, state, steps, fromX, fromY, toX, toY, path, opts)
   end
   if type(log) == "table" and type(world) == "function" and type(way) == "table" and type(db) == "table"
       and way.first and way.n and way.n > way.first then
-    local reach = ns.Tuning.ALONG_YD
+    local reach, rareReach = ns.Tuning.ALONG_YD, ns.Tuning.ALONG_RARE_YD
     local continent, own = opts.continent, opts.own
     -- the way's box widened by reach: a point outside it is too far
     local x0, x1, y0, y1 = huge, -huge, huge, -huge
@@ -199,22 +213,38 @@ function Along.near(db, state, steps, fromX, fromY, toX, toY, path, opts)
       if y < y0 then y0 = y end
       if y > y1 then y1 = y end
     end
-    x0, x1, y0, y1 = x0 - reach, x1 + reach, y0 - reach, y1 + reach
+    x0, x1, y0, y1 = x0 - rareReach, x1 + rareReach, y0 - rareReach, y1 + rareReach
     local done = ns.Eligibility.objectiveDone
     local wideZone = opts.wideZone
     C.world, C.continent, C.way, C.reach, C.x0, C.x1, C.y0, C.y1, C.n = world, continent, way, reach, x0, x1, y0, y1, 0
+    C.rareReach = rareReach
     for id, e in pairs(log) do
       local q = type(e) == "table" and not e.complete and not listed(own, id) and db:quest(id) or nil
       local points = type(q) == "table" and q.points
       for i = 1, type(points) == "table" and #points or 0 do
         local p = points[i]
         local o = p.objective
-        if gathered(o) and not done(state, id, o.index) and not wideIn(db, o, wideZone) then
+        if (fought(o) or (gathered(o) and not wideIn(db, o, wideZone))) and not done(state, id, o.index) then
           consider(id, o, p, nil)
         end
       end
       -- 1.4.0: the spawns of the objects it is gathered from (Data/Spawns.lua)
       local objectives = type(q) == "table" and q.objectives
+      -- 1.11.0: the creatures fought that are hard to come by (Data/Spawns.lua's rares), where
+      -- they stand
+      for j = 1, type(objectives) == "table" and type(db.rare) == "function" and #objectives or 0 do
+        local o = objectives[j]
+        if fought(o) and not done(state, id, o.index) then
+          local ids = o.kind == 3 and o.fromIds or nil
+          for k = 1, ids and #ids or 1 do
+            local pts = db:rare(ids and ids[k] or o.id)
+            for i = 1, type(pts) == "table" and #pts - 2 or 0, 3 do
+              SP.mapID, SP.x, SP.y = pts[i], pts[i + 1], pts[i + 2]
+              consider(id, o, nil, SP, ids and type(o.from) == "table" and o.from[k] or true)
+            end
+          end
+        end
+      end
       for j = 1, type(objectives) == "table" and type(db.spawns) == "function" and #objectives or 0 do
         local o = objectives[j]
         local ids = gathered(o) and not done(state, id, o.index) and not wideIn(db, o, wideZone) and sources(o)

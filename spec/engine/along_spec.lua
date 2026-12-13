@@ -41,9 +41,9 @@ local db = ns.DB.new({
     [101] = Q("Glowcaps", { gather(5001, "Glowcap", 6) },
       { P(500, 540, 1), P(700, 530, 1), P(400, 545, 1), P(400, 800, 1) }),
     [102] = Q("Far Blooms", { gather(5002, "Far Bloom", 4) }, { P(500, 570, 1) }), -- 70 yd off
-    -- a mob drop and a kill right on the way
-    [103] = Q("Wolf Pelts", { { 3, 5003, "Wolf Pelt", 5, { "Gray Wolf" }, 1 } }, { P(500, 500, 1) }),
-    [104] = Q("Wolves", { { 1, 6001, "Gray Wolf", 8 } }, { P(500, 500, 1) }),
+    -- a mob drop and a kill far off the way (1.11.0: one by the way is listed, below)
+    [103] = Q("Wolf Pelts", { { 3, 5003, "Wolf Pelt", 5, { "Gray Wolf" }, 1 } }, { P(500, 900, 1) }),
+    [104] = Q("Wolves", { { 1, 6001, "Gray Wolf", 8 } }, { P(500, 900, 1) }),
     -- 50 yd behind the player, within reach of where they stand
     [105] = Q("Old Roots", { gather(5005, "Old Root", 3) }, { P(50, 500, 1) }),
     -- an object objective (kind 2): no count
@@ -56,7 +56,7 @@ local db = ns.DB.new({
     [110] = Q("Complete Herbs", { gather(5010, "Complete Herb", 2) }, { P(650, 505, 1) }),
     -- a kill and a gather of one quest: only the gather (index 2) counts
     [111] = Q("Moss and Wolves", { { 1, 6001, "Gray Wolf", 8 }, gather(5011, "Corner Moss", 4) },
-      { P(500, 500, 1), P(450, 300, 2) }),
+      { P(500, 900, 1), P(450, 300, 2) }),
     -- on the straight line from (100, 500) to (500, 100), far from both legs of the way there
     [112] = Q("Diagonal Ferns", { gather(5012, "Diagonal Fern", 3) }, { P(300, 300, 1) }),
     -- 28 yd from where the line ends (900, 500), the active step's point
@@ -241,5 +241,52 @@ describe("Along.near", function()
     assert.equal(0, select(2, Along.near(db, full(), nil, 100, 500, 900, 500, nil, { continent = 7 })))
     assert.equal(0, select(2, Along.near(db, full(), nil, nil, nil, nil, nil, nil, opts)))
     assert.equal(0, select(2, Along.near(nil, full(), nil, 100, 500, 900, 500, nil, opts)))
+  end)
+
+  -- 1.11.0 (the owner, 2026-12-13: "dodaj ubijanje mobova na putu, pogotovo ako prolazis ili su
+  -- rijetki spawn")
+  describe("the creatures fought", function()
+    local kdb = ns.DB.new({
+      zones = { [1] = { name = "Map One", live = true, yards = { 1000, 1000 }, links = {} } },
+      continents = {}, npcs = {}, meta = {}, dungeons = {},
+      rares = { format = 1, [6002] = { 1, 60, 62 }, [6003] = { 1, 70, 61, 1, 20, 90 }, [6004] = { 1, 30, 75 } },
+      quests = {
+        [201] = Q("Wolves", { { 1, 6001, "Gray Wolf", 8 } }, { P(300, 520, 1) }),                         -- by the way
+        [202] = Q("Wolf Pelts", { { 3, 5003, "Wolf Pelt", 5, { "Gray Wolf" }, 1 } }, { P(400, 530, 1) }), -- a drop, by the way
+        [203] = Q("Bears", { { 1, 6005, "Old Bear", 4 } }, { P(500, 700, 1) }),                           -- 200 yd off
+        -- hard to come by: 120 yd off the way where it stands, its data point far off
+        [204] = Q("The Pack Leader", { { 1, 6002, "Fangtooth", 1 } }, { P(600, 900, 1) }),
+        -- an item a creature hard to come by drops (its spawn 110 yd off)
+        [205] = Q("The Lost Ring", { { 3, 5004, "Lost Ring", 1, { "Ring Thief" }, 1, nil, { 6003 } } }, { P(700, 900, 1) }),
+        [206] = Q("Too Far", { { 1, 6004, "Far Rare", 1 } }, { P(300, 750, 1) }),                         -- 250 yd off
+      },
+    })
+    local function near(st)
+      return Along.near(kdb, st, nil, 100, 500, 900, 500, nil, { world = world, continent = 7 })
+    end
+
+    it("lists a kill and a mob drop whose point is by the way, and none far off it", function()
+      local out, n = near(state(log(201, 202, 203)))
+      assert.same({ { 201, 1 }, { 202, 1 } }, ids(out, n))
+      assert.is_true(out[1].kill)
+      assert.is_true(out[2].kill)
+      assert.is_nil(out[1].rare)
+    end)
+
+    it("names a creature hard to come by from farther off, where it stands", function()
+      assert.equal(150, T.ALONG_RARE_YD)
+      local out, n = near(state(log(204, 205, 206)))
+      assert.same({ { 204, 1 }, { 205, 1 } }, ids(out, n))
+      assert.is_true(out[1].rare)
+      assert.is_nil(out[1].rareName)
+      assert.same({ 1, 60, 62 }, { out[1].point.mapID, out[1].point.x, out[1].point.y })
+      assert.is_true(out[2].rare)
+      assert.equal("Ring Thief", out[2].rareName)
+      -- killed already: gone
+      local l = log(204)
+      l[204] = { complete = false, objectives = { [1] = { have = 1, need = 1, finished = true } } }
+      out, n = near(state(l))
+      assert.equal(0, n)
+    end)
   end)
 end)

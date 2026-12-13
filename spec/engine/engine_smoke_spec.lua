@@ -89,7 +89,7 @@ end
     -- Spawns; 1.8.0: Trainers; 1.9.0: Guides) and
     -- Core/DB.lua plus the Engine files (0.10.0: Engine/WalkGraph.lua and WalkRoute.lua; 1.1.0:
     -- Engine/Estimate.lua and Along.lua; 1.3.0: Engine/Passes.lua, the 23rd; 1.8.0: Engine/Training.lua and Forecast.lua; 1.9.0: Engine/Guided.lua)
-    assert.same({ data = 12, engine = 26 }, r.files)
+    assert.same({ data = 13, engine = 27 }, r.files)
     -- the report counts what the Data files hold
     local D = ns.Data
     assert.same({ quests = count(D.quests), npcs = count(D.npcs), zones = count(D.zones),

@@ -25,6 +25,20 @@ ns.Tuning = {
   TRAIN_EVERY_LEVELS = 2,
   TRAIN_NEAR_YARDS = 250,
   TRAIN_OVERDUE_LEVELS = 4,
+  -- Selling and repairing (1.11.0, Engine/Vendoring.lua): a vendor is due with VENDOR_BAGS_FREE
+  -- free bag slots or fewer, one who repairs with the most worn piece at VENDOR_DURABILITY of its
+  -- durability or less. One within VENDOR_NEAR_YARDS is visited (a city's from anywhere in the
+  -- city); once it is urgent, any of the zone. To sell, a vendor who repairs is preferred when it
+  -- is at most VENDOR_REPAIRER_EXTRA yards farther.
+  VENDOR_BAGS_FREE = 4,
+  VENDOR_BAGS_URGENT = 1,
+  VENDOR_DURABILITY = 0.3,
+  VENDOR_DURABILITY_URGENT = 0.1,
+  VENDOR_NEAR_YARDS = 250,
+  VENDOR_REPAIRER_EXTRA = 80,
+  -- A creature that is hard to come by (Data/Spawns.lua's rares) is named when the way passes
+  -- within ALONG_RARE_YD of where it stands (the others: ALONG_YD of the objective's point).
+  ALONG_RARE_YD = 150,
   -- The forecast of the zones ahead (Engine/Forecast.lua) counts this much XP from creatures for
   -- each quest XP point: quests are about half of a character's XP (the playthroughs' model).
   FORECAST_KILL_SHARE = 1,
@@ -105,6 +119,17 @@ ns.Tuning = {
   -- The optimised route (Engine/Guided.lua) leaves for a dungeon only when its quests are worth
   -- this much of a level at the dungeon's best level (1.10.0).
   ROUTE_DUNGEON_MIN_WORTH = 0.3,
+  -- The optimised route does a zone's steps in one visit (1.11.0, Guided scanOnce): the steps in
+  -- the zone of every part that begins at most ROUTE_MERGE_AHEAD levels above the character; a
+  -- quest from such a part only when it is at most ROUTE_MERGE_QUEST_ABOVE levels above them and
+  -- the log holds fewer than ROUTE_MERGE_LOG_MAX quests (the game lets a character carry 35: the
+  -- owner's dump of 2026-12-13 held 33).
+  -- While the optimised route waits for a level, a zone other than the character's and the
+  -- route's next is travelled to only for at least this many quests (1.11.0).
+  FILL_MIN_QUESTS = 2,
+  ROUTE_MERGE_AHEAD = 1,
+  ROUTE_MERGE_QUEST_ABOVE = 2,
+  ROUTE_MERGE_LOG_MAX = 25,
   XP_TO_LEVEL = {
     400, 900, 1400, 2100, 2800, 3600, 4500, 5400, 6500, 7600,                           -- 1-10
     8800, 10100, 11400, 12900, 14400, 16000, 17700, 19400, 21300, 23200,                -- 11-20

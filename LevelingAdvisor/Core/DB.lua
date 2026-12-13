@@ -328,6 +328,27 @@ function DB:trainers(classFile)
   end
   return out
 end
+-- Who sells on map mapID (1.11.0, Data/Vendors.lua: one packed string per map):
+-- { { id, faction (1 Alliance, 2 Horde, 3 both), repairs (true when it repairs), mapID, x, y, name },
+-- ... } in ascending NPC id, a new list each call. {} for a map without one or without
+-- Data/Vendors.lua (a /reload-only update).
+function DB:vendors(mapID)
+  local t = self.data.vendors
+  local packed = type(t) == "table" and t.format == 1 and mapID ~= nil and t[mapID]
+  local out = {}
+  if type(packed) ~= "string" then return out end
+  for id, faction, repairs, x, y, name in string.gmatch(packed, "(%d+)\t(%d)\t(%d)\t([%d.]+)\t([%d.]+)\t([^\n]*)") do
+    out[#out + 1] = { id = tonumber(id), faction = tonumber(faction), repairs = repairs == "1", mapID = mapID,
+      x = tonumber(x), y = tonumber(y), name = name }
+  end
+  return out
+end
+-- Where creature id stands when it is hard to come by (1.11.0, Data/Spawns.lua's rares: a rare, or
+-- one in a place or two): { uiMapID, x, y, uiMapID, x, y, ... }, or nil. Read only.
+function DB:rare(id)
+  local s = self.data.rares
+  return type(s) == "table" and s.format == 1 and id ~= nil and s[id] or nil
+end
 -- Zone records are the data tables, except that kind is validated: only "city" and
 -- "battleground" are known; anything else reads as nil (a leveling zone). Cached per DB.
 local ZONE_KINDS = { city = true, battleground = true }

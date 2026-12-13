@@ -25,6 +25,7 @@ Commands (from the repo root):
     .venv/bin/python -m pipeline walk --fetch           # SPF's walking maps -> LevelingAdvisor/Data/Walk*.lua
     .venv/bin/python -m pipeline passes                 # the walk graph's passes between zones -> LevelingAdvisor/Data/Passes.lua
     .venv/bin/python -m pipeline spawns                 # where the objectives' objects stand (QuestieDB) -> LevelingAdvisor/Data/Spawns.lua
+    .venv/bin/python -m pipeline vendors                # where to sell and repair (QuestieDB) -> LevelingAdvisor/Data/Vendors.lua
     .venv/bin/python -m pipeline trainers               # where each class trains (QuestieDB) -> LevelingAdvisor/Data/Trainers.lua
     .venv/bin/python -m pipeline guides                 # Questfarer's guide files (data/vendor/questfarer, pinned) -> Data/Guides.lua
     luajit tools/engine-smoke.lua                       # run the real engine on the generated Data files

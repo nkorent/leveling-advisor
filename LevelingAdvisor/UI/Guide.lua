@@ -294,6 +294,23 @@ local function trainTarget()
     label = type(m) == "table" and (m.words or m.title) or travel.label }
 end
 
+-- The vendor stop (1.11.0, the owner 2026-12-13): while the bags are nearly full or the gear is
+-- worn and a vendor is on the way (Engine/Vendoring.lua's rule, on the last result's state), that
+-- vendor goes before the route's step. A ride-shaped target as the trainer stop's (travel.kind
+-- "vendor", travel.need "sell" | "repair" | "both"), gone once they open a vendor's window
+-- (Advisor.atVendor), sell or repair, or walk on out of reach. Off with the setting "vendorStops".
+local function vendTarget()
+  local A, V = ns.Advisor, ns.Vendoring
+  local last = A and A.last
+  if not (last and A.db and type(V) == "table") or ns.Settings.get("vendorStops") == false then return nil end
+  local v, need = V.stop(A.db, last.state)
+  if not v then return nil end
+  local travel = { kind = "vendor", to = v.mapID, label = ns.Util.name("npc", v.id, v.name), need = need }
+  local m = ns.UI.TaskBox.model({ travel = travel }, A.db, nil, nil, ns.Util.name)
+  return { mapID = v.mapID, x = v.x, y = v.y, kind = "travel", travel = travel,
+    label = type(m) == "table" and (m.words or m.title) or travel.label }
+end
+
 -- The optimised guide's stop (1.9.0, Engine/Guided.lua's special): a level the next steps need,
 -- a flight path to learn, an inn to bind at or a dungeon to run, while it is the first thing open. A ride-shaped
 -- target as the trainer stop's (travel.kind "level" | "flightpath" | "bind"), with `stop` its key.
@@ -316,17 +333,18 @@ local function guidedTarget(levelStop)
     label = type(m) == "table" and (m.words or m.title) or travel.label }
 end
 
--- A running Turn-in journey's step goes first, then a trainer stop, then the optimised guide's stop.
+-- A running Turn-in journey's step goes first, then a trainer stop, a vendor stop, then the
+-- optimised guide's stop.
 local function findTarget()
   if journeying() then return ns.UI.Journey.target() end
-  return trainTarget() or guidedTarget() or routeTarget() or guidedTarget(true)
+  return trainTarget() or vendTarget() or guidedTarget() or routeTarget() or guidedTarget(true)
 end
 
 -- Whether the guide's target is a trainer stop or the optimised guide's stop: the route's own
 -- current step then comes after it (the section's "Next:" starts with it).
 function Guide.trainStop()
   if journeying() then return false end
-  return ns.Util.safe(trainTarget) ~= nil or ns.Util.safe(guidedTarget) ~= nil
+  return ns.Util.safe(trainTarget) ~= nil or ns.Util.safe(vendTarget) ~= nil or ns.Util.safe(guidedTarget) ~= nil
 end
 
 -- The next step of the route: { mapID, x, y, questID, kind, objectiveIndex, label, actions }

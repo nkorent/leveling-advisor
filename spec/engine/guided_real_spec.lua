@@ -337,6 +337,110 @@ describe("Guided (real data)", function()
     assert.is_nil(plain.closing)
   end)
 
+  -- a quest that is none of the chain's, no dungeon quest, handed in at a known place on mapID
+  local function otherOn(chain, mapID)
+    local own = {}
+    for _, g in ipairs(chain) do
+      for _, st in ipairs(ns.Guided.steps(g)) do
+        for _, id in ipairs(st.ids or {}) do own[id] = true end
+      end
+    end
+    for _, id in ipairs(db:questIDs()) do
+      local q = db:quest(id)
+      local t = q.turnIn or q.giver
+      if not own[id] and not q.dungeonQuest and type(t) == "table" and t.mapID == mapID and t.x and t.y then return id, own end
+    end
+  end
+
+  it("hands a carried quest in with the zone's own steps, and finishes the zone before it leaves (1.11.0)", function()
+    local chain = ns.Guided.chain(db, state())
+    -- in the segment's zone: the hand-in goes with the segment
+    local here = otherOn(chain, 1420)
+    local res = ns.Guided.scan(db, state({ log = { [here] = { complete = true } } }))
+    assert.is_nil(res.hold)
+    local found = false
+    for _, a in ipairs(res.actions) do
+      assert.equals(1420, a.mapID)
+      if a[1] == here then found = a[2] == "turnin" end
+    end
+    assert.is_true(found)
+    -- standing elsewhere with something to hand in there: that first, then the route
+    local away = otherOn(chain, 1413)
+    local held = ns.Guided.scan(db, state({ mapID = 1413, x = 50, y = 50, log = { [away] = { complete = true } } }))
+    assert.is_true(held.hold)
+    assert.equals(1, #held.actions)
+    assert.same({ away, "turnin" }, { held.actions[1][1], held.actions[1][2] })
+    assert.equals("Undead 1-6 Deathknell", held.part.name)
+    -- a carried quest whose place is in a third zone changes nothing
+    local plain = ns.Guided.scan(db, state({ log = { [away] = { complete = true } } }))
+    assert.is_nil(plain.hold)
+    for _, a in ipairs(plain.actions) do assert.is_true(a[1] ~= away) end
+  end)
+
+  it("takes more of the zone with the route's steps: its own quests only, the log never full (1.11.0)", function()
+    local extras = 0
+    local s = state({ faction = "Horde", raceMask = 2, classFile = "WARRIOR", classMask = 1, level = 1, mapID = 1411, x = 43, y = 68 })
+    local _, own = otherOn(ns.Guided.chain(db, s), 1411)
+    playUntil(s, function(res, now)
+      local map = res.actions[1] and res.actions[1].mapID
+      local carried = 0
+      for _ in pairs(now.log) do carried = carried + 1 end
+      assert.is_true(carried <= 35)
+      for _, a in ipairs(res.actions) do
+        if not own[a[1]] and a[2] == "pickup" and not res.dungeon then
+          extras = extras + 1
+          local q = db:quest(a[1])
+          assert.equals(map, a.mapID)
+          assert.is_true(ns.Candidates.oneMap(q), q.name)
+          assert.is_false(ns.Candidates.skipped(db, q))
+        end
+      end
+      return now.level >= 40
+    end, 600)
+    assert.is_true(extras > 0)
+  end)
+
+  it("shows the dungeons it will run among the parts ahead (1.11.0)", function()
+    local s = state({ faction = "Horde", raceMask = 2, classFile = "WARRIOR", classMask = 1, level = 20, mapID = 1413,
+      settings = { elite = false, dungeons = true, fixedGuide = true } })
+    local seen, parts = {}, 0
+    for _, z in ipairs(ns.Guided.ahead(db, s, 200)) do
+      if z.dungeon then
+        assert.is_nil(seen[z.dungeon])
+        seen[z.dungeon] = true
+        assert.is_string(z.name)
+        assert.is_number(z.level)
+      else
+        parts = parts + 1
+      end
+    end
+    assert.is_true(seen.BFD and seen.Z and seen.BD)
+    assert.is_nil(seen.KS)
+    assert.is_true(parts > 20)
+    -- none with the dungeons off, and at most n lines
+    s.settings = { elite = false, dungeons = false, fixedGuide = true }
+    for _, z in ipairs(ns.Guided.ahead(db, s, 200)) do assert.is_nil(z.dungeon) end
+    assert.equals(5, #ns.Guided.ahead(db, s, 5))
+  end)
+
+  it("fills a gap where the character stands, then where the route goes on, then where there is enough (1.11.0)", function()
+    local s = state({ faction = "Horde", raceMask = 2, classFile = "WARRIOR", classMask = 1, level = 22, mapID = 1424, x = 60, y = 20,
+      guided = { done = {}, part = "Horde 23-24 Stonetalon Mountains" } })
+    local res = ns.Guided.scan(db, s)
+    if res.fill then
+      s.guided.filling = true
+      local fill = ns.Guided.filling(db, s)
+      assert.equals(1424, fill.here)
+      local rec = ns.Engine.compute(db, s)
+      for i, z in ipairs(rec.zones) do
+        if z.mapID == 1424 then assert.equals(1, i) end
+        if z.mapID ~= fill.here and z.mapID ~= fill.next then
+          assert.is_true((z.questCount or 0) >= ns.Tuning.FILL_MIN_QUESTS, tostring(z.mapID))
+        end
+      end
+    end
+  end)
+
   it("knows the quests that start from an item: the item, where it drops and what drops it", function()
     local q = db:quest(2)
     assert.equals(3, q.giver.kind)

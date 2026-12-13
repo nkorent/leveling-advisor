@@ -49,3 +49,15 @@ def test_the_shipped_file_holds_un_goros_power_crystals():
         assert len(pts) >= 40          # x, y pairs: 20 places or more
         xs = pts[0::2]
         assert max(xs) - min(xs) > 40  # spread across the zone
+
+
+def test_rares_of_keeps_the_objective_creatures_that_are_rare_or_stand_in_a_place_or_two():
+    quests = {1: {26: [[1, 500, "Rare Wolf", 1], [3, 9, "Fang", 4, ["Wolf"], 1, None, [501, 502]], [2, 77, "Crate"]]}}
+    assert spawns.objective_npcs(quests) == {500, 501, 502}
+    npcs = {500: {"rank": 4}, 501: {"rank": 0}, 502: {"rank": 0}}
+    many = [{"map_id": 1, "x": float(i), "y": 2.0} for i in range(9)]
+    npc_spawns = {500: many, 501: many, 502: [{"map_id": 1, "x": 10.26, "y": 20.0}]}
+    out = spawns.rares_of(npcs, npc_spawns, {500, 501, 502, 503})
+    assert out == {500: [(1, 0.0, 2.0), (1, 1.0, 2.0), (1, 2.0, 2.0), (1, 3.0, 2.0)], 502: [(1, 10.3, 20.0)]}
+    text = spawns.rares_text(out)
+    assert "ns.Data.rares = { format = 1," in text and "[502] = {1, 10.3, 20}," in text

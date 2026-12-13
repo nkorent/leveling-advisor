@@ -38,6 +38,21 @@ function Engine.compute(db, state)
   local zones, here = ns.ZoneScore.rank(db, state, candidates, reach)
   -- the optimised leveling guide (1.9.0): the zone its next steps are in goes first
   if ns.Guided and ns.Guided.on(state) then zones = ns.Guided.pin(db, state, zones) end
+  -- while it waits for a level (1.11.0): the gap is filled where the character stands, then in
+  -- the zone the route goes on in, and only then elsewhere, in a zone with enough quests to be
+  -- worth the trip (Tuning.FILL_MIN_QUESTS; any zone once nothing else is left, fill.wide); the quests carried from it are finished in the
+  -- character's zone only
+  local fill = ns.Guided and ns.Guided.filling and ns.Guided.filling(db, state)
+  if fill then
+    local first, rest = {}, {}
+    for _, z in ipairs(zones) do
+      if z.mapID == fill.here then table.insert(first, 1, z)
+      elseif z.mapID == fill.next and not fill.closed then first[#first + 1] = z
+      elseif not fill.closed and (fill.wide or (z.questCount or 0) >= ns.Tuning.FILL_MIN_QUESTS) then rest[#rest + 1] = z end
+    end
+    for _, z in ipairs(rest) do first[#first + 1] = z end
+    zones = first
+  end
   local sections = ns.Sections.build(db, state, candidates, zones)
   local dungeon = ns.Dungeons.recommend(db, state)
   local rec = { zones = zones, dungeon = dungeon, sections = sections, here = here }

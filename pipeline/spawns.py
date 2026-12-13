@@ -14,8 +14,14 @@ ne govori da pokupljam stvari usput kao crystale razne boje?").
 * **Thinned.** Per object and map: one spawn per CELL x CELL square of the map (the first in reading
   order), at most MAX_PER_MAP, kept evenly through the list when there are more; to 0.1.
 
+* **Creatures hard to come by** (1.11.0; the owner, 2026-12-13: kill the mobs on the way, "pogotovo
+  ako prolazis ili su rijetki spawn"). For every objective fought (kind 1, its id; kind 3 with
+  fromKind 1, its fromIds): the creature's spawns when it is a rare (QuestieDB rank 2 or 4) or stands
+  in RARE_SPAWNS places or fewer.
+
 The file (FORMAT 1):
   ns.Data.spawns = { format = 1, [objectID] = { [uiMapID] = { x1, y1, x2, y2, ... }, ... }, ... }
+  ns.Data.rares = { format = 1, [npcID] = { uiMapID, x, y, uiMapID, x, y, ... }, ... }
 """
 from __future__ import annotations
 
@@ -29,6 +35,9 @@ FORMAT = 1
 CELL = 1.5            # map percent: one spawn per square of this size
 MAX_PER_MAP = 64      # spawns kept per object and map
 SIZE_LIMIT = 400_000  # bytes, Data/Spawns.lua
+RARE_RANKS = (2, 4)   # QuestieDB npc rank: rare elite, rare
+RARE_SPAWNS = 2       # a creature with this many spawn points or fewer is a named one
+RARE_POINTS = 4       # points kept per such creature
 HEADER = ("-- Where the objects of the quests' objectives stand, from QuestieDB {tag} Forever (GPL-3.0): object\n"
           "-- spawns, thinned to one per {cell} % square and {cap} per map. Written by pipeline/spawns.py. Do not edit.\n")
 
@@ -62,6 +71,44 @@ def objective_objects(quests: dict) -> set[int]:
             elif kind == 3 and _at(o, 6) == 2:
                 out.update(i for i in _items(_at(o, 8)) if isinstance(i, int))
     return out
+
+
+def objective_npcs(quests: dict) -> set[int]:
+    """The NPC ids the quests' objectives are fought: field 26, kind 1's id and kind 3's fromIds (8th)
+    when fromKind (6th) is 1."""
+    out = set()
+    for q in quests.values():
+        for o in _items(_at(q, 26)):
+            kind = _at(o, 1)
+            if kind == 1 and isinstance(_at(o, 2), int):
+                out.add(_at(o, 2))
+            elif kind == 3 and _at(o, 6) == 1:
+                out.update(i for i in _items(_at(o, 8)) if isinstance(i, int))
+    return out
+
+
+def rares_of(npcs: dict, npc_spawns: dict, ids: set[int]) -> dict[int, list[tuple[int, float, float]]]:
+    """{npc id: [(uiMapID, x, y), ...]} for the ids that are hard to come by: a rare or rare elite
+    (rank 4 or 2), or a creature that stands in RARE_SPAWNS places or fewer (a named one). At most
+    RARE_POINTS points each, to 0.1."""
+    out = {}
+    for nid in sorted(ids):
+        pts = [(s["map_id"], round(float(s["x"]), 1), round(float(s["y"]), 1)) for s in npc_spawns.get(nid) or ()
+               if isinstance(s.get("map_id"), int) and isinstance(s.get("x"), (int, float)) and isinstance(s.get("y"), (int, float))]
+        rank = (npcs.get(nid) or {}).get("rank")
+        if pts and (rank in RARE_RANKS or len(pts) <= RARE_SPAWNS):
+            out[nid] = pts[:RARE_POINTS]
+    return out
+
+
+def rares_text(data: dict) -> str:
+    lines = ["-- The creatures of the quests' objectives that are hard to come by (a rare, or one that stands in a",
+             "-- place or two): { [npcID] = { uiMapID, x, y, ... } }.",
+             f"ns.Data.rares = {{ format = {FORMAT},"]
+    for nid, pts in data.items():
+        lines.append(f"  [{nid}] = {{{', '.join(f'{m}, {_num(x)}, {_num(y)}' for m, x, y in pts)}}},")
+    lines.append("}")
+    return "\n".join(lines) + "\n"
 
 
 def thin(points: list[tuple[float, float]], cell: float = CELL, cap: int = MAX_PER_MAP) -> list[tuple[float, float]]:
@@ -122,10 +169,12 @@ def run(args, log=print) -> int:
         ids = objective_objects(quests)
         qdb = load_questiedb(Path(args.questiedb), Path(args.questie_blacklist))
         data = spawns_of(qdb.object_spawns or {}, ids)
-        text = spawns_text(data, HEADER.format(tag=tag, cell=_num(CELL), cap=MAX_PER_MAP))
+        rares = rares_of(qdb.npcs or {}, qdb.npc_spawns or {}, objective_npcs(quests))
+        text = spawns_text(data, HEADER.format(tag=tag, cell=_num(CELL), cap=MAX_PER_MAP)) + rares_text(rares)
         size = len(text.encode("utf-8"))
         report = {"objects_asked": len(ids), "objects_with_spawns": len(data),
                   "points": sum(len(p) for m in data.values() for p in m.values()), "bytes": size,
+                  "rares": len(rares),
                   "questiedb": tag, "cell": CELL, "max_per_map": MAX_PER_MAP}
         write_json_atomic(report_path, report)
         if size > SIZE_LIMIT:

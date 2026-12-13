@@ -380,6 +380,20 @@ function Advisor.atTrainer(npcID)
   return true
 end
 
+-- The character opened a vendor's window (MERCHANT_SHOW, 1.11.0) while selling or repairing was
+-- due: the guide's vendor stop ends there, whatever they sell (LevelingAdvisorCharDB.vendorSeen:
+-- "repair" at a vendor who repairs, else "sell"; Core/Adapter.lua forgets it once nothing is due).
+function Advisor.atVendor(repairs)
+  local chardb, last = ns.chardb, Advisor.last and Advisor.last.state
+  if not (type(chardb) == "table" and last and ns.Vendoring and ns.Vendoring.due(last)) then return false end
+  if repairs == nil and type(CanMerchantRepair) == "function" then
+    repairs = ns.Util.readable(ns.Util.call(CanMerchantRepair)) == true
+  end
+  if repairs or chardb.vendorSeen ~= "repair" then chardb.vendorSeen = repairs and "repair" or "sell" end
+  if Advisor.scheduler then Advisor.scheduler:request("open") end
+  return true
+end
+
 -- deps (optional, for tests): api, after, inCombat
 function Advisor.init(deps)
   if inited then return end
@@ -420,6 +434,23 @@ function Advisor.init(deps)
   ns.Events.on("ZONE_CHANGED_NEW_AREA", request("zone"))
   ns.Events.on("PLAYER_REGEN_ENABLED", function() Advisor.scheduler:onCombatEnd() end)
   ns.Events.on("TRAINER_SHOW", function() Advisor.atTrainer() end)
+  -- selling and repairing (1.11.0): a vendor's window, and the bags or the gear changing what is due
+  ns.Events.on("MERCHANT_SHOW", function() Advisor.atVendor() end)
+  local gear = request("gear")
+  local gearApi -- made once: the bags change at every loot
+  local function gearMoved()
+    gearApi = gearApi or Advisor.api or ns.Adapter.realApi()
+    local api, V, last = gearApi, ns.Vendoring, Advisor.last and Advisor.last.state
+    if not (V and last and type(api.bagsFree) == "function") then return end
+    local now = V.due({ bagsFree = api.bagsFree(), durability = api.durability() })
+    local was = V.due(last)
+    if (now and (now.sell and 1 or 0) + (now.repair and 2 or 0) + (now.urgent and 4 or 0) or 0)
+        ~= (was and (was.sell and 1 or 0) + (was.repair and 2 or 0) + (was.urgent and 4 or 0) or 0) then
+      gear()
+    end
+  end
+  ns.Events.on("BAG_UPDATE_DELAYED", gearMoved)
+  ns.Events.on("UPDATE_INVENTORY_DURABILITY", gearMoved)
   -- the optimised guide's stops (1.9.0): a flight master's map opened, the Hearthstone bound
   ns.Events.on("TAXIMAP_OPENED", function() Advisor.guidedVisited("f") end)
   ns.Events.on("HEARTHSTONE_BOUND", function() Advisor.guidedVisited("h") end)

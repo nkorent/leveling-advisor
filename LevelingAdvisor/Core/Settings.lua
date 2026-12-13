@@ -14,6 +14,8 @@ local PANEL_NAME = "Leveling Advisor"
 -- compassPos (default nil). wayMap, wayMinimap: the way to the guide's waypoint on the world map
 -- and on the minimap (0.10.0; Core/Way.lua looks for it while either is on).
 -- trainerStops: the guide's stop at the class trainer when new skills are due (1.8.0, UI/Guide.lua).
+-- vendorStops: the guide's stop at a vendor when the bags are nearly full or the gear is worn
+-- (1.11.0, UI/Guide.lua).
 -- fixedGuide: the guide follows the fixed, step-by-step route written for the character's race and
 -- class (1.9.0, Engine/Guided.lua), not the live recommendation; per character, off by default.
 -- routeAllDungeons: the optimised route turns to every dungeon with quests, not only the ones
@@ -25,6 +27,7 @@ Settings_.DEFAULTS = { elite = true, dungeons = true, pinsAll = true, recorder =
   giverRibbon = true, guide = true, markerIcon = 7, taskBox = true, sectionCollapsed = false,
   compass = true, pinScale = 1, fontScale = 1, windowScale = 1,
   compassScale = 1, sectionSteps = 5, wayMap = true, wayMinimap = true, trainerStops = true,
+  vendorStops = true,
   fixedGuide = false, routeAllDungeons = false }
 
 -- The sizes, each a factor of the normal size: the world map's pins (UI/MapPins.lua), the
@@ -54,6 +57,7 @@ local TIPS = {
   giverRibbon = L["When checked, a quest giver's window says when the advisor recommends the quest."],
   guide = L["When checked, the waypoint moves to your next step on its own."],
   trainerStops = L["When checked, the guide leads you to your class trainer first when new skills are due and one is on your way."],
+  vendorStops = L["When checked, the guide leads you to a vendor on your way when your bags are nearly full, and to one who repairs when your gear is badly worn."],
   fixedGuide = L["When checked, the guide follows a fixed route written for your race and class: every quest to pick up, do and hand in, in order, with the flight paths and inns on the way. When unchecked, it plans from your quests and level as you play."],
   routeAllDungeons = L["When checked, the optimised route turns to every dungeon that has quests for you. When unchecked, only to the dungeons whose quests are worth the trip. Type /advisor dungeon to see them and to switch one on or off."],
   taskBox = L["Shows what to do at the waypoint next to the quest tracker."],
@@ -88,6 +92,7 @@ local OPTIONS = {
   { key = "giverRibbon", label = L["Mark recommended quests at quest givers"] },
   { key = "guide", label = L["Guide: set a waypoint to the next step automatically"] },
   { key = "trainerStops", label = L["Guide: stop at your class trainer when new skills are due"] },
+  { key = "vendorStops", label = L["Guide: stop at a vendor when your bags are full or your gear is worn"] },
   { key = "fixedGuide", label = L["Guide: follow the optimised route for your race and class"] },
   { key = "routeAllDungeons", label = L["Optimised route: run every dungeon that has quests"] },
   { key = "taskBox", label = L["Show the Leveling Advisor section next to the quest tracker"] },

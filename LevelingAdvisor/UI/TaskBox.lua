@@ -200,7 +200,7 @@ TaskBox.actionIndex = indexOf
 -- bind and a trainer stop's trainer (1.8.0) are the client's own names (the label); otherwise the zone `to`'s name
 -- through the resolver, else the label, else its map ID.
 local function travelName(t, db, names)
-  if t.kind == "flight" or t.kind == "hearth" or t.kind == "train" or t.kind == "flightpath" or t.kind == "bind"
+  if t.kind == "flight" or t.kind == "hearth" or t.kind == "train" or t.kind == "vendor" or t.kind == "flightpath" or t.kind == "bind"
       or t.kind == "dungeon" then
     local own = nonEmpty(t.label)
     if own then return own end
@@ -231,6 +231,18 @@ local function travelModel(t, db, names)
     return { title = Locale.format("Visit your class trainer, %s", name),
       lines = { { text = L["Learn your new skills"], done = false } },
       words = Locale.format("Learn your new skills from %s", name) }
+  elseif k == "vendor" then
+    -- the guide's vendor stop (1.11.0, UI/Guide.lua): full bags, worn gear, or both
+    if t.need == "repair" then
+      return { title = Locale.format("Visit %s", name), lines = { { text = L["Repair your gear"], done = false } },
+        words = Locale.format("Repair your gear at %s", name) }
+    elseif t.need == "both" then
+      return { title = Locale.format("Visit %s", name),
+        lines = { { text = L["Sell what you do not need"], done = false }, { text = L["Repair your gear"], done = false } },
+        words = Locale.format("Sell and repair at %s", name) }
+    end
+    return { title = Locale.format("Visit %s", name), lines = { { text = L["Sell what you do not need"], done = false } },
+      words = Locale.format("Sell what you do not need to %s", name) }
   elseif k == "level" then
     -- the optimised guide's stops (1.9.0, UI/Guide.lua): the level the next steps need, a flight
     -- path to learn, an inn to bind at
@@ -399,7 +411,11 @@ function TaskBox.addAlong(model, found, n, db, liveFor, names, state)
     end
     if not done and name then
       local text
-      if o.kind == 2 then
+      if f.rare then
+        text = Locale.format("Kill %s if it is up: hard to come by, and near your way", f.rareName or name)
+      elseif f.kill and o.kind == 1 then
+        text = Locale.format("Kill %s along the way", name)
+      elseif o.kind == 2 then
         text = Locale.format("Look for %s along the way", name)
       else
         text = Locale.format("Collect %s along the way", name)

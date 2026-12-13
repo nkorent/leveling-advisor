@@ -126,7 +126,8 @@ FIELDS = {
               # the reward factions (merge.faction_ids: Contract A field 16), never gating
               "reputationReward"),
     "Npc": ("name", "minLevel", "maxLevel", "rank", "spawns", "zoneID", "friendlyToFaction",
-            "subName"),                                 # the title: a class trainer (pipeline/trainers.py)
+            "subName",                                  # the title: a class trainer (pipeline/trainers.py)
+            "npcFlags"),                                # vendor, repair (pipeline/vendors.py)
     "Object": ("name", "spawns"),
     "Item": ("name", "npcDrops", "objectDrops"),     # an item objective's name and sources
 }
@@ -153,7 +154,9 @@ class QuestieDBData:
     gating fields whose Dynamic Corrections differ by faction (output field names).
     npcs: {id: {"name", "sub_name" (the NPC's title, e.g. "Warrior Trainer", or None),
     "friendly": "A" | "H" | "AH" | None, "level": minLevel, "faction_known",
-    "max_level": maxLevel, "rank": 0 normal | 1 elite | 2 rare elite | 3 boss | 4 rare, "areas"}};
+    "max_level": maxLevel, "rank": 0 normal | 1 elite | 2 rare elite | 3 boss | 4 rare, "areas",
+    "flags": the npcFlags bit mask (0 when none)}}; npc_flags: {"VENDOR": bit, "REPAIR": bit} as
+    QuestieDB's Forever flavor numbers them;
     friendly None is "hostile to both" when faction_known (Era data, or a layer set it) and
     "unknown" otherwise (an NPC a Forever layer created without friendlyToFaction). areas: {QuestieDB
     zone id (an AreaTable ID): spawn points there with real coordinates}; a creature inside an
@@ -183,6 +186,7 @@ class QuestieDBData:
     stats: dict = field(default_factory=dict)
     hidden_ids: frozenset = frozenset()
     quest_problems: dict = field(default_factory=dict)
+    npc_flags: dict = field(default_factory=dict)
 
 
 class _Bad(Exception):
@@ -844,6 +848,7 @@ class _Loader:
                       "max_level": _int_or_none(e.get("maxLevel")),
                       "rank": _int_or_none(e.get("rank")),
                       "sub_name": e.get("subName") if isinstance(e.get("subName"), str) else None,
+                      "flags": _int_or_none(e.get("npcFlags")) or 0,
                       "areas": _npc_areas(e)}
                 for nid, e in sorted(self.ents["Npc"].items())}
         objects = {oid: {"name": e.get("name") if isinstance(e.get("name"), str) else None}
@@ -854,7 +859,10 @@ class _Loader:
         self.stats["final"] = {"Quest": len(quests), "Npc": len(npcs), "Object": len(objects), "Item": len(items)}
         problems = self._quest_problems()
         self.stats["quest_problems"] = dict(sorted(Counter(problems.values()).items()))
+        bits = _pick(self.enum, "npcFlags")
+        npc_flags = {k: int(bits[k]) for k in ("VENDOR", "REPAIR") if bits is not None and is_number(bits[k])}
         return QuestieDBData(quests=quests, npcs=npcs, objects=objects, items=items, npc_spawns=npc_spawns,
+                             npc_flags=npc_flags,
                              object_spawns=object_spawns, xp=xp, stats=self.stats,
                              hidden_ids=frozenset(hidden_ids), quest_problems=problems)
 

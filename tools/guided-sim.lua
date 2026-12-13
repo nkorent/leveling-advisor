@@ -17,6 +17,10 @@ local ns = RE.ns
 local db = ns.DB.new(RE.load(RE.ROOT, true).Data)
 local G = ns.Guided
 local KILL = tonumber(os.getenv("KILL")) or 1
+-- experiments: AHEAD, QABOVE, LOGMAX override the zone-by-zone tuning
+for env, key in pairs({ AHEAD = "ROUTE_MERGE_AHEAD", QABOVE = "ROUTE_MERGE_QUEST_ABOVE", LOGMAX = "ROUTE_MERGE_LOG_MAX", FILLMIN = "FILL_MIN_QUESTS" }) do
+  if os.getenv(env) then ns.Tuning[key] = tonumber(os.getenv(env)) end
+end
 local RACES = {
   { "human", "Alliance", 1, { 1429, 48.2, 42.9 } }, { "dwarf", "Alliance", 4, { 1426, 29.9, 71.2 } },
   { "nightelf", "Alliance", 8, { 1438, 58.7, 44.3 } }, { "gnome", "Alliance", 64, { 1426, 29.9, 71.2 } },
@@ -28,6 +32,7 @@ local CLASSES = { "WARRIOR", "PALADIN", "HUNTER", "ROGUE", "PRIEST", "SHAMAN", "
 local CLASS_MASK = { WARRIOR = 1, PALADIN = 2, HUNTER = 4, ROGUE = 8, PRIEST = 16, SHAMAN = 64, MAGE = 128,
   WARLOCK = 256, DRUID = 1024 }
 local need = RE.XP_TO_LEVEL
+HOPS = { fill = 0, stop = 0, route = 0 }
 local verbose, dungeons = false, false
 for _, a in ipairs(arg) do
   if a == "-v" then verbose = true end
@@ -136,6 +141,12 @@ local function run(race, class)
         gain(need[state.level] - state.xp)
         if verbose then parts[#parts + 1] = string.format("   grind %d -> %d", from, state.level) end
       else
+        if verbose then
+          local seq, lastm = {}, state.mapID
+          for _, step in ipairs(steps) do if step.mapID ~= lastm then seq[#seq + 1] = (db:zone(step.mapID) or {}).name or "?"; lastm = step.mapID end end
+          parts[#parts + 1] = string.format("   %s L%d need %d from %s: %d steps -> %s", res.closing and "closing" or "fill", state.level, res.fill,
+            (db:zone(state.mapID) or {}).name or "?", #steps, table.concat(seq, " > "))
+        end
         for _, step in ipairs(steps) do
           if not res.closing and state.level >= res.fill then break end -- the level is there: the next scan decides
           for _, a in ipairs(step.actions) do
@@ -152,6 +163,7 @@ local function run(race, class)
               gain((ns.XP.estimate(q, state.level, state.recordedXP) or 0) * (1 + KILL))
             end
           end
+          if step.mapID ~= nil and step.mapID ~= state.mapID then maps = maps + 1; HOPS.fill = HOPS.fill + 1 end
           state.mapID, state.x, state.y = step.mapID, step.x, step.y
         end
         for id, e in pairs(state.log) do
@@ -183,15 +195,16 @@ local function run(race, class)
         end
         cur.log[#cur.log + 1] = string.format("     inside: %d %s", id, q and q.name or "?")
       end
+      if sp.mapID ~= nil and sp.mapID ~= state.mapID then maps = maps + 1; HOPS.stop = HOPS.stop + 1 end
       state.mapID, state.x, state.y = sp.mapID, sp.x, sp.y
     elseif sp then
       state.guided.done[sp.key] = true
+      if sp.mapID ~= nil and sp.mapID ~= state.mapID then maps = maps + 1; HOPS.stop = HOPS.stop + 1 end
       state.mapID, state.x, state.y = sp.mapID, sp.x, sp.y
     elseif #res.actions == 0 then
       stuck = res.part.name
       break
     else
-      if res.mapID ~= state.mapID then maps = maps + 1 end
       for _, a in ipairs(res.actions) do
         local id, kind = a[1], a[2]
         if cur then
@@ -204,7 +217,9 @@ local function run(race, class)
             cur.listed[id] and "" or " (chain)", a.mapID)
         end
         if kind == "pickup" then
-          state.log[id] = { complete = false, objectives = {} }
+          -- a quest with nothing to do but talk is ready to hand in at once (Adapter's talkTo)
+          local q = db:quest(id)
+          state.log[id] = { complete = q ~= nil and not (q.objectives or {})[1] and not (q.points or {})[1], objectives = {} }
         elseif kind == "objective" then
           state.log[id] = { complete = true, objectives = {} }
         else
@@ -215,6 +230,7 @@ local function run(race, class)
           turnins = turnins + 1
           gain(xp * (1 + KILL))
         end
+        if a.mapID ~= nil and a.mapID ~= state.mapID then maps = maps + 1; HOPS.route = HOPS.route + 1 end
         state.mapID, state.x, state.y = a.mapID, a.x, a.y
       end
     end
@@ -311,3 +327,5 @@ if dungeons then
     end
   end
 end
+
+io.stderr:write(string.format("HOPS route %d fill %d stop %d\n", HOPS.route, HOPS.fill, HOPS.stop))

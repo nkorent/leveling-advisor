@@ -142,6 +142,8 @@ local function oneMap(q)
   return true
 end
 
+Candidates.oneMap = oneMap
+
 -- While the optimised route waits for a level (Guided.filling, 1.9.0) the candidates fill the
 -- gap: none of the route's own quests is taken, none that leads to another zone (a delivery
 -- across the world would sit in the log long after the route went on) unless nothing else is

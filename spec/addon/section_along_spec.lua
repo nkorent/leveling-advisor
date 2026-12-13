@@ -29,11 +29,11 @@ local function withGatherers(data)
     { 3, 5006, "Old Root", 2, { "Root Pile" }, 2 },
   }
   q[13] = {
-    { 1439, 60.0, 30.0, 1 }, -- the kill, far off
+    { 1439, 90.0, 90.0, 1 }, -- the kill, far off (1.11.0: one by the way is listed, along_spec)
     { 1439, 45.0, 42.0, 2 }, -- (580, 550): 10 yd off the line, 70 along it
     { 1439, 50.0, 40.0, 3 }, -- (600, 500): 10 yd off, 120 along
     { 1439, 55.0, 41.0, 4 }, -- (590, 450): on the line, 170 along
-    { 1439, 47.0, 41.0, 5 }, -- (590, 530): on the line, but a mob drop
+    { 1439, 90.0, 91.0, 5 }, -- a mob drop, far off
     { 1439, 45.0, 50.0, 6 }, -- (500, 550): 90 yd off
     { 1439, 35.0, 41.0, 7 }, -- (590, 650): 30 yd behind the player
   }

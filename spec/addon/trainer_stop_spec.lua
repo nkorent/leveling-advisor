@@ -117,6 +117,62 @@ describe("The snapshot's trained level", function()
   end)
 end)
 
+-- 1.11.0 (the owner, 2026-12-13): the vendor on the way when the bags are full or the gear is worn
+describe("The vendor stop", function()
+  local ns, env, fake, Guide
+
+  local function full(over)
+    local s = ui.g18()
+    s.trained, s.bagsFree, s.durability = 18, 2, 1
+    for k, v in pairs(over or {}) do s[k] = v end
+    return s
+  end
+
+  local function load(state)
+    ns, env, fake = ui.load({ state = state or full(), patch = function(data)
+      data.vendors = { format = 1, [1439] = "4200\t1\t1\t38.5\t41.5\tShaldyn\n4201\t2\t1\t38.1\t41.1\tHorde Smith" }
+    end })
+    Guide = ns.UI.Guide
+  end
+
+  it("goes before the route's step while the bags are nearly full and a vendor is near", function()
+    load()
+    assert.same({ mapID = 1439, x = 38.5, y = 41.5, kind = "travel", label = "Sell what you do not need to Shaldyn",
+      travel = { kind = "vendor", to = 1439, label = "Shaldyn", need = "sell" } }, Guide.target())
+    assert.is_true(Guide.trainStop())
+    fake.flush()
+    local f = env.LevelingAdvisorSection
+    assert.equal("Visit Shaldyn", f.title:GetText())
+    assert.same({}, env.errors)
+  end)
+
+  it("says what for: a repair, or both", function()
+    load(full({ bagsFree = 20, durability = 0.2 }))
+    assert.equal("Repair your gear at Shaldyn", Guide.target().label)
+    fake.setState(full({ durability = 0.2 }))
+    assert.equal("Sell and repair at Shaldyn", Guide.target().label)
+  end)
+
+  it("is gone with room in the bags, at a vendor's window, with the setting off, and far from one", function()
+    load()
+    fake.setState(full({ bagsFree = 12 }))
+    assert.equal(4763, Guide.target().questID)
+    fake.setState(full())
+    assert.is_true(ns.Advisor.atVendor(false))
+    assert.equal("sell", ns.chardb.vendorSeen)
+    fake.setState(full({ vendorSeen = "sell" }))
+    assert.equal(4763, Guide.target().questID)
+    fake.setState(full())
+    ns.Settings.set("vendorStops", false)
+    assert.equal(4763, Guide.target().questID)
+    ns.Settings.set("vendorStops", true)
+    assert.equal("travel", Guide.target().kind)
+    fake.setState(full({ x = 60, y = 80 }))
+    assert.is_false(Guide.trainStop())
+    assert.same({}, env.errors)
+  end)
+end)
+
 describe("The Leveling Guide page", function()
   local ns, env, fake
 
@@ -131,6 +187,9 @@ describe("The Leveling Guide page", function()
     assert.equal("2. Darnassus — hand in 3 quests", line(2, { errand = true, level = 21, turnins = 3, pickups = 1 }, "Darnassus"))
     assert.equal("3. Auberdine — hand in 1 quest", line(3, { errand = true, level = 21, turnins = 1, pickups = 0 }, "Auberdine"))
     assert.equal("4. Stormwind — pick up 2 quests", line(4, { errand = true, level = 21, turnins = 0, pickups = 2 }, "Stormwind"))
+    -- a dungeon of the optimised route (1.11.0): its own name, not the zone of its entrance
+    assert.equal("5. Blackfathom Deeps — dungeon run, around level 27",
+      line(5, { dungeon = "BFD", name = "Blackfathom Deeps", level = 27 }, "Ashenvale"))
   end)
 
   it("\"Training\" says what waits and where, or when the next skills come", function()

@@ -465,6 +465,15 @@ function Adapter.snapshot(api, saved, chardb, questDB)
   local mapID, x, y, lost = locate(api, chardb, questDB)
   local level = api.level()
 
+  -- the bags and the gear (1.11.0, Engine/Vendoring.lua); the vendor seen is forgotten once
+  -- nothing is due
+  local bagsFree = type(api.bagsFree) == "function" and api.bagsFree() or nil
+  local durability = type(api.durability) == "function" and api.durability() or nil
+  local vendorSeen = type(chardb) == "table" and chardb.vendorSeen or nil
+  if vendorSeen and ns.Vendoring and not ns.Vendoring.due({ bagsFree = bagsFree, durability = durability }) then
+    chardb.vendorSeen, vendorSeen = nil, nil
+  end
+
   local completed = {}
   local list = api.completed()
   if type(list) == "table" then
@@ -478,6 +487,7 @@ function Adapter.snapshot(api, saved, chardb, questDB)
     classFile = classFile,
     level = level,
     trained = trainedAt(chardb, level),
+    bagsFree = bagsFree, durability = durability, vendorSeen = vendorSeen,
     xp = api.xp(),
     xpMax = api.xpMax(),
     mapID = mapID,
@@ -658,6 +668,32 @@ function Adapter.realApi()
   function api.xp() return call(function() return UnitXP("player") end) end
   function api.xpMax() return call(function() return UnitXPMax("player") end) end
   function api.mapID() return call(function() return C_Map.GetBestMapForUnit("player") end) end
+
+  -- The free slots of the ordinary bags (a profession bag takes only its own things), or nil.
+  function api.bagsFree()
+    local fn = type(C_Container) == "table" and C_Container.GetContainerNumFreeSlots or GetContainerNumFreeSlots
+    if type(fn) ~= "function" then return nil end
+    local free, known = 0, false
+    for bag = 0, 4 do
+      local ok, n, family = pcall(fn, bag)
+      n = ok and ns.Util.readableNumber(n) or nil
+      family = ok and ns.Util.readableNumber(family) or 0
+      if n and family == 0 then free, known = free + n, true end
+    end
+    return known and free or nil
+  end
+
+  -- The most worn piece of gear worn, as a share of its durability (0-1), or nil with none.
+  function api.durability()
+    if type(GetInventoryItemDurability) ~= "function" then return nil end
+    local worst
+    for slot = 1, 18 do
+      local ok, cur, max = pcall(GetInventoryItemDurability, slot)
+      cur, max = ok and ns.Util.readableNumber(cur) or nil, ok and ns.Util.readableNumber(max) or nil
+      if cur and max and max > 0 and (worst == nil or cur / max < worst) then worst = cur / max end
+    end
+    return worst
+  end
 
   -- mapID's parent map (C_Map.GetMapInfo), or nil; a secret answer is none.
   function api.parent(mapID)

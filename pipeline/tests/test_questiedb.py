@@ -101,7 +101,7 @@ def test_named_row_creates_and_nameless_row_is_skipped(qdb):
     assert 301 not in qdb.quests and ("Quest", 301, "traces") in qdb.stats["skipped"]
     assert 21 not in qdb.npcs and ("Npc", 21, "generated") in qdb.stats["skipped"]
     assert qdb.npcs[20] == {"name": "Forever Giver", "friendly": "A", "level": 12, "faction_known": True,
-                            "max_level": None, "rank": None, "sub_name": None, "areas": {12: 1}}
+                            "max_level": None, "rank": None, "sub_name": None, "flags": 0, "areas": {12: 1}}
     assert qdb.objects[424005] == {"name": "Forever Crate"}
     assert qdb.stats["layers"]["Quest"]["generated"]["created"] == 1
 
@@ -151,14 +151,14 @@ def test_spawn_area_to_uimap(qdb):
 
 def test_npc_shapes(qdb):
     assert qdb.npcs[10] == {"name": "Starter Ten", "friendly": "A", "level": 20, "faction_known": True,
-                            "max_level": 20, "rank": 0, "sub_name": None, "areas": {1519: 1}}
+                            "max_level": 20, "rank": 0, "sub_name": None, "flags": 2, "areas": {1519: 1}}
     assert qdb.npcs[12]["friendly"] == "AH"         # "HA" normalised
     # raw Era data: nil means hostile to both (a known faction)
     assert qdb.npcs[99] == {"name": "Hostile Ninety-Nine", "friendly": None, "level": 10, "faction_known": True,
-                            "max_level": 10, "rank": 0, "sub_name": None, "areas": {}}
+                            "max_level": 10, "rank": 0, "sub_name": None, "flags": 0, "areas": {}}
     # created by a Forever layer that never states friendlyToFaction: unknown, not hostile
     assert qdb.npcs[22] == {"name": "Unknown Side", "friendly": None, "level": 8, "faction_known": False,
-                            "max_level": None, "rank": None, "sub_name": None, "areas": {12: 1}}
+                            "max_level": None, "rank": None, "sub_name": None, "flags": 0, "areas": {12: 1}}
     assert len(qdb.npcs) == 11 and len(qdb.objects) == 2
 
 

@@ -28,7 +28,9 @@ end
 -- One "Ahead" line: "2. Orgrimmar — hand in 3 quests", "3. The Barrens — to level 17".
 function GuideView.aheadLine(i, zone, name)
   local what
-  if zone.errand then
+  if zone.dungeon then
+    return i .. ". " .. tostring(zone.name) .. " — " .. Locale.format("dungeon run, around level %d", zone.level)
+  elseif zone.errand then
     if zone.turnins > 0 then
       what = Locale.plural(zone.turnins, "hand in %d quests")
     else
@@ -226,12 +228,14 @@ local function update(_, ctx)
     elseif place.dungeon then
       local d = ctx.db:dungeon(place.dungeon)
       note = Locale.format("Preparing a dungeon: %s", tostring(d and d.name or place.dungeon))
+    elseif place.hold then
+      note = Locale.format("Finishing the quests you carry in this zone, then: %s", tostring(place.part and place.part.name))
     elseif place.closing then
       note = Locale.format("Finishing the other quests you carry, then: %s", tostring(place.part and place.part.name))
     elseif place.fill then
       note = Locale.format("Other quests until level %d, then: %s", place.fill, tostring(place.part and place.part.name))
     else
-      note = Locale.format("Following: %s", tostring(place.part and place.part.name))
+      note = Locale.format("Following: %s", tostring((place.label or place.part) and (place.label or place.part).name))
     end
     note = note .. "\n" .. L["Route order: Questfarer by ORF Studio (GPL-3.0)."]
   end
