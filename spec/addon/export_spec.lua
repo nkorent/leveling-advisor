@@ -296,6 +296,30 @@ describe("Export.dump (1.9.2)", function()
     assert.is_truthy(json:find('"completed":[5,870]', 1, true))
     assert.is_truthy(json:find('"4763":{"complete":true}', 1, true))
   end)
+  it("carries the travel facts the Turn-in route is planned from (1.14.2)", function()
+    local ns = setup()
+    ns.chardb = { flights = { [7] = true, [9] = true, [11] = false }, bind = { name = "Everlook", mapID = 1452, x = 61.3, y = 38.8 } }
+    ns.TravelMemory = {
+      speed = function() return 14 end, swimSpeed = function() return nil end,
+      flights = function() return { { nodeID = 7, name = "Everlook", mapID = 1452, x = 60.5, y = 36.3, continent = 1414, cx = 0.5, cy = 0.2 } } end,
+      hearth = function() return { point = { mapID = 1452, x = 61.3, y = 38.8 }, name = "Everlook" } end,
+    }
+    ns.UI = { Journey = { steps = function() return { { kind = "flight", mapID = 1452, x = 60.5, y = 36.3, to = 2482, label = "Nordrassil", seconds = 101.7 },
+      { kind = "turnin", mapID = 2482, x = 60.1, y = 61.2, label = "Kaylaena", quests = { 92009 }, seconds = 60 } } end } }
+    local t = ns.Export.travel({})
+    assert.equals(14, t.speed)
+    assert.same({ { nodeID = 7, name = "Everlook", mapID = 1452, x = 60.5, y = 36.3 } }, t.flights)
+    assert.equals(2, t.saved)
+    assert.same({ name = "Everlook", mapID = 1452, x = 61.3, y = 38.8 }, t.hearth)
+    assert.same({ name = "Everlook", mapID = 1452, x = 61.3, y = 38.8 }, t.bind)
+    assert.same({ kind = "flight", mapID = 1452, x = 60.5, y = 36.3, to = 2482, label = "Nordrassil", seconds = 101 }, t.journey[1])
+    assert.same({ 92009 }, t.journey[2].quests)
+    local p = ns.Export.dumpPayload({ completed = {} }, nil, nil, t)
+    assert.equals(t, p.travel)
+    -- nothing readable: still a table, and the dump goes on without it
+    ns.TravelMemory, ns.UI, ns.chardb = { speed = function() error("x") end }, nil, nil
+    assert.same({ flights = {}, saved = 0 }, ns.Export.travel({}))
+  end)
   it("says so when there is nothing to dump", function()
     local ns, _, out = setup()
     ns.Export.dump()

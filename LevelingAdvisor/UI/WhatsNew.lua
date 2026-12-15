@@ -23,6 +23,10 @@ local MAX_ITEMS = 6
 local WIDTH = 520
 
 local NEWS = {
+  { "1.14.2", {
+    { L["Quest places from the game's map"],
+      L["For some quests, many of them in Mount Hyjal, the addon's data has no place for the objective, so the guide could only say where to pick the quest up and hand it in. Once such a quest is in your log, the guide now leads you to the place the game's own map shows for it, and to the turn-in after that."] },
+  } },
   { "1.14.1", {
     { L["The needed item comes first"],
       L["Some quests need an item that the quest log does not list, such as the remains you bury in Marla's Last Wish. The guide now leads you to that item first, and only then to the place where you use it."] },

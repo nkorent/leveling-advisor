@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.14.2 — 16 December 2026 · Release
+*Quests without a place in the data are led by the game's own map, and a bug report can carry your travel.*
+
+### New
+- **Quest places from the game's map.** For some quests, many of them in Mount Hyjal, the data has no place for the objective, so the route knew only where the quest is picked up and handed in, and led back to the giver more often than needed. Once such a quest is in your log and not complete, the guide now takes the place the game's own map shows for it (the quest's marker in the quest's zone) and leads there before the turn-in. Where the game shows no place, nothing changes.
+- **"/advisor dump" carries your travel.** The dump for a bug report now also holds what the Turn-in route is planned from: your known flight points, your bind spot and whether the Hearthstone is ready, your speed, and the Turn-in route's steps at that moment. Place names only, as before: no character, realm or account.
+
 ## 1.14.1 — 14 December 2026 · Release
 *A quest that needs an item first sends you for the item first.*
 

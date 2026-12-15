@@ -140,12 +140,63 @@ local function talkTo(q, live)
   return type(live) == "table" and next(live) == nil
 end
 
+-- Where the game's own map shows the quests of the log on map mapID (C_QuestLog.GetQuestsOnMap:
+-- the quest's marker, the middle of its objective's area): { [questID] = { x, y } } in 0-100 to
+-- 0.1, or nil: no API, an error, a secret list. An entry with an unreadable field or a place off
+-- the map is left out.
+function Adapter.questSpots(mapID)
+  local Q = C_QuestLog
+  if type(Q) ~= "table" or mapID == nil then return nil end
+  local list = ns.Util.readable(call(Q.GetQuestsOnMap, mapID))
+  if type(list) ~= "table" then return nil end
+  local number, out = ns.Util.readableNumber, {}
+  for i = 1, #list do
+    local e = ns.Util.readable(list[i])
+    if type(e) == "table" then
+      local id, x, y = number(e.questID), number(e.x), number(e.y)
+      if id and x and y and x > 0 and x < 1 and y > 0 and y < 1 then
+        out[id] = { math.floor(x * 1000 + 0.5) / 10, math.floor(y * 1000 + 0.5) / 10 }
+      end
+    end
+  end
+  return out
+end
+
+-- The game's place for the quests of the log the data has none for (1.14.2, the owner's report
+-- of Mount Hyjal: the data knows no objective place for half of its quests, so the route could
+-- only say "pick up" and "turn in"). A quest in progress whose data has no objective point gets
+-- entry.spot = { mapID, x, y }: where the game's map shows it in the quest's zone (api.questSpots,
+-- asked once per zone). The route goes there before the turn-in (Route's makeEntry). Without the
+-- API, or where the game shows no place, nothing changes.
+local function addSpots(log, api, questDB)
+  if type(api.questSpots) ~= "function" then return log end
+  local byMap = {}
+  for id, entry in pairs(log) do
+    local q = type(entry) == "table" and entry.complete ~= true and ns.Util.method(questDB, "quest", id) or nil
+    if type(q) == "table" and type(q.points) == "table" and #q.points == 0 and q.zone ~= nil and not q.dungeonQuest then
+      local spots = byMap[q.zone]
+      if spots == nil then
+        spots = call(api.questSpots, q.zone) or false
+        byMap[q.zone] = spots
+      end
+      local s = spots and spots[id]
+      if type(s) == "table" then
+        local copy = copySet(entry)
+        copy.spot = { mapID = q.zone, x = s[1], y = s[2] }
+        log[id] = copy
+      end
+    end
+  end
+  return log
+end
+
 -- The log entries (copied), each with its per-objective progress when the client lists
 -- the quest's objectives and the data knows them (questDB: the quest DB, questDB:quest). A
 -- talk-to quest the client does not flag complete is complete (talkTo): ready to turn in.
+-- A quest in progress without a place in the data gets the game's (addSpots).
 local function logOf(api, questDB)
   local log = copySet(api.logEntries())
-  if type(api.objectives) ~= "function" then return log end
+  if type(api.objectives) ~= "function" then return addSpots(log, api, questDB) end
   for id, entry in pairs(log) do
     local q = type(entry) == "table" and ns.Util.method(questDB, "quest", id) or nil
     if type(q) == "table" then
@@ -160,7 +211,7 @@ local function logOf(api, questDB)
       end
     end
   end
-  return log
+  return addSpots(log, api, questDB)
 end
 
 ---------------------------------------------------------------------------
@@ -766,6 +817,8 @@ function Adapter.realApi()
   api.objectives = Adapter.liveObjectives
   -- The bags' count of an item, or nil (Adapter.itemCount).
   api.itemCount = Adapter.itemCount
+  -- Where the game's map shows the log's quests on a map, or nil (Adapter.questSpots).
+  api.questSpots = Adapter.questSpots
 
   -- Quest level at or below which a quest is grey: the client's trivial range,
   -- corrected by IsQuestTrivial for the quests in the log (as checked in game).

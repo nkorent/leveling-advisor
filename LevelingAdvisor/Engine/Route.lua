@@ -59,6 +59,13 @@ local function makeEntry(q, status, mapID, dungeonKey, state)
   local points = q.points or {}
   local offMap, remaining = false, 0
   local inLog = status ~= "eligible"
+  if status == "progress" and #points == 0 then
+    -- the data knows no place for it: the game's own, when the log has one (1.14.2,
+    -- Core/Adapter.lua addSpots). It names no objective, so it is done with the quest.
+    local entry = type(state) == "table" and type(state.log) == "table" and state.log[q.id]
+    local spot = type(entry) == "table" and entry.spot
+    if type(spot) == "table" and spot.mapID and spot.x and spot.y then points = { spot } end
+  end
   for _, p in ipairs(points) do
     if not (inLog and ns.Eligibility.objectiveDone(state, q.id, indexOf(p))) then
       remaining = remaining + 1

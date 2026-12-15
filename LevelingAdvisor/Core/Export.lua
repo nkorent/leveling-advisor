@@ -231,7 +231,9 @@ local inCombat = ns.Util.inCombat
 -- race and class masks, level, place, quest log, finished quests and settings, and where the
 -- optimised route stands. No name, realm or account is in it (the snapshot holds none). The
 -- string is read back by tools/dump-decode.py and replayed by tools/dump-replay.lua.
-function Export.dumpPayload(state, guided, meta)
+-- travel (1.14.2, optional): what the Turn-in route is planned from and what it says now, so a
+-- report of a bad route can be planned again: Export.travel's table.
+function Export.dumpPayload(state, guided, meta, travel)
   local s = {}
   for k, v in pairs(state) do
     if k ~= "completed" and k ~= "recordedXP" then s[k] = v end
@@ -240,7 +242,48 @@ function Export.dumpPayload(state, guided, meta)
   for id in pairs(state.completed or {}) do done[#done + 1] = id end
   table.sort(done)
   s.completed = done
-  return { v = 1, kind = "dump", addon = ns.VERSION, gameData = meta and meta.gameData, state = s, guided = guided }
+  return { v = 1, kind = "dump", addon = ns.VERSION, gameData = meta and meta.gameData, state = s, guided = guided,
+    travel = travel }
+end
+
+-- What the character knows of travel now, for a dump: { speed, swim, flights = { { nodeID, name,
+-- mapID, x, y }, ... } (the known flight points), saved (how many flight points are saved for
+-- the character: more than #flights means the client did not place them all), hearth = { name,
+-- mapID, x, y } (only while the Hearthstone is ready), bind = the recorded bind spot whether the
+-- stone is ready or not, journey = the Turn-in route's steps left ({ kind, mapID, x, y, to,
+-- label, quests, seconds }) }. Place names only: no character, realm or account. Every read is
+-- fail-soft; nil when nothing could be read.
+function Export.travel(db)
+  local call = ns.Util.call
+  local TM = ns.TravelMemory
+  if type(TM) ~= "table" then return nil end
+  local out = { speed = call(TM.speed), swim = call(TM.swimSpeed) or nil, flights = {} }
+  local flights = call(TM.flights, db)
+  for _, f in ipairs(type(flights) == "table" and flights or {}) do
+    out.flights[#out.flights + 1] = { nodeID = f.nodeID, name = f.name, mapID = f.mapID, x = f.x, y = f.y }
+  end
+  local c = ns.chardb
+  local saved = 0
+  for _, known in pairs(type(c) == "table" and type(c.flights) == "table" and c.flights or {}) do
+    if known == true then saved = saved + 1 end
+  end
+  out.saved = saved
+  local h = call(TM.hearth)
+  if type(h) == "table" and type(h.point) == "table" then
+    out.hearth = { name = h.name, mapID = h.point.mapID, x = h.point.x, y = h.point.y }
+  end
+  local b = type(c) == "table" and c.bind
+  if type(b) == "table" then out.bind = { name = b.name, mapID = b.mapID, x = b.x, y = b.y } end
+  local J = ns.UI and ns.UI.Journey
+  local left = type(J) == "table" and call(J.steps) or nil
+  if type(left) == "table" and left[1] then
+    out.journey = {}
+    for i, st in ipairs(left) do
+      out.journey[i] = { kind = st.kind, mapID = st.mapID, x = st.x, y = st.y, to = st.to, label = st.label,
+        quests = st.quests, seconds = st.seconds and math.floor(st.seconds) or nil }
+    end
+  end
+  return out
 end
 
 local function show(str)
@@ -270,8 +313,8 @@ function Export.dump()
     return
   end
   local ok, str = pcall(function()
-    return Export.encode(Export.dumpPayload(last.state, ns.chardb and ns.chardb.guided, ns.Data and ns.Data.meta),
-      Export.realEnc())
+    return Export.encode(Export.dumpPayload(last.state, ns.chardb and ns.chardb.guided, ns.Data and ns.Data.meta,
+      ns.Util.call(Export.travel, ns.Advisor.db)), Export.realEnc())
   end)
   if not ok then
     ns.Util.say(L["Nothing to dump yet."])
