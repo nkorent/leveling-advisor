@@ -8,6 +8,8 @@
 
 Leveling Advisor reads your character's level, race, class, zone and quest log, and works out which quests fit your level. It then tells you the best zone and the fastest route to clear it, and which dungeon is worth running. A waypoint, a compass and gold dots along the roads and the passes between zones take you there. You don't have to look anything up on a website, and you don't need a guide made by hand. It is built for players with many alts: every character gets advice for its own level, faction, race and class.
 
+You choose how you are led: let the guide plan from your quests and level as you play, follow a fixed **optimised route** for your race and class from level 1 to 60, or pick any zone yourself and say **"Guide me here"**.
+
 ---
 
 ## What it recommends
@@ -49,6 +51,28 @@ Pick a zone and you get a step-by-step route: where to pick up, what to do, and 
 - **Timed with your mount and flight paths:** the route orders its steps by time at your speed, and where flying between two flight points you know beats the walk, the guide says "Go to the flight master in A, fly to B".
 - **A quick quest is handed in at once:** when its objective and turn-in lie right by its giver, the route does it and hands it in before moving on.
 - **Pickups read as pickups:** "Pick up *quest* from *NPC*" ("Pick up 4 quests from *NPC*" where space is short).
+- **Cliffs count:** walks inside a zone are measured as walked, not in a straight line, so a quest giver on a plateau is not "near" when the only way up leads round half the zone.
+- **The item a quest needs comes first:** where a quest needs an item its log does not list (the remains you bury, the key of a cage), getting it is a step of its own before the place it is used.
+- **Places from the game's own map:** for a quest in your log whose objective place the data does not know (many in Mount Hyjal), the guide leads to the place the game's map shows for it.
+- **City errands are left out:** a quest given and handed in in a capital with nothing to do outside one is not recommended.
+
+### The optimised route
+A switch on the guide's page ("Optimised route", or `/advisor route on`). On, the guide follows a fixed route written for your race and class from level 1 to 60: every quest to pick up, do and hand in, zone part after zone part. It is off by default and kept per character.
+- **Stops on the route:** the flight paths to learn and the inns to bind your Hearthstone at are steps of the route.
+- **No grinding between levels:** where the route's next quests need a level you don't have yet, the guide leads you through other quests nearby, from the zone you are in first, until you reach it.
+- **A zone is finished before you leave it,** and its other quests that fit your level are taken along while your log has room. A character ahead of the route finishes what is left zone by zone.
+- **Dungeons on the way:** the route runs the dungeons whose quests are worth the trip (15 for the Horde). It leads you to every quest of the dungeon and the chains that open more, then to the entrance, and lists what each quest asks for inside. "Skip this dungeon" leaves one out; `/advisor dungeon` lists them and sets your own choice.
+- **"Find my place on the route"** works your place out again from your level, your finished quests and your log.
+- The order of the route's steps comes from Questfarer (see the credits). Quest names, objectives, rewards and travel are Leveling Advisor's own.
+
+### Quest where you want
+
+![All zones and dungeons: open any zone and click Guide me here](IMAGE-TO-UPLOAD: docs/images/ownway.png)
+
+- **All zones and dungeons.** A button on the book's main page lists every leveling zone of your side, lowest level first, with the number of quests it has for you now, and every dungeon with its quests to do. Click a row to open that zone or dungeon.
+- **Guide me here.** On a zone's page, "Guide me here" makes the guide lead you to that zone and through its quests, whatever it would recommend itself. The optimised route waits meanwhile.
+- **Recommended guide.** One click hands the choice of zones back to the guide (on the main page, the page of all zones, the chosen zone's page and both right-click menus). The guide also goes back by itself when your zone has nothing left for you, and says so in chat.
+- **Pick up its quests.** Every dungeon has a page with its quests, where to pick each of them up, and its entrance. "Pick up its quests" adds that dungeon's quests to your route, whatever your level.
 
 ### Dungeons
 The dungeon that fits your level, chosen by its level range and the dungeon quests you have left (chains that end inside the dungeon count too), never by how far away it is. You get:
@@ -66,6 +90,8 @@ The dungeon that fits your level, chosen by its level range and the dungeon ques
 
 ![Gold dots on the map lead you along the roads to your next step](https://media.forgecdn.net/attachments/2374/136/way-png.png)
 
+![Your route on the map, numbered like the Next list](IMAGE-TO-UPLOAD: docs/images/route.png)
+
 - **A welcome window and a guided tour.** The first time you log in with the addon, an 8-step tour shows you the real interface, a gold ring round each part: the minimap button, the book, the section, the menus, the way on the map, the compass and the zone prompt. Start it again any time with "Show the tour" in the right-click menus, the settings, or `/advisor tour`.
 - **The book.** A two-page window with your zones and dungeon on the left and the quests on the right. Open it with `/advisor`, a key binding, the minimap button, or the Leveling Advisor bookmark on the Map & Quest Log. Drag the grip at its corner to make it bigger or smaller.
 - **The guide (automatic waypoint).** The game's waypoint arrow always points at your next step: the next quest giver, objective area or turn-in. It moves on by itself as you quest, even with the book closed: finish one objective and it points at the next. The book's "Your route" always starts where the guide points.
@@ -73,16 +99,18 @@ The dungeon that fits your level, chosen by its level range and the dungeon ques
   - Two clear modes, the same in the book, the minimap button's menu and the section's menu: **"Turn in finished quests"** (the Turn-in route) and **"Resume leveling guide"** (stops a running route, turns the guide on if it is off, and resumes it if it is paused).
   - "Guide: On/Off" is on the book's heading line, and `/advisor guide` works too.
   - Every button, menu item and setting has a tooltip that says what it does.
-- **The Advisor Leveling Guide page.** "Leveling Guide" on the book's main page opens the guide's own page: its switch, your next step ("Now"), your class training and the zones ahead.
+- **The Advisor Leveling Guide page.** The small cog on the book's main page ("Guide settings") opens the guide's own page: its switches, your next steps as a numbered list with a line that says why the current step comes now, your class training and the zones ahead. "How the guide works" explains every switch on one page.
   - **Trainer stops.** When new skills wait for you and a trainer of your class is on your way (in the city you stand in, or close by in any zone), the guide leads you to the trainer first, then goes on with your route. You can turn the stops off in the settings.
   - **"Ahead"** lists the next five zones the guide expects to lead you through, each with the level you reach there. It is worked out from your character as it is now, never from a fixed path, so a dungeon run or a skipped quest changes nothing for the worse.
+  - **Vendor stops.** When your bags are nearly full or your gear is badly worn, the guide leads you to a vendor on your way: "Sell and repair at …". A setting turns the stops off.
 - **Errands on your way.** Quests finished in one zone and handed in in another are part of the guide: a city, or a zone where you only hand quests in, becomes a stop "On your way — 3 quests to turn in or pick up" when the detour is worth it.
 - **The Leveling Advisor section.** A section next to the game's quest tracker, left of "All Objectives" with the top edges level, in the tracker's own look. It says what to do at your waypoint, with live counts: "Talk to …", "Turn in to …", "Kill Bloodtusk Raider 3/10", "Collect … — drops from …", "Look for Wanted Poster". Under the step it names the zone and, while the guide runs, the next steps (up to 10, set by "Steps shown", several actions at one place on one line).
   - Hover a line or the title to light it up, then click to open the world map at that place. A pulsing gold ring shows the spot and goes away when the map closes. An objective line opens its own place, and your waypoint stays as it is. A quest in your log opens in the Map & Quest Log too.
   - **The quest item buttons.** When your step's quest, or a quest in a "Next:" card, has an item to use, a button with that item sits left of the step or the card's number. Click it to use the item; it shows the item's count and cooldown, and it keeps working in combat.
   - **"Collect … along the way."** Up to two lines under the step name things other quests in your log need that lie by your way there, such as "Collect Fungal Spores along the way 0/4". It knows every spot where such objects stand. Only things picked up from the ground count, never creature drops. The counts are live, and a click shows the spot on the map.
   - **"All the time:"** what your quests ask for all over the zone you are in, each with the item's icon and your count, like Un'Goro's Power Crystals: "All the time: [Red Power Crystal] 3/7 [Blue Power Crystal] 0/7". Hover it for the names and quests.
-  - **"Next:"** a small card per step: its number and where (the NPC, or the zone), then each quest in gold with what to do there, the item's icon and your count from the quest log, "Turn in" with its XP and the quest's rewards as icons (hover one for the item's tooltip), or "Pick up". Hover a card for its quests; a click shows its place on the map.
+  - **"Next:"** reads like the game's own quest tracker: each step has a round number badge and its place (the NPC, or the zone), then each quest in gold with what to do there on a dashed line under it, the item's icon and your count from the quest log, "Turn in" with its XP and the quest's rewards as icons (hover one for the item's tooltip), or "Pick up". A "Why:" line says why the current step comes now. Hover a step for its quests; a click shows its place on the map.
+  - **"… along the way" and "… before you leave this zone".** Under the step, lines name what you can do in passing: a finished quest to hand in close to your way or anywhere in the zone you are in, creatures of your quests where your way passes them, and a rare or named creature near your way ("Kill … if it is up").
   - **Targets under "Collect …":** the creatures the item drops from, each with your marker's icon. Click one to target it and put the marker over its head (when it is near, out of combat).
   - Fold it with its collapse button, and drag its header anywhere. Right-click the header for Pause guide, the two modes, Recalculate route, Show the tour, Open the book, reset its position or hide it.
   - **Skip or abandon from the section.** Ctrl+Right-click a step (the block, a line or a "Next:" line) for "Skip this step" (the guide stops recommending its quests; undo with `/advisor unignore <id>` or the book's menu), "Abandon <quest>" (our own confirm; abandoning also skips it) and, on a Turn-in route stop, "Skip this turn-in". After an abandon the addon offers to destroy the quest's leftover items, one at a time: only items the quest gave you or quest items, never one a quest still in your log needs, never without your click, never in combat.
@@ -97,6 +125,7 @@ The dungeon that fits your level, chosen by its level range and the dungeon ques
   - **When they go:** the dots stay until you are within 10 yards.
   - **No dots where the ground is unknown:** in instances, for a target on another continent, or across a lake. The waypoint and the compass work as before there.
   - Two settings turn the dots off.
+  - **Your route, numbered.** With the map open and the guide leading, a gold line runs from you through the current step and the next ones. Each stop carries the same number as in the "Next:" list. A flight, a boat or a zeppelin is drawn from the flight master or the dock to where it lands.
 - **Shift+click to mark the NPC.** Shift+click a quest giver, turn-in or enemy on the map (or on the book's mini map). It sets the waypoint and puts a raid marker over that NPC's head in the same click: X by default, or pick skull, star, moon and the rest in the settings.
   - Shift+click a line in the Leveling Advisor section, or its ✖ button, to mark the NPC once you are near (your waypoint stays as it is).
   - Marking works when the NPC is close enough for the game to see it, and not in combat.
@@ -107,6 +136,7 @@ The dungeon that fits your level, chosen by its level range and the dungeon ques
   - its chain, with an **Unlock Path** of the quests that unlock it and where to start;
   - the items it provides, requires and rewards, with item tooltips;
   - a **mini map** with the giver, the turn-in and the objective areas. Hover an objective dot to see what to kill or collect, how many, where it drops, and your progress.
+- **What's new, after every update.** The first time you log in after an update, a window says in plain words what changed. It shows once; `/advisor news` opens it again.
 - **Search** for any quest by name, and **right-click** any quest to show it on the map, link it to chat, or ignore it.
 
 ---
@@ -136,17 +166,21 @@ Finished quests scattered all over the world? Press **"Turn in finished quests"*
 | `/advisor summary` | Print the recommendations in chat |
 | `/advisor guide on \| off \| resume` | Switch the guide on or off, or resume it |
 | `/advisor journey [stop]` | Start the Turn-in route, or stop it (Resume leveling guide) |
+| `/advisor route [on \| off]` | Turn the optimised route on or off |
+| `/advisor dungeon [<key> on \| off \| auto]` | List the dungeons, or set your own choice for one |
 | `/advisor tracker reset` | Put the Leveling Advisor section back in its default spot |
 | `/advisor compass reset` | Put the compass back in its default spot |
 | `/advisor map <questID>` | Show a quest on the world map |
 | `/advisor ignore <questID>` / `unignore` | Hide a quest on this character, or show it again |
 | `/advisor settings` | Open the settings |
 | `/advisor tour` | Show the welcome window and the guided tour again |
+| `/advisor news` | Show what is new in this version again |
+| `/advisor dump` | Copy your character's state for a bug report (no name, realm or account) |
 | `/advisor help` | List every command |
 
 ## Settings
 
-Include elite and group quests · Steps shown (1 to 10) · Recommend dungeons · Map pins for all recommended quest givers · Minimap button · "Recommended — take it" at quest givers · The guide (per character) · Trainer stops · The Leveling Advisor section · The compass · The way on the world map · The way on the minimap · The Shift+click marker icon · The local quest recorder · Map icon size · Text size · Window size.
+Include elite and group quests · Steps shown (1 to 10) · Recommend dungeons · Map pins for all recommended quest givers · Minimap button · "Recommended — take it" at quest givers · The guide (per character) · The optimised route (per character) · Run every dungeon that has quests · Trainer stops · Vendor stops · The Leveling Advisor section · The compass · The way on the world map · The way on the minimap · The Shift+click marker icon · The local quest recorder · Map icon size · Text size · Window size.
 
 ---
 
@@ -156,7 +190,8 @@ Include elite and group quests · Steps shown (1 to 10) · Recommend dungeons ·
 - **Restart the game after updating** when the release notes say so (new addon files need a restart; /reload is not enough).
 - **Gamepad players:** the quest pins on the world map use the map's own pin system, which may cause problems with the gamepad interface. The journey's map line and the map ring don't use it.
 - **Another addon in the same spot:** if another addon draws its own section next to the quest tracker where ours sits, drag ours away.
-- **Walking inside one zone:** walks between zones go through the real passes, but the order of your steps inside one zone still uses straight distances. It doesn't see a mountain inside a zone yet, so some walking times there are too short. The dots on the map always follow the ground.
+- **Bug reports:** `/advisor dump` copies what the advisor decides from (your faction, race, class, level, place, quest log, finished quests, settings, known flight points and bind spot). A report with it can be replayed exactly. No character name, realm or account is in it.
+- **Quests whose place nobody knows:** for some newer quests the data has no objective place. Before you take such a quest the route knows only where it is picked up and handed in; once it is in your log, the guide uses the place the game's map shows.
 - **Languages:** the addon follows your game's language (the launcher's choice): English, German, French, Spanish (Europe and Latin America), Brazilian Portuguese, Russian, Korean and Chinese (Traditional and Simplified). Quest, NPC, zone and reputation faction names come from the game in your language; object names and dungeon names stay English. Shift+click on a non-English client works once the game knows the NPC, usually when you are near it. The translations are machine-made with Blizzard's own terms; corrections are welcome on the project's issue tracker.
 - **Privacy:** the optional quest recorder keeps its data on your computer and never sends anything. `/advisor export` makes a text you can share on purpose to help improve the data. Switch the recorder off in the settings.
 
@@ -171,6 +206,8 @@ The quest data is built from:
 
 Walking maps, and the passes between zones derived from them: **Shortest Path Forever** by Cillian Berragan (GPL-3.0-or-later), baked from the WoW: Forever client's terrain with TrinityCore's tools (GPL-2.0-or-later; Recast/Detour, zlib); road coverage from the client's road textures, with Polestar's reviewed road-texture list (Fitz, GPL-3.0-or-later, used with permission). Leveling Advisor is not affiliated with these projects, and they are not needed in game.
 
-Leveling Advisor is open source under **GPL-3.0**, and is not affiliated with Questie.
+The order of the optimised route's steps comes from **Questfarer** by ORF Studio (GPL-3.0, https://github.com/slimbozs/Questfarer), read as data when the addon is built. Nothing of Questfarer is needed in game.
+
+Leveling Advisor is open source under **GPL-3.0**, and is not affiliated with Questie or Questfarer.
 
 Source code and issues: see the Source and Issues links on this page.
