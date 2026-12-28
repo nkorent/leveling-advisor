@@ -23,6 +23,12 @@ local MAX_ITEMS = 6
 local WIDTH = 520
 
 local NEWS = {
+  { "1.15.0", {
+    { L["More quests, and better places for them"],
+      L["The quest data was rebuilt from newer sources. The guide now knows more quests, above all in Mount Hyjal, and leads you to where most of a quest's creatures stand near the quest giver, not to a single one somewhere on the map. Quests that end with an event or a place to reach now have that place too."] },
+    { L["The optimised route was updated"],
+      L["The optimised route follows a newer order of steps, with fewer changes of zone on the way to level 60. It also no longer waits several levels for a single quest that is given later than the route expected."] },
+  } },
   { "1.14.2", {
     { L["Quest places from the game's map"],
       L["For some quests, many of them in Mount Hyjal, the addon's data has no place for the objective, so the guide could only say where to pick the quest up and hand it in. Once such a quest is in your log, the guide now leads you to the place the game's own map shows for it, and to the turn-in after that."] },

@@ -83,6 +83,13 @@ class Names:
                    npc_spawns=getattr(questiedb, "npc_spawns", None) or {},
                    object_spawns=getattr(questiedb, "object_spawns", None) or {})
 
+    def spawn_index(self):
+        """The spawns by place (pipeline.places.SpawnIndex), built once."""
+        if "spawn_index" not in self._by_name:
+            from pipeline.places import SpawnIndex
+            self._by_name["spawn_index"] = SpawnIndex(self.npc_spawns, self.object_spawns)
+        return self._by_name["spawn_index"]
+
     def by_name(self, kind: str) -> dict:
         """{normalised name: [ids]} for "item" | "npc" | "object" (built once per kind)."""
         cache = self._by_name

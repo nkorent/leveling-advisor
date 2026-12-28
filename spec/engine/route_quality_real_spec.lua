@@ -188,8 +188,10 @@ local H = require("spec.helpers.engine")
       T.ROUTE_VALUE_MIN_SHARE = share
       local checked, steps = measure()
       assert.is_true(checked >= all, checked .. " >= " .. all)
-      -- Excelsior (628): handed in at Booty Bay for a walk across the zone and back
-      assert.is_nil(stepOf(steps, 628))
+      -- Investigate the Camp (201): from Booty Bay to Nesingwary's camp and back, a walk across the
+      -- zone for one quest (until 1.15.0's data it was Excelsior, 628, whose crocolisks then stood
+      -- at the far end of the zone)
+      assert.is_nil(stepOf(steps, 201))
     end)
 
     it("keeps a quest of the log", function()

@@ -277,7 +277,7 @@ golden walks) the same way before committing the new Passes.lua.
 ## Questfarer (the optimised route's order)
 
 - Project: Questfarer by ORF Studio, https://github.com/slimbozs/Questfarer
-- Commit: `e468acadaa35bdf3b009de75be8a356e240082f7` (pinned in `pipeline/guides.py`), path `Questfarer/Guides/`
+- Commit: `46cea64d120b508ba112f376d9da6c7dc00c5dd7` (pinned in `pipeline/guides.py`), path `Questfarer/Guides/`
 - Local files: a clone under `data/vendor/questfarer/` (git-ignored, never committed):
   `git clone https://github.com/slimbozs/Questfarer data/vendor/questfarer && git -C data/vendor/questfarer checkout <commit>`
 - **License:** GPL-3.0. Credits are in the root `NOTICE.md` and in the addon's about line.

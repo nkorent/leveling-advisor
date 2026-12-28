@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.15.0 — 28 December 2026 · Alpha
+*More quests and better places for them, above all in the zones where the guide was weak, and an updated optimised route.*
+
+### New
+- **More quests, from newer data.** The quest database was rebuilt from a month of newer QuestieDB data (prerequisites and quest relations recorded since by many more characters). The guide knows more quests and their order: Mount Hyjal has 148 quests instead of 83, and quests such as "Praise" are offered only after the quest that opens them.
+- **An objective's place is where its creatures are.** The place of an objective used to be one of the creature's spawns picked at random, often a single one far from the others. It is now the place where most of them stand, the nearest such place to the quest giver. An objective that had no place gets one where the data knows the creature, the object or what drops the item.
+- **Places for events and spots to reach.** A quest that ends with an event or a place to reach ("Investigate the Camp" in Stranglethorn Vale) had no place, so the guide planned it as picked up and handed in on the spot. It now leads to the place and back.
+- **The optimised route follows Questfarer 1.6.0.** Its newer order of steps has fewer changes of zone on the way to level 60 (275 guides, 1863 quests).
+
+### Fixed
+- **The optimised route no longer waits several levels for one quest.** When a part of the route took a quest that the data gives only at a higher level than the part's own top, the guide stopped following the route until that level. Such a quest is now left out and the part goes on.
+- **Reputation rewards name their faction for more quests.** The factions of all 50 reputation names in the data are now known by their id (before: 49, and one not at all), so the reward line shows the faction in your language.
+
 ## 1.14.2 — 16 December 2026 · Release
 *Quests without a place in the data are led by the game's own map, and a bug report can carry your travel.*
 

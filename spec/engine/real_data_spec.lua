@@ -528,12 +528,11 @@ end
   end)
 
   it("a single-faction quest no longer lists the other faction's quests (spec ruling 2)", function()
-    assert.same({ 92844 }, quest(92847).prereq.all)
     assert.same({ 99194 }, quest(99195).prereq.all)
     assert.same({ 5226 }, quest(5237).prereq.all)
     assert.same({ 5236 }, quest(5238).prereq.all)
-    -- never emptied: 92844 keeps its only (other-faction) prerequisite and stays locked
-    assert.same({ 92841 }, quest(92844).prereq.all)
+    -- (92847 and 92844, the examples until 1.15.0's data, need Magram Clan reputation there and are
+    -- left out; a list is still never emptied: pipeline/tests/test_merge.py)
   end)
 
   it("reputation rewards carry the faction ID the game names them by (spec ruling 4)", function()

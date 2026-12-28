@@ -7,8 +7,8 @@ Its **Forever** flavor is what the pipeline reads (`pipeline/questiedb.py`). Not
 ## Inputs
 
 - **QuestieDB**: https://github.com/Questie/QuestieDB, commit
-  `6c9c71280e1295e96985825bcc49c79d470f01ea` (2026-11-26), a git clone at `data/vendor/QuestieDB/`.
-  The build reads the commit from the clone's `.git` and writes `QuestieDB 6c9c712 Forever (GPL-3.0)`
+  `b8280f928dd1c429c21b4f916437b46d0a055167` (2026-12-28), a git clone at `data/vendor/QuestieDB/`.
+  The build reads the commit from the clone's `.git` and writes `QuestieDB b8280f9 Forever (GPL-3.0)`
   in `Meta.lua` and `report.json`.
 - **Questie quest blacklist**: `QuestieQuestBlacklist.lua` from Questie master
   (https://github.com/Questie/Questie), commit `7cbd9c305c9e885d69b2317c690ecf4e9fcf75fb` (recorded in
@@ -66,7 +66,9 @@ operations of QuestieDB's ADR 0016 are reimplemented in Python.
    when it carries a name (`created`; others `skipped`). An operation QuestieDB would reject is skipped
    and listed (`rejected`). The layer that last set each field is kept: a race mask from the Era data or
    the legacy layer has origin `era`, one from any Forever layer `forever`.
-4. **Dynamic corrections**: legacy `LoadFactionFixes()` then `LoadDynamic()`, each evaluated once for
+4. **Dynamic corrections**: legacy `LoadFactionFixes()`, then the dynamic traces
+   (`src/corrections/Forever/traces/foreverQuestDynamicTraces.lua` `LoadDynamic()`, read when the clone
+   has the file), then the authored `LoadDynamic()`, each evaluated once for
    Alliance and once for Horde (`UnitFactionGroup` stub). A field both factions compose to the same
    value is applied. Where they disagree on `startedBy` / `finishedBy` the per-group union is stored
    (`faction_conflicts`). Where they disagree on any other quest field the merge gates on (levels,
@@ -98,6 +100,11 @@ outof.games (1.60.1 game data) stays authoritative; QuestieDB only fills what is
 
 - quest objectives (Contract A field 26: kinds, NPC/object/item names, where items drop; see
   `pipeline/objectives.py`) and the objective of each outof.games objective point;
+- where a quest's objectives are done (`pipeline/places.py`, 1.15.0): an outof.games objective point
+  moves to where most of its creature's spawns are near the giver, an objective without a point gets
+  one from the spawns, and a quest without any point takes the place of its `triggerEnd` (an event or a
+  spot to reach) or of its one `extraObjectives` row (`report.json` counts `points_moved`,
+  `points_added`, `points_named`, `points_events`);
 - quest levels, race/class masks, prerequisites, exclusive/breadcrumb links, items, skill/reputation
   requirements, the blacklist, and NPC factions (`friendlyToFaction`; outof.games NPC pages win). An NPC
   that a Forever layer created without ever stating `friendlyToFaction` has an unknown faction, not
@@ -121,12 +128,12 @@ outof.games (1.60.1 game data) stays authoritative; QuestieDB only fills what is
   (elite, rare, boss). Inside an instance QuestieDB lists each creature once, at a `(-1, -1)` placeholder
   spawn (a Forever-made one often only by `zoneID`), so it gives the creatures but not how many: the kill
   counts are curated in `data/curated/dungeon_runs.toml`.
-- quest XP only when the agreement check passes (`questiedb.xp_check`; at 6c9c712 it does not: 82.6 %
-  of the 3097 same-level quests agree, below the 90 % bar, so no XP is filled).
+- quest XP only when the agreement check passes (`questiedb.xp_check`; at b8280f9 it does not: 82.4 %
+  of the 3129 same-level quests agree, below the 90 % bar, so no XP is filled).
 
 ## License
 
-What QuestieDB's `LICENSE.md` (at 6c9c712) says, and what we take from it:
+What QuestieDB's `LICENSE.md` (at b8280f9) says, and what we take from it:
 
 - QuestieDB's initial data, schema and corrections were imported from Questie. That content and its
   later modifications are subject to Questie's licensing (GPL-3.0, https://github.com/Questie/Questie).

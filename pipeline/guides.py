@@ -38,7 +38,7 @@ from pipeline.common import write_json_atomic, write_text_atomic
 
 FORMAT = 1
 REPO = "https://github.com/slimbozs/Questfarer"
-COMMIT = "e468acadaa35bdf3b009de75be8a356e240082f7"
+COMMIT = "46cea64d120b508ba112f376d9da6c7dc00c5dd7"
 QUEST_KINDS = (("accept", "a"), ("complete", "c"), ("turnin", "t"))
 PLACE_KINDS = (("getfp", "f"), ("sethearth", "h"))
 SKIPPED = ("fly", "hearth", "note", "train", "buy", "go")

@@ -182,6 +182,7 @@ import re
 from collections import Counter, defaultdict
 
 from pipeline.escorts import ESCORT_IDS
+from pipeline.places import place_points
 from pipeline.objectives import Names, build_objectives, needed_first, norm_text, rows_from_ids
 from pipeline.outofgames import is_finish_any_label
 
@@ -263,7 +264,11 @@ GATE_FIELDS = ("available_starting_with", "available_until_completed", "disabled
                "required_spell", "required_ranks")
 _FLAG_KEYS = ("changed_in_forever", "new_in_forever", "unverified", "rewards_other",
               "faction_from_questie", "faction_from_giver", "giver_from_questiedb", "xp_from_questiedb",
-              "skyborne_race_mask")
+              "skyborne_race_mask",
+              # pipeline.places: points moved to where the creature stands, points added for an
+              # objective without one, points given the objective that stands there, event places of
+              # a quest without any point
+              "points_moved", "points_added", "points_named", "points_events")
 
 
 def giver_factions(oog_npcs: dict, questie_npcs: dict) -> dict[int, str | None]:
@@ -754,6 +759,14 @@ def _merge_one(qid: int, o: dict, z: dict | None, rec: dict | None,
               for p, index in zip(raw_points, indices)]
     if points:
         prov["objective_points"] = "outofgames"
+    # the points set against QuestieDB's spawns (pipeline.places): moved to where the creature stands,
+    # added for an objective without one, an event's place for a quest without any
+    points, info["places"] = place_points(
+        points, objectives, (names or Names()).spawn_index(), (names or Names()).items, giver,
+        maps, turn_in=turn_in, trigger_end=zq.get("trigger_end"), extra_objectives=zq.get("extra_objectives"),
+        escort=qid in ESCORT_IDS)
+    if any(info["places"].values()):
+        prov["objective_places"] = "questiedb"
     # the items needed before the objectives (QuestieDB requiredSourceItems): each an objective after
     # the client's own (their indices stay the client's), its point before theirs
     first = needed_first(zq.get("source_items"), [zq.get("source_item_id"), *(zq.get("objective_item_ids") or []),
@@ -997,6 +1010,9 @@ def _prereq_rulings(quests: dict, records: dict, questie: dict, gates: dict) -> 
     return out
 
 
+STRAY_SHARE = 0.1     # faction_ids: an id named by a smaller share of a name's quests is a stray
+
+
 def faction_ids(oog: dict, questie: dict) -> tuple[dict, dict]:
     """{outof.games reputation faction name: faction id} from QuestieDB's reputation rewards
     (``rep_rewards``, [[faction id, value], ...]), and a report; 0.6.1 spec ruling 4 (the addon asks the
@@ -1006,7 +1022,11 @@ def faction_ids(oog: dict, questie: dict) -> tuple[dict, dict]:
     comes from quests whose lists line up: after taking out the names already mapped (their ids must
     be in the quest's QuestieDB list, else the quest is skipped) and every mapped id, the one name left
     and the one id left pair; else, per sign of the amount (a reward and a penalty), the one of each
-    left of that sign pair (the Desolace centaurs: Magram +, Gelkis -). A name gets an id when all its
+    left of that sign pair (the Desolace centaurs: Magram +, Gelkis -). Once that adds no more names,
+    a name still without an id pairs with the one unmapped id of exactly its amount when no other line
+    of the quest has that amount (QuestieDB's traces list the spillover too: Gadgetzan 100, the other
+    Steamwheedle towns 50, so the lists do not line up). An id that fewer than STRAY_SHARE of a
+    name's quests pair it with is left out of its evidence. A name gets an id when all its
     evidence names one id that no other name's evidence names; rounds repeat until no name is added.
     A name contradicted in any round (its evidence names two ids, or an id another name's evidence
     names) gets no id, also not in a later round (``ambiguous`` with every id its evidence named; the
@@ -1015,8 +1035,9 @@ def faction_ids(oog: dict, questie: dict) -> tuple[dict, dict]:
     mapping: dict[str, int] = {}
     ambiguous: dict[str, list] = {}
     names_seen: set = set()
+    by_amount = False       # the last resort, once the rounds above add nothing more
     while True:
-        evidence: dict[str, set] = defaultdict(set)
+        seen: dict[str, Counter] = defaultdict(Counter)      # name -> {id: quests that pair them}
         for qid in sorted(oog):
             lines = [(r.get("faction"), r.get("amount")) for r in ((oog[qid].get("rewards") or {}).get("rep") or [])]
             names_seen.update(n for n, _ in lines if n)
@@ -1024,19 +1045,33 @@ def faction_ids(oog: dict, questie: dict) -> tuple[dict, dict]:
             names, ids = [n for n, _ in lines], [i for i, _ in pairs]
             if not lines or not pairs or None in names or len(set(names)) != len(names) or len(set(ids)) != len(ids):
                 continue
+            if by_amount:
+                # QuestieDB's traces also list the spillover (the other Steamwheedle towns at half the
+                # amount), so the lists do not line up: a name still without an id pairs with the one
+                # id of exactly its amount, when no other line has that amount
+                taken = set(mapping.values())
+                for n, a in lines:
+                    same = [i for i, v in pairs if v == a and i not in taken]
+                    if (n not in mapping and n not in ambiguous and isinstance(a, int) and a and len(same) == 1
+                            and sum(1 for _, x in lines if x == a) == 1):
+                        seen[n][same[0]] += 1
+                continue
             if any(mapping[n] not in ids for n in names if n in mapping):
                 continue
             taken = set(mapping.values())
             rest_lines = [(n, a) for n, a in lines if n not in mapping]
             rest_pairs = [(i, v) for i, v in pairs if i not in taken]
             if len(rest_lines) == 1 and len(rest_pairs) == 1:
-                evidence[rest_lines[0][0]].add(rest_pairs[0][0])
+                seen[rest_lines[0][0]][rest_pairs[0][0]] += 1
                 continue
             for positive in (True, False):
                 ln = [n for n, a in rest_lines if isinstance(a, int) and a and (a > 0) == positive]
                 ps = [i for i, v in rest_pairs if isinstance(v, int) and v and (v > 0) == positive]
                 if len(ln) == 1 and len(ps) == 1:
-                    evidence[ln[0]].add(ps[0])
+                    seen[ln[0]][ps[0]] += 1
+        # one quest where the two sources name different factions (Take Full Control: The Defilers
+        # here, the Darkspear Raiders' id there) does not undo thirty that agree
+        evidence = {n: {i for i, k in c.items() if k >= STRAY_SHARE * sum(c.values())} for n, c in seen.items()}
         claims = Counter(i for ids in evidence.values() for i in ids)
         added = False
         for name in sorted(evidence):
@@ -1047,7 +1082,9 @@ def faction_ids(oog: dict, questie: dict) -> tuple[dict, dict]:
             else:
                 ambiguous[name] = sorted(set(ambiguous.get(name, ())) | ids)
         if not added:
-            break
+            if by_amount:
+                break
+            by_amount = True
     report = {"names": len(mapping), "ambiguous": dict(sorted(ambiguous.items())),
               "unmatched": sorted(names_seen - set(mapping) - set(ambiguous))}
     return dict(sorted(mapping.items())), report
@@ -1160,7 +1197,8 @@ def merge(oog: dict[int, dict], questie: dict[int, dict], live_maps: set[int] | 
                  "faction_from_giver": int(info["faction_from_giver"]),
                  "giver_from_questiedb": int(m["provenance"].get("giver") == "questiedb"),
                  "xp_from_questiedb": int(m["xp_source"] == "questiedb"),
-                 "skyborne_race_mask": int(bool((m["race_mask"] or 0) & SKYBORNE_BITS))}
+                 "skyborne_race_mask": int(bool((m["race_mask"] or 0) & SKYBORNE_BITS)),
+                 **{"points_" + k: v for k, v in info["places"].items()}}
         totals.update(tally)
         reason = _exclusion(o, views, m, info, live_maps, hidden_ids, problems, not_offered)
         if reason is not None:

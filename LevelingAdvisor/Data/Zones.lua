@@ -56,7 +56,7 @@ ns.Data.zones = {
   [2521] = {name = "Zephras Isle", faction = 3, minLevel = 1, maxLevel = 12, live = true, complete = true, yards = {5562.5, 3708.3330078125}, links = {}, landmass = 2521},
   [2524] = {name = "Darkspear Islands", continent = 1414, faction = 3, live = false, complete = false, yards = {1925, 1283.33203125}, rect = {0, 0, 0, 0}, links = {}},
   [2548] = {name = "Riverglades", faction = 3, minLevel = 35, maxLevel = 45, live = true, complete = true, yards = {4850, 3233.333984375}, links = {{to = 1446, kind = "boat", x = 80.6, y = 54.6, label = "boat to Tanaris"}}, landmass = 2548},
-  [2652] = {name = "Shen'dralas", continent = 1414, faction = 2, minLevel = 40, maxLevel = 43, live = true, complete = true, yards = {2050, 1366.666015625}, rect = {0.4087412357330322, 0.4644480347633362, 0.5991839170455933, 0.654890775680542}, links = {}, landmass = 1411},
+  [2652] = {name = "Shen'dralas", continent = 1414, faction = 2, minLevel = 42, maxLevel = 45, live = true, complete = true, yards = {2050, 1366.666015625}, rect = {0.4087412357330322, 0.4644480347633362, 0.5991839170455933, 0.654890775680542}, links = {}, landmass = 1411},
 }
 
 ns.Data.continents = {

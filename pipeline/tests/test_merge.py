@@ -17,7 +17,8 @@ _QUESTIE_FIELDS = (
     "objective_item_ids", "required_skill", "required_min_rep", "required_max_rep",
     "required_max_level", "required_specialization", "parent_quest", "required_spell",
     "available_until_completed", "available_starting_with", "disabled_by_quest", "required_ranks",
-    "next_quest_in_chain", "race_mask_origin", "rep_rewards", "source_items")
+    "next_quest_in_chain", "race_mask_origin", "rep_rewards", "source_items",
+    "trigger_end", "extra_objectives")
 
 
 def place(kind="npc", ident=1, map_id=1439, x=40.0, y=50.0):
@@ -1724,3 +1725,27 @@ def test_no_faction_ids_without_questie():
     quests, report = run([oq(1, rewards=_rep(("Darnassus", 75)))], [qq(1, rep_rewards=[(69, 75)])],
                          without={"questie"})
     assert quests[1]["rewards"]["rep"] == [{"faction": "Darnassus", "amount": 75, "faction_id": None}]
+
+
+def test_faction_ids_leave_a_stray_quest_out_of_a_names_evidence():
+    """One quest where the sources name different factions does not undo the many that agree (1.15.0)."""
+    from pipeline.merge import faction_ids
+    oog = {i: oq(i, rewards=_rep(("The Defilers", 50))) for i in range(1, 13)}
+    questie = {i: qq(i, rep_rewards=[(510, 50)]) for i in range(1, 12)}
+    questie[12] = qq(12, rep_rewards=[(893, 50)])
+    oog[20], questie[20] = oq(20, rewards=_rep(("Darkspear Raiders", 50))), qq(20, rep_rewards=[(893, 50)])
+    ids, report = faction_ids(oog, questie)
+    assert ids == {"The Defilers": 510, "Darkspear Raiders": 893} and report["ambiguous"] == {}
+
+
+def test_faction_ids_pair_by_amount_when_questiedb_lists_the_spillover():
+    """QuestieDB's traces list the other Steamwheedle towns at half the amount: the lists do not line
+    up, and the name pairs with the one id of exactly its amount (1.15.0). Only as a last resort."""
+    from pipeline.merge import faction_ids
+    oog = {1: oq(1, rewards=_rep(("The Watchers", 100)))}
+    questie = {1: qq(1, rep_rewards=[(369, 100), (21, 50), (470, 50)])}
+    ids, _ = faction_ids(oog, questie)
+    assert ids == {"The Watchers": 369}
+    # two ids of the amount: no guess
+    questie = {1: qq(1, rep_rewards=[(369, 100), (21, 100)])}
+    assert faction_ids(oog, questie)[0] == {}

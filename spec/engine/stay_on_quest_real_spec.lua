@@ -4,8 +4,8 @@
 -- A Horde orc warrior at 42 in Stranglethorn Vale (1434) at 46.5, 31.6, with Speaking with
 -- Nezzliok (585, level 40) in progress: objectives 2 and 3 done, objective 1 at 46.1, 32.3 left,
 -- 39 yd away. The Offense of Grom'gol (97386, level 44, elite: yellow from 42) is in the log, its 4
--- objectives at the Mosh'Ogg Ogre Mount: 1, 3 and 4 in one hub at 50.2, 28.6 (269 yd), 2 at 46.4,
--- 25.3. The weighed choice scores that hub 3 / (269 + 150) = 0.00716 over 585's 1 / (39 + 150) =
+-- objectives at the Mosh'Ogg Ogre Mount: 1, 3 and 4 in one hub at 50.2, 28.6 (269 yd), 2 at 47.9,
+-- 29.7 (46.4, 25.3 until 1.15.0's data). The weighed choice scores that hub 3 / (269 + 150) = 0.00716 over 585's 1 / (39 + 150) =
 -- 0.00528: 1.36 times more, past the 1.25 switch gain 0.8.1 kept a target by. Skipped without
 -- the generated data.
 local H = require("spec.helpers.engine")
@@ -74,10 +74,11 @@ local H = require("spec.helpers.engine")
     assert.equals(1, firstOffense(greedy))
     local fresh = route(s, nil, true)
     assert.equals(1, stepOf(fresh, NEZZLIOK, "objective", 1))
-    -- and faster than the route that holds the weighed step 1
+    -- and no slower than the route that holds the weighed step 1 (since 1.15.0's data, where
+    -- objective 2 stands at 47.9, 29.7 between the two, the two orders take the same time to a second)
     local held = route(s, { questID = OFFENSE, kind = "objective", objectiveIndex = 1 }, true)
     assert.equals(1, firstOffense(held))
     local start = { STV, s.x, s.y }
-    assert.is_true(H.seconds(ns, db, fresh, start) < H.seconds(ns, db, held, start))
+    assert.is_true(H.seconds(ns, db, fresh, start) < H.seconds(ns, db, held, start) + 1)
   end)
 end)

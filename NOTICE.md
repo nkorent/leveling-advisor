@@ -65,7 +65,7 @@ SPF credits these upstream sources for the walking maps (its `THIRD_PARTY.md` at
 ## Questfarer (GPL-3.0)
 
 The order of steps of the optimised route (`Data/Guides.lua`) comes from the guides of Questfarer by ORF
-Studio (https://github.com/slimbozs/Questfarer, commit `e468acadaa35bdf3b009de75be8a356e240082f7`): which
+Studio (https://github.com/slimbozs/Questfarer, commit `46cea64d120b508ba112f376d9da6c7dc00c5dd7`): which
 quest is accepted, done and handed in in which order for each race and class, the spot a guide names for
 an objective, the level a part asks for, and the flight masters and inns it stops at. Leveling Advisor's
 pipeline (`pipeline/guides.py`) reads Questfarer's generated guide files as data at build time and writes
@@ -83,7 +83,7 @@ positions, worked out from them, are used.
 
 ## Questie and QuestieDB (GPL-3.0)
 
-The quest database is imported from QuestieDB (https://github.com/Questie/QuestieDB, commit `6c9c712`),
+The quest database is imported from QuestieDB (https://github.com/Questie/QuestieDB, commit `b8280f9`),
 Questie's data repository, in its WoW: Forever flavor: Era data converted to Forever map frames, the
 generated Forever delta-base, the Forever trace layers and the Forever quest XP tables. The quest
 blacklist comes from Questie (https://github.com/Questie/Questie, commit `7cbd9c3`).

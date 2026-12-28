@@ -317,7 +317,8 @@ _OUT_FIELDS = (
     "objective_item_ids", "required_skill", "required_min_rep", "required_max_rep",
     "required_max_level", "required_specialization", "parent_quest", "required_spell",
     "available_until_completed", "available_starting_with", "disabled_by_quest", "required_ranks",
-    "next_quest_in_chain", "race_mask_origin", "rep_rewards", "source_items")
+    "next_quest_in_chain", "race_mask_origin", "rep_rewards", "source_items",
+    "trigger_end", "extra_objectives")
 
 
 def blank(qid):

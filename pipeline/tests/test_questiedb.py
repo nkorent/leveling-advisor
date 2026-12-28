@@ -360,8 +360,9 @@ def test_real_questiedb_smoke(real):
     assert real.quests[272]["race_mask"] == 8 + SKYBORNE_ALLIANCE     # Night Elf + Skyborne, before conversion
     assert real.stats["rejected"] == []
     assert real.xp and all(len(v) == 2 for v in real.xp.values())
-    # The Scrimshank Redemption: Gadgetzan, raw 250, a later layer's Forever amount 100 (outof.games: +100)
-    assert real.quests[10]["rep_rewards"] == [[369, 100]]
+    # The Scrimshank Redemption: Gadgetzan, raw 250, a later layer's Forever amount 100 (outof.games: +100);
+    # the traces list the spillover to the other Steamwheedle towns as well
+    assert [369, 100] in real.quests[10]["rep_rewards"]
     assert sum(1 for q in real.quests.values() if q["rep_rewards"]) > 3000
     # Task 8: items with their drop sources (the authored layer removes four Forever wolves from 750)
     assert len(real.items) >= 10000
@@ -441,3 +442,14 @@ def test_real_kept_quests_encode_every_availability_gate(real):
                     unencoded.append((qid, field, view[field]))
     assert unencoded == []
     assert 1302 in (quests[1282].get(25) or {}).values()       # They Call Him Smiling Jim, until 1302
+
+
+def test_real_quest_places(real):
+    """triggerEnd and extraObjectives become "trigger_end" / "extra_objectives" with spots on UI maps
+    (1.15.0, pipeline/places.py)."""
+    assert real.stats["places"]["trigger_end"] > 50 and real.stats["places"]["extra_objectives"] > 20
+    for q in real.quests.values():
+        rows = ([q["trigger_end"]] if q.get("trigger_end") else []) + list(q.get("extra_objectives") or ())
+        for row in rows:
+            assert isinstance(row["text"], (str, type(None))) and row["spots"]
+            assert all(isinstance(s["map_id"], int) and 0 <= s["x"] <= 100 and 0 <= s["y"] <= 100 for s in row["spots"])

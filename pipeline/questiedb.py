@@ -12,7 +12,8 @@ the order docs/forever.md gives (a later layer overrides an earlier one):
   relation-traces  src/corrections/Forever/traces/foreverQuestRelationTraces.lua
   authored         src/corrections/Forever/forever{Quest,NPC,Object,Item}Fixes.lua         Load()
 
-then the Dynamic Corrections (legacy LoadFactionFixes, then LoadDynamic) evaluated once for
+then the Dynamic Corrections (legacy LoadFactionFixes, then the trace provider's LoadDynamic of
+traces/foreverQuestDynamicTraces.lua when the commit has it, then the authored LoadDynamic) evaluated once for
 Alliance and once for Horde, the Questie master quest blacklist evaluated for a Forever client,
 areaId -> uiMapID for NPC and object spawns, and the quest XP support tables. Items are read for
 their name and drop sources only (npcDrops, objectDrops: the "where it drops" of an item objective,
@@ -105,7 +106,13 @@ FOREVER_LAYERS = frozenset({"generated", "traces", "relation-traces", "authored"
 # layer counts), never created, skipped or a quest problem (the reputation rows list quests Forever lacks).
 NO_NEW_ENTRIES = frozenset({"legacy-reputation"})
 # Dynamic providers in application order: (static layer whose module defines it, function).
-DYNAMIC_PROVIDERS = (("legacy", "LoadFactionFixes"), ("authored", "LoadDynamic"))
+DYNAMIC_PROVIDERS = (("legacy", "LoadFactionFixes"), ("dynamic-traces", "LoadDynamic"),
+                     ("authored", "LoadDynamic"))
+# Modules with a Dynamic entry point only (no Load()): layer -> {datatype: (file, module)}. Optional:
+# a QuestieDB commit from before the file existed builds without it.
+DYNAMIC_ONLY = (
+    ("dynamic-traces", {"Quest": (f"{_F}/traces/foreverQuestDynamicTraces.lua", "ForeverQuestDynamicTraces")}),
+)
 ENUM_DIR = "src/corrections/enum"
 ZONES_FILE = "support/Forever/Zones/areaIdToUiMapId.lua"
 XP_FILES = ("support/Forever/QuestXP/xpDB-classic.lua", "support/Forever/QuestXP/xpDB-traces.lua")
@@ -124,7 +131,10 @@ FIELDS = {
               # reported only (merge report "next_quest_in_chain"), never gating
               "nextQuestInChain",
               # the reward factions (merge.faction_ids: Contract A field 16), never gating
-              "reputationReward"),
+              "reputationReward",
+              # places of what the quest asks for (QuestieDBData quest "trigger_end", "extra_objectives"),
+              # never gating
+              "triggerEnd", "extraObjectives"),
     "Npc": ("name", "minLevel", "maxLevel", "rank", "spawns", "zoneID", "friendlyToFaction",
             "subName",                                  # the title: a class trainer (pipeline/trainers.py)
             "npcFlags"),                                # vendor, repair (pipeline/vendors.py)
@@ -134,7 +144,9 @@ FIELDS = {
 UNIONABLE = ("startedBy", "finishedBy")
 # Quest fields the merge does not gate on: a faction disagreement there just keeps the static value.
 NOT_GATING = frozenset({"name", "objectives", "sourceItemId", "requiredSourceItems", "nextQuestInChain",
-                        "reputationReward"})
+                        "reputationReward", "triggerEnd", "extraObjectives"})
+# Read from the entities directly (QuestieDBData quest "trigger_end", "extra_objectives"), not by fix_fields
+PLACE_FIELDS = frozenset({"triggerEnd", "extraObjectives"})
 # Where a field value came from: the Era raw data and the legacy (Classic) fixes are Era-origin; every
 # Forever layer is not. Only an Era-origin race mask 77/178/255 means "the whole faction" (merge._race).
 ERA_ORIGINS = frozenset({"raw", "legacy", "dynamic-legacy"})
@@ -328,6 +340,24 @@ def _shape(shape: str | None, t, strict: bool):
             if coords:
                 out[zone] = coords
         return out or None
+    if shape == "trigger":            # {text, {zone: {{x, y}, ...}}}: an event or a place to reach
+        if not isinstance(t, dict) or (t.get(1) is not None and not isinstance(t.get(1), str)):
+            raise _Bad("malformed trigger")
+        spots = _shape("spawnlist", t[2], strict) if isinstance(t.get(2), dict) else None
+        return (t.get(1), spots) if t.get(1) or spots else None
+    if shape == "extraobjectives":    # rows of {spawnlist, icon, text, objective index, {{kind, id}, ...}}
+        rows = []
+        for row in _items(t, strict):
+            if not isinstance(row, dict):
+                raise _Bad("malformed extra objective")
+            spots = _shape("spawnlist", row[1], strict) if isinstance(row.get(1), dict) else None
+            refs = []
+            for ref in _items(row[5], False) if isinstance(row.get(5), dict) else []:
+                pair = _freeze(ref) if isinstance(ref, dict) else ()
+                if len(pair) >= 2 and pair[0] in ("monster", "object") and isinstance(pair[1], int):
+                    refs.append((pair[0], pair[1]))
+            rows.append((spots, row.get(3) if isinstance(row.get(3), str) else None, tuple(refs)))
+        return rows or None
     raise _Bad(f"unsupported table shape {shape}")
 
 
@@ -667,6 +697,10 @@ class _Loader:
                 counts["rows"] = len(rows)
                 for eid in sorted(rows):
                     self._apply(self.ents[dt], dt, eid, rows[eid], layer, counts)
+        for layer, files in DYNAMIC_ONLY:
+            for dt, (rel, module) in files.items():
+                if (self.root / rel).is_file():
+                    modules[(layer, dt)] = (self._module(rel, module), rel)
         return modules
 
     def _dynamic(self, modules: dict) -> None:
@@ -770,6 +804,38 @@ class _Loader:
                 out[eid] = points
         return out
 
+    def _places(self, quests: dict, override: dict, base: dict, npc_spawns: dict, object_spawns: dict) -> None:
+        """quest "trigger_end" ({"text", "spots"}) and "extra_objectives" ([{"text", "spots"}, ...]): the
+        places QuestieDB marks for an event, a spot to reach or a thing to use that is no objective row.
+        spots are [{"map_id", "x", "y"}]: the row's own coordinates, else the spawns of the NPCs and
+        objects an extra objective refers to. A row without a spot on a known map is left out."""
+        def spots(spawnlist) -> list:
+            out = []
+            for zone, rows in sorted((spawnlist or {}).items()):
+                ui = override[zone] if zone in override else base.get(zone)
+                if isinstance(ui, int) and ui > 0:
+                    out += [{"map_id": ui, "x": float(r[0]), "y": float(r[1])} for r in rows
+                            if 0 <= r[0] <= 100 and 0 <= r[1] <= 100]
+            return out
+
+        counts = self.stats["places"] = {"trigger_end": 0, "extra_objectives": 0}
+        for qid, q in quests.items():
+            ent = self.ents["Quest"][qid]
+            trigger = ent.get("triggerEnd")
+            if trigger and spots(trigger[1]):
+                q["trigger_end"] = {"text": trigger[0], "spots": spots(trigger[1])}
+                counts["trigger_end"] += 1
+            rows = []
+            for spawnlist, text, refs in ent.get("extraObjectives") or ():
+                at = spots(spawnlist)
+                for kind, ident in refs if not at else ():
+                    at += (npc_spawns if kind == "monster" else object_spawns).get(ident) or []
+                if at:
+                    rows.append({"text": text, "spots": at})
+            if rows:
+                q["extra_objectives"] = rows
+                counts["extra_objectives"] += 1
+
     def _xp(self) -> dict:
         self.sb.modules["QuestXP"] = self.lua.table()
         for rel in XP_FILES:
@@ -793,6 +859,8 @@ class _Loader:
         for qid in sorted(self.ents["Quest"]):
             q = blank(qid)
             for name, value in self.ents["Quest"][qid].items():
+                if name in PLACE_FIELDS:
+                    continue
                 fields, _unresolved = fix_fields(name, _as_lists(value), bit)
                 q.update(fields or {})
             q["race_mask_origin"] = _origin(q["race_mask"], self.origins["Quest"].get(qid, {}).get("requiredRaces"))
@@ -839,6 +907,7 @@ class _Loader:
             hidden_ids = apply_blacklist(self.sb, self.blacklist, quests, self.stats)
             override, base = self._zones()
             npc_spawns, object_spawns = self._spawns("Npc", override, base), self._spawns("Object", override, base)
+            self._places(quests, override, base, npc_spawns, object_spawns)
             xp = self._xp()
         except lupa.LuaError as e:
             raise ValueError(f"QuestieDB evaluation failed: {e}") from e

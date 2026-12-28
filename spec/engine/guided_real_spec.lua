@@ -117,6 +117,23 @@ describe("Guided (real data)", function()
     assert.equals(0, #res.actions)
   end)
 
+  it("leaves out a quest that asks for a level above its own part's top (1.15.0)", function()
+    -- "Hol'anyee's Big Book of Big Lizards" (92020) is given at 55; the route takes it in the
+    -- Un'Goro part for 50-52: no level is waited for there because of it
+    local q = db:quest(92020)
+    if not (q and q.requiredLevel == 55) then pending("92020 is no longer given at 55"); return end
+    for _, side in ipairs({ { "Alliance", 1 }, { "Horde", 2 } }) do
+      for _, g in ipairs(db.data.guides.list) do
+        if g.faction == side[1] and not g.side and (g.hi or 0) < 55 and (g.steps or ""):find("a\t92020\t", 1, true) then
+          local res = ns.Guided.scan(db, state({ faction = side[1], raceMask = side[2], level = g.hi, guided = { done = {}, part = g.name } }))
+          assert.is_truthy(res, g.name)
+          assert.is_true(not (res.special and res.special.kind == "l" and res.special.level > g.hi), g.name)
+          for _, a in ipairs(res.actions or {}) do assert.are_not.equal(92020, a[1]) end
+        end
+      end
+    end
+  end)
+
   it("stops at a flight master or an inn on the character's map, and passes one over elsewhere", function()
     local res, s = playUntil(state(), function(r) return r.special and r.special.kind ~= "l" end)
     assert.is_table(res)
@@ -262,12 +279,12 @@ describe("Guided (real data)", function()
     local function hyjal(level)
       local res = ns.Guided.scan(db, state({ faction = "Horde", raceMask = 32, classFile = "WARRIOR", classMask = 1,
         level = level, mapID = 2482, x = 50, y = 50, settings = { elite = false, dungeons = false, fixedGuide = true },
-        guided = { done = {}, dungeons = {}, part = "Horde 54 Mount Hyjal" } }))
+        guided = { done = {}, dungeons = {}, part = "Horde 55-56 Mount Hyjal" } }))
       for _, a in ipairs(res.actions) do assert.equals(2482, a.mapID) end
       return #res.actions
     end
-    -- at 54 the part's own steps; at 58 the Hyjal steps of the later parts behind the character too
-    assert.is_true(hyjal(58) > hyjal(54), hyjal(58) .. " <= " .. hyjal(54))
+    -- at 55 the part's own steps; at 58 the Hyjal steps of the later parts behind the character too
+    assert.is_true(hyjal(58) > hyjal(55), hyjal(58) .. " <= " .. hyjal(55))
   end)
 
   it("walks the chain that opens a dungeon quest: The Defias Brotherhood before the Deadmines", function()

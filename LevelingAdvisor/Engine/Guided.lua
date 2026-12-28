@@ -504,6 +504,11 @@ local function scanOnce(db, state, chain, passed, exclude)
             -- a quest of a later part that asks for a level the character lacks waits for its part
             held = held or {}
             for _, id in ipairs(step.ids) do held[id] = true end
+          elseif why == "level" and need > (guide.hi or math.huge) then
+            -- a quest that asks for a level above its own part's top is left out, the part is
+            -- not held up for it (1.15.0: a part for 50-52 takes a quest the data gives at 55)
+            held = held or {}
+            for _, id in ipairs(step.ids) do held[id] = true end
           elseif why == "level" then
             if not first then
               res.special = { kind = "l", level = need, mapID = step.mapID, x = step.x, y = step.y, key = step.key }
